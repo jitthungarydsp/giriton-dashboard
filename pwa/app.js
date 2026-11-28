@@ -8185,6 +8185,31 @@ function openSettlementDashboardCourier(courierId, month = state.settlementDashb
   showSection("settlement");
 }
 
+function openHubSchedule() {
+  if (!["admin","coordinator","supercoordinator"].includes(String(state.user?.role || "").toLowerCase())) return false;
+  const url=new URL(window.location.href), mode=url.searchParams.get("hub-schedule");
+  if (mode!=="day" && mode!=="capacity") return false;
+  const day=url.searchParams.get("day") || "", warehouse=url.searchParams.get("warehouse") || "";
+  for (const key of ["hub-schedule","day","warehouse"]) url.searchParams.delete(key);
+  window.history.replaceState(null,"",url);
+  const parsed=new Date(day+"T12:00:00Z");
+  if(mode==="capacity" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(parsed.getTime()) ||
+      parsed.toISOString().slice(0,10)!==day || !["BUD1","BUD2"].includes(warehouse)){
+    openCoordinatorSchedule();
+    return true;
+  }
+  state.coordinatorScheduleWarehouse=warehouse;
+  state.coordinatorScheduleOverviewWarehouse=warehouse;
+  state.coordinatorScheduleOverviewMode="month";
+  state.coordinatorScheduleView="day";
+  state.coordinatorScheduleDay=day;
+  state.coordinatorSchedule=null;
+  $("#coordinator-schedule-month").value=day.slice(0,7);
+  $("#coordinator-schedule-warehouse").value=warehouse;
+  showSection("coordinator-schedule");
+  return true;
+}
+
 function openHubQualityComplaints() {
   if (!["admin", "superadmin"].includes(String(state.user?.role || "").toLowerCase())) return false;
   const url = new URL(window.location.href);
@@ -12904,7 +12929,7 @@ $("#login-form").addEventListener("submit", async (event) => {
     state.queueStatus = queueStorageRead();
     renderQueueStatus();
     showApp();
-    if (openHubQualityComplaints() || openHubSettlementWorkflow()) return;
+    if (openHubSchedule() || openHubQualityComplaints() || openHubSettlementWorkflow()) return;
     if (["coordinator", "supercoordinator"].includes(String(state.user.role || "").toLowerCase())) {
       showSection("coordinator-live");
     } else if (String(state.user.role || "").toLowerCase() === "hr") {
@@ -13694,7 +13719,7 @@ async function start() {
     const payload = await api("/api/me");
     state.user = payload.user;
     showApp();
-    if (!openHubQualityComplaints() && !openHubSettlementWorkflow()) {
+    if (!openHubSchedule() && !openHubQualityComplaints() && !openHubSettlementWorkflow()) {
       if (["coordinator", "supercoordinator"].includes(String(state.user.role || "").toLowerCase())) {
         showSection("coordinator-live");
       } else if (String(state.user.role || "").toLowerCase() === "hr") {

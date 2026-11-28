@@ -97,3 +97,6 @@
   #schedule-board .schedule-shift-scroll { max-height:260px }
   #schedule-board .schedule-roster { border-left:0; border-top:1px solid var(--jitt-border); padding:9px 0 0 }
 }
+#schedule-board .schedule-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+#schedule-board .schedule-tools input{font:inherit;color:inherit;background:transparent;border:1px solid var(--jitt-border);border-radius:8px;padding:6px 8px}
+#schedule-board #schedule-capacity{margin:8px 0}

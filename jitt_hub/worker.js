@@ -1975,7 +1975,7 @@ async function scheduleWeek(request, env) {
   const bounds = column => `(${column}.gte.${start},${column}.lt.${end})`;
   const base = {and:bounds('work_date'), limit:6000};
   const sources = {...env, SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY};
-  const [blocks,hub,bookings,logRows,sheetExport,identity,directLog] = await Promise.all([
+  const [blocks,hub,bookings,logRows,sheetExport,identity,directLog,capacityRows] = await Promise.all([
     supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_blocks_raw',{...base,warehouse_code:`eq.${warehouse}`,order:'id.asc',
       select:'id,work_date,dsp_id,block_key,template_name,slot_from,assigned'}),
     supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_bookings_raw',{...base,warehouse_code:`eq.${warehouse}`,order:'id.asc',
@@ -2019,6 +2019,10 @@ export default {
         return await dashboardSession(request, env);
       } catch (error) {
         return jsonResponse({ error: `A PWA-munkamenet nem ellenőrizhető: ${error instanceof Error ? error.message : String(error)}` }, 502);
+    supabaseFetch(sources,PUBLIC_SCHEMA,'pwa_schedule_capacity_calendar_daily',{
+      ...base,warehouse_code:`eq.${warehouse}`,dsp_id:'eq.8',
+      select:'work_date,required_slots,booked_slots,free_slots,coverage_percent',limit:7,
+    }).catch(()=>[]),
       }
     }
 
@@ -2026,6 +2030,7 @@ export default {
       if (request.method !== "POST") return jsonResponse({ error: "Use POST." }, 405);
       return logoutHub();
     }
+    capacity:Object.fromEntries(capacityRows.map(row=>[row.work_date,row])),
 
     if (['/api/courier360-payment-close','/api/courier360-bank-account','/api/courier360-complaint'].includes(url.pathname)) {
       if(request.method!=='POST')return jsonResponse({error:'Use POST.'},405);

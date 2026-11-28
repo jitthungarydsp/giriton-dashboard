@@ -81,6 +81,12 @@
           <button type="button" class="cursor-interaction" data-move="7" aria-label="Következő hét">›</button>
         </div>
       </div>
+      <div class="schedule-tools">
+        <label for="schedule-month">Hónap</label><input id="schedule-month" type="month">
+        <button type="button" class="c360-button" data-schedule-refresh>Frissítés</button>
+        <a class="c360-button" href="https://futar.jitt.hu/?hub-schedule=capacity" target="_blank" rel="noopener">Következő 5 nap ↗</a>
+        <a class="c360-button" id="schedule-manage" target="_blank" rel="noopener">Foglalás és műszakkezelés ↗</a>
+      </div>
       <p class="schedule-summary" id="schedule-source-status" role="status"></p>
       <div class="schedule-days" role="group" aria-label="Hét napjai"></div>
     </section>
@@ -89,6 +95,7 @@
       <div class="schedule-selected" aria-live="polite">
         <h2 id="schedule-day-title"></h2><p id="schedule-day-totals"></p>
       </div>
+      <p id="schedule-capacity" class="schedule-summary" aria-live="polite"></p>
       <div class="schedule-shift-scroll">
       <table id="schedule-shifts" aria-labelledby="schedule-day-title">
         <thead><tr><th scope="col">Műszak</th><th scope="col">Kifli</th><th scope="col">MűszakPro</th><th scope="col">Egyezés</th></tr></thead>

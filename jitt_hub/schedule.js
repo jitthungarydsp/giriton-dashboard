@@ -65,6 +65,12 @@ function renderSchedule() {
   const {day, warehouse, result, loading, error} = scheduleState;
   if (!day) return;
   const first = scheduleMonday(day);
+  $('#schedule-month').value = day.slice(0,7);
+  $('#schedule-manage').href = 'https://futar.jitt.hu/?' + new URLSearchParams({'hub-schedule':'day',day,warehouse});
+  const capacity=result?.capacity?.[day];
+  $('#schedule-capacity').textContent = capacity?.required_slots>0
+    ? `Töltöttség ${nf.format(capacity.coverage_percent)}% · ${nf.format(capacity.booked_slots)} / ${nf.format(capacity.required_slots)} hely · ${nf.format(capacity.free_slots)} szabad`
+    : result ? 'A naphoz nincs közzétett kapacitásadat.' : '';
   $('#schedule-week-title').textContent = scheduleWeekLabel(first,scheduleShiftDay(first,6));
   $$('[data-warehouse]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.warehouse === warehouse)));
   const source = result ? [result.sheetAvailable ? 'RobotShift · '+warehouse : 'Hub és MűszakPro adatbázis',
@@ -76,11 +82,13 @@ function renderSchedule() {
     const rows = scheduleVisibleShifts(date);
     const diff = rows.filter(row=>scheduleGap(row).kind === 'diff').length;
     const check = rows.filter(row=>scheduleGap(row).kind === 'unknown').length;
+    const capacity=result?.capacity?.[date];
     const hint = diff ? diff+' eltérés' : check ? 'Ellenőrizendő' : '';
     return `<button class="schedule-day" type="button" data-date="${date}" aria-pressed="${date === day}"
       aria-label="${scheduleDayLabel.format(scheduleDate(date))}, ${rows.length} műszak, ${diff} eltérés, ${check} ellenőrizendő">
       <span class="schedule-day-small">${scheduleWeekdays[index]}</span><b>${scheduleDate(date).getUTCDate()}</b>
       <span class="schedule-day-small schedule-day-shifts">${result ? rows.length+' műszak' : '—'}</span>
+      ${capacity?.required_slots>0 ? `<span class="schedule-day-small">${nf.format(capacity.free_slots)} szabad hely</span>` : ''}
       <span class="schedule-day-alert"><span>${hint}</span><sup aria-hidden="true">${hint ? '●' : ''}</sup></span></button>`;
   }).join('');
   const rows = scheduleVisibleShifts(day);
@@ -164,6 +172,13 @@ function openScheduleLog(index) {
 }
 
 document.addEventListener('DOMContentLoaded',()=>{
+  $('#schedule-month').addEventListener('change',event=>{
+    const month=event.target.value;
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return;
+    const today=scheduleToday();
+    scheduleState.day=today.startsWith(month)?today:month+'-01';
+    openSchedule();
+  });
   $('#schedule-search').addEventListener('input',event=>{
     scheduleState.query = event.target.value.trim();
     scheduleSelectFirstMatch();
@@ -173,6 +188,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const button = event.target.closest('button');
     if (!button) return;
     const {warehouse,date,move,shift,person} = button.dataset;
+    if (button.hasAttribute('data-schedule-refresh')) { openSchedule(); return; }
     if (person != null) { openScheduleLog(Number(person)); return; }
     if (warehouse) { scheduleState.warehouse = warehouse; openSchedule(); return; }
     if (move) { scheduleState.day = scheduleShiftDay(scheduleState.day,Number(move)); openSchedule(); return; }
