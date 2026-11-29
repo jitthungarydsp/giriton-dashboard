@@ -1105,19 +1105,18 @@ function courier360MonthlyRoutes(rows) {
     if(!previous || (!previous.returned_at && row.returned_at))routes.set(id,row);
   }
   const result={total:routes.size,completed:0,tipHuf:0,express:0,city:0,other:0};
-  const tips=new Map();
+  const tips=new Map(), items=[];
   for(const row of routes.values()){
-    const tip=money(row.tip_huf);
-    result.tipHuf+=tip;
-    tips.set(row.work_date,(tips.get(row.work_date)||0)+tip);
-    if(!Number.isFinite(Date.parse(row.returned_at)))continue;
-    result.completed++;
-    const type=key(row.route_type_label||row.route_type).toLowerCase();
-    if(type.includes('express'))result.express++;
-    else if(type.includes('city'))result.city++;
-    else result.other++;
+    const tipHuf=money(row.tip_huf);
+    const completed=Number.isFinite(Date.parse(row.returned_at));
+    const typeLabel=key(row.route_type_label||row.route_type);
+    const type=typeLabel.toLowerCase().includes('express')?'express':typeLabel.toLowerCase().includes('city')?'city':'other';
+    items.push({id:key(row.route_id),date:row.work_date,completed,returnedAt:row.returned_at,type,typeLabel,tipHuf});
+    result.tipHuf+=tipHuf;
+    tips.set(row.work_date,(tips.get(row.work_date)||0)+tipHuf);
+    if(completed){result.completed++;result[type]++;}
   }
-  return {...result,dailyTips:[...tips].sort(([a],[b])=>a.localeCompare(b)).map(([date,amount])=>({date,amount}))};
+  return {...result,items,dailyTips:[...tips].sort(([a],[b])=>a.localeCompare(b)).map(([date,amount])=>({date,amount}))};
 }
 
 function loadCourier360MonthlyRoutes(env,courierId,periodStart,now) {
@@ -1129,20 +1128,32 @@ function loadCourier360MonthlyRoutes(env,courierId,periodStart,now) {
   }).then(courier360MonthlyRoutes);
 }
 
+async function loadCourier360JittAdjustments(env,courierId,month) {
+  const end=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),1)).toISOString().slice(0,10);
+  const rows=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY},
+    SETTLEMENT_SCHEMA,'courier_settlement_adjustment',{
+      courier_id:`eq.${courierId}`,is_active:'eq.true',deleted_at:'is.null',
+      source_key:'like.google_bonus_malus:*',adjustment_type:'in.(bonus,malus,correction_income,correction_deduction)',
+      and:`(effective_date.gte.${month},effective_date.lt.${end})`,
+      select:'adjustment_type,amount_huf,effective_date,note',order:'effective_date.desc,id.asc',limit:5000,
+    });
+  const totals={bonus:0,malus:0,correction_income:0,correction_deduction:0};
+  for(const row of rows)totals[row.adjustment_type]+=money(row.amount_huf);
+  return {...totals,rows};
+}
+
 async function courier360Data(request, env, now = new Date()) {
   const {courierId,date,periodStart}=courier360Identity(request);
   const scope = new URL(request.url).searchParams.get('scope');
   if (scope === 'calendar') return courier360CalendarShifts(env,courierId,date);
+  const performancePeriodStart=budapestDay(now).slice(0,7)+'-01';
   if (scope === 'performance') {
-    const [routes,snapshots]=await Promise.allSettled([
-      loadCourier360MonthlyRoutes(env,courierId,periodStart,now),
-      loadLatestFinanceSnapshots(env,periodStart,courierId),
+    const [routes,adjustments]=await Promise.allSettled([
+      loadCourier360MonthlyRoutes(env,courierId,performancePeriodStart,now),
+      loadCourier360JittAdjustments(env,courierId,performancePeriodStart),
     ]);
-    const snapshot=snapshots.value?.[0];
-    const finance=snapshot?buildCourierRow({courier_id:courierId},null,null,null,snapshot):null;
-    return jsonResponse({courierId,periodStart,monthlyPerformance:routes.value??null,
-      financeAvailable:snapshots.status==='fulfilled',
-      finance:finance?.snapshotIsPublished?{snapshotIsPublished:true,bonus:finance.bonus,malus:finance.malus}:null});
+    return jsonResponse({courierId,performancePeriodStart,monthlyPerformance:routes.value??null,
+      performanceAdjustments:adjustments.value??null});
   }
   const dayOnly = scope === 'day';
   const sources=[];
@@ -1153,8 +1164,9 @@ async function courier360Data(request, env, now = new Date()) {
   const monthly = (...args)=>dayOnly ? [] : safe(...args);
   const sameId={courier_id:`eq.${courierId}`};
   const endDate=dayOnly ? date : new Date(Date.parse(date)+31*86400000).toISOString().slice(0,10);
-  const monthlyRoutes=dayOnly ? null : loadCourier360MonthlyRoutes(env,courierId,periodStart,now).catch(()=>null);
-  const [profiles,masters,monitor,detail,map,storedStops,statistics,routeHistory,checkins,allAttendance,bookings,giritonShifts,complaints,documents,states,acceptances,metrics,closures,snapshots,advanceAdditions,dashboardRows,monthlyPerformance] = await Promise.all([
+  const monthlyRoutes=dayOnly ? null : loadCourier360MonthlyRoutes(env,courierId,performancePeriodStart,now).catch(()=>null);
+  const adjustments=dayOnly ? null : loadCourier360JittAdjustments(env,courierId,performancePeriodStart).catch(()=>null);
+  const [profiles,masters,monitor,detail,map,storedStops,statistics,routeHistory,checkins,allAttendance,bookings,giritonShifts,complaints,documents,states,acceptances,metrics,closures,snapshots,advanceAdditions,dashboardRows,monthlyPerformance,performanceAdjustments] = await Promise.all([
     safe('courier_master',PUBLIC_SCHEMA,{...sameId,select:dayOnly?'courier_id,courier_name':'courier_id,courier_name,warehouse_name,company_name,bank_account_number',order:'courier_id.asc',limit:1}),
     safe('courier_hub_master',PUBLIC_SCHEMA,{...sameId,select:'courier_id,courier_name,user_number,giriton_person_id,warehouse_code,vehicle_registration_number,fetched_at',order:'fetched_at.desc',limit:4}),
     safe('courier_hub_live_monitoring_courier_snapshot_latest',PUBLIC_SCHEMA,{...sameId,select:'courier_id,route_id,status,shift_status,warehouse_code,deliveries_completed,stops_total,vehicle_plate,departed_at,courier_json,fetched_at',order:'fetched_at.desc',limit:4}),
@@ -1180,7 +1192,7 @@ async function courier360Data(request, env, now = new Date()) {
     dayOnly ? [] : loadLatestFinanceSnapshots(env,periodStart,courierId).then(rows=>{sources.push({table:'courier_finance_snapshot',available:true,count:rows.length});return rows}).catch(()=>{sources.push({table:'courier_finance_snapshot',available:false,count:null});return []}),
     dayOnly ? [] : loadSalaryAdvanceAdditions(env,periodStart).then(rows=>{sources.push({table:'Fizetési előlegek',available:true,count:rows.length});return rows}).catch(()=>{sources.push({table:'Fizetési előlegek',available:false,count:null});return []}),
     monthly('vw_admin_settlement_dashboard_fast',SETTLEMENT_SCHEMA,{select:'courier_id,dashboard_status_label',period_start:`eq.${periodStart}`,order:'courier_id.asc',limit:10000}),
-    monthlyRoutes,
+    monthlyRoutes,adjustments,
   ]);
   if(!profiles.length&&!masters.length&&!snapshots.length&&!metrics.length&&!monitor.length) return jsonResponse({error:'A futárhoz nem található adat.'},404);
   const names=new Set([...profiles,...masters,...snapshots].map(row=>courier360Name(row.courier_name)).filter(Boolean));
@@ -1216,7 +1228,7 @@ async function courier360Data(request, env, now = new Date()) {
     ...acceptances.map(row=>({at:row.accepted_at,label:row.action_key+' elfogadása',detail:`Elfogadott összeg: ${row.payable_huf ?? row.tig_final_total_huf ?? '—'} Ft`,actor:row.accepted_by,source:'Elfogadási mentés'}))]
     .sort((a,b)=>key(b.at).localeCompare(key(a.at)));
   return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name||masters[0]?.courier_name||financeSnapshot?.courier_name||courierId),warehouse:key(profiles[0]?.warehouse_name||masters[0]?.warehouse_code)},
-    date,periodStart,generatedAt:now.toISOString(),operational,monthlyPerformance,finance,financeSnapshot:financeSnapshot?{id:financeSnapshot.id,version:financeSnapshot.version,createdAt:financeSnapshot.created_at,items:financeSnapshot.items}:null,
+    date,periodStart,generatedAt:now.toISOString(),operational,performancePeriodStart,monthlyPerformance,performanceAdjustments,finance,financeSnapshot:financeSnapshot?{id:financeSnapshot.id,version:financeSnapshot.version,createdAt:financeSnapshot.created_at,items:financeSnapshot.items}:null,
     complaints:complaints.filter(row=>key(row.status).toLowerCase()!=='deleted'),complaintNote:complaintNotes[0]||null,
     complaintAssignees:assignees,complaintAssignments:Object.fromEntries(assignments.map(row=>{const value=complaintAssignment(row);return [value?.complaintId,value]}).filter(([id,value])=>id&&value)),
     financeComparison:courier360FinanceComparison(financeSnapshot,previousParent,previousItems),documents,workflowStates,acceptances,closure,processMetric:metrics[0]||null,eventLog,sources,
@@ -1626,6 +1638,22 @@ async function courier360Profile(request, env) {
   return jsonResponse({profile});
 }
 
+async function courier360Portrait(request,env) {
+  const courier=new URL(request.url).searchParams.get('courier')||'';
+  if(!/^\d{1,12}$/.test(courier))return jsonResponse({error:'Érvénytelen futárazonosító.'},400);
+  const base=cleanEnv(env.SUPABASE_URL),secret=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY);
+  if(!base||!secret)return jsonResponse({error:'A profilkép nem érhető el.'},503);
+  const image=await fetch(`${base}/storage/v1/object/authenticated/pwa-attachments/hub-courier-portraits/${courier}.jpg`,{
+    headers:{apikey:secret,authorization:`Bearer ${secret}`},
+  });
+  if(!image.ok||image.headers.get('content-type')?.split(';')[0]!=='image/jpeg') {
+    return jsonResponse({error:'A profilkép nem érhető el.'},image.status>=500?502:404);
+  }
+  return new Response(image.body,{headers:{
+    'content-type':'image/jpeg','cache-control':'private, no-store','x-content-type-options':'nosniff',
+  }});
+}
+
 async function courier360Document(request,env) {
   const url=new URL(request.url),id=key(url.searchParams.get('id')),courier=key(url.searchParams.get('courier'));
   if(!/^[0-9a-f-]{36}$/i.test(id)||!/^\d{1,12}$/.test(courier))return jsonResponse({error:'Érvénytelen dokumentumazonosító.'},400);
@@ -1989,6 +2017,10 @@ async function scheduleWeek(request, env) {
       select:'courier_id,giriton_person_id,name_without_identifier,name_json,email',order:'courier_id.asc',limit:6000,
     }).catch(()=>null),
     loadScheduleLog(warehouse,start).catch(()=>null),
+    supabaseFetch(sources,PUBLIC_SCHEMA,'pwa_schedule_capacity_calendar_daily',{
+      ...base,warehouse_code:`eq.${warehouse}`,dsp_id:'eq.8',
+      select:'work_date,required_slots,booked_slots,free_slots,coverage_percent',limit:7,
+    }).catch(()=>[]),
   ]);
   if (blocks.length >= 6000 || hub.length >= 6000 || bookings.length >= 6000 || logRows?.length >= 8000) {
     return jsonResponse({error:'A heti adatsor nem tölthető be teljes egészében.'},502);
@@ -1996,6 +2028,7 @@ async function scheduleWeek(request, env) {
   const sheetRows = (sheetExport || []).filter(row=>row[0]>=start && row[0]<end);
   const sheetAvailable = Boolean(sheetRows.length && identity?.length && identity.length<6000);
   return jsonResponse({...buildScheduleWeek(warehouse,blocks,hub,bookings,directLog ?? logRows ?? [],sheetAvailable ? sheetRows : [],identity || []),sheetAvailable,
+    capacity:Object.fromEntries(capacityRows.map(row=>[row.work_date,row])),
     logDirect:directLog !== null,logAvailable:directLog !== null || logRows !== null,
     logUpdatedAt: (logRows || []).reduce((last,row)=>key(row.fetched_at)>last?key(row.fetched_at):last,'') || null});
 }
@@ -2019,10 +2052,6 @@ export default {
         return await dashboardSession(request, env);
       } catch (error) {
         return jsonResponse({ error: `A PWA-munkamenet nem ellenőrizhető: ${error instanceof Error ? error.message : String(error)}` }, 502);
-    supabaseFetch(sources,PUBLIC_SCHEMA,'pwa_schedule_capacity_calendar_daily',{
-      ...base,warehouse_code:`eq.${warehouse}`,dsp_id:'eq.8',
-      select:'work_date,required_slots,booked_slots,free_slots,coverage_percent',limit:7,
-    }).catch(()=>[]),
       }
     }
 
@@ -2030,7 +2059,6 @@ export default {
       if (request.method !== "POST") return jsonResponse({ error: "Use POST." }, 405);
       return logoutHub();
     }
-    capacity:Object.fromEntries(capacityRows.map(row=>[row.work_date,row])),
 
     if (['/api/courier360-payment-close','/api/courier360-bank-account','/api/courier360-complaint'].includes(url.pathname)) {
       if(request.method!=='POST')return jsonResponse({error:'Use POST.'},405);
@@ -2128,10 +2156,10 @@ export default {
       catch { return jsonResponse({error: 'A futár adatlapja most nem tölthető be.'}, 502); }
     }
 
-    if (["/api/courier360","/api/courier360-document"].includes(url.pathname)) {
+    if (["/api/courier360","/api/courier360-document","/api/courier360-portrait"].includes(url.pathname)) {
       if(request.method!=="GET")return jsonResponse({error:'Read-only endpoint. Use GET.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
-      try{return url.pathname.endsWith('-document')?await courier360Document(request,env):await courier360Data(request,env)}
+      try{if(url.pathname.endsWith('-portrait'))return await courier360Portrait(request,env);return url.pathname.endsWith('-document')?await courier360Document(request,env):await courier360Data(request,env)}
       catch(error){return jsonResponse({error:error instanceof Error?error.message:String(error)},error.status===400?400:500)}
     }
 

@@ -10,3 +10,10 @@
 .c360-performance-track [data-tone="other"]{background:#8998b7}
 .c360-tip-chart{display:flex;align-items:end;gap:3px;height:44px;margin-top:8px;border-bottom:1px solid var(--line)}
 .c360-tip-chart span{flex:1;background:#9475f0;border-radius:3px 3px 0 0}
+.c360-performance-block{position:relative}
+.c360-performance-block:hover,.c360-performance-block:focus-within{border-color:var(--blue)}
+.c360-performance-open{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;padding:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.c360-performance-open::after{content:'';position:absolute;inset:0;border-radius:inherit}
+.c360-initials{position:relative;overflow:hidden}
+.c360-initials img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
+.c360-initials img.is-loaded{opacity:1}
