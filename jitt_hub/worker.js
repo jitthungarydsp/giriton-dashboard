@@ -1111,7 +1111,7 @@ function courier360MonthlyRoutes(rows) {
     const completed=Number.isFinite(Date.parse(row.returned_at));
     const typeLabel=key(row.route_type_label||row.route_type);
     const type=typeLabel.toLowerCase().includes('express')?'express':typeLabel.toLowerCase().includes('city')?'city':'other';
-    items.push({id:key(row.route_id),date:row.work_date,completed,returnedAt:row.returned_at,type,typeLabel,tipHuf,warehouse:row.warehouse_code,departedAt:row.departed_at,stops:row.stops,orders:row.orders});
+    items.push({id:key(row.route_id),date:row.work_date,completed,returnedAt:row.returned_at,type,typeLabel,tipHuf,warehouse:row.warehouse_code,departedAt:row.departed_at,stops:row.stops,orders:row.orders,vehiclePlate:key(row.vehicle_plate)});
     result.tipHuf+=tipHuf;
     tips.set(row.work_date,(tips.get(row.work_date)||0)+tipHuf);
     if(completed){result.completed++;result[type]++;}
@@ -1122,7 +1122,7 @@ function courier360MonthlyRoutes(rows) {
 function loadCourier360MonthlyRoutes(env,courierId,periodStart,now) {
   const nextPeriod=new Date(Date.UTC(Number(periodStart.slice(0,4)),Number(periodStart.slice(5,7)),1)).toISOString().slice(0,10);
   return supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_route_statistics',{
-    courier_id:`eq.${courierId}`,select:'work_date,route_id,departed_at,returned_at,warehouse_code,orders,stops,tip_huf,route_type,route_type_label',
+    courier_id:`eq.${courierId}`,select:'work_date,route_id,departed_at,returned_at,warehouse_code,orders,stops,tip_huf,vehicle_plate,route_type,route_type_label',
     and:`(work_date.gte.${periodStart},work_date.lt.${nextPeriod},work_date.lte.${budapestDay(now)})`,
     order:'work_date.asc,route_id.asc,source_updated_at.desc.nullslast,warehouse_id.asc,dsp_id.asc',limit:10000,
   }).then(courier360MonthlyRoutes);
@@ -2249,6 +2249,26 @@ export default {
       if (access.error) return access.error;
       try { return await courierFinanceBreakdown(request, env); }
       catch (error) { return jsonResponse({error:error.status === 400 ? error.message : 'A tételbontás nem tölthető be.'},error.status === 400 ? 400 : 500); }
+    }
+
+    if(url.pathname==='/api/courier360-vehicle-search'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      const plate=key(url.searchParams.get('plate')).toUpperCase();
+      if(!/^(?:[A-Z]{3}[0-9]{3}|[A-Z]{4}[0-9]{3}|[A-Z]{2}[0-9]{5})$/.test(plate))return jsonResponse({error:'Érvénytelen rendszám.'},400);
+      try{
+        const rows=await supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_route_statistics',{
+          work_date:`gte.${budapestDay().slice(0,7)}-01`,vehicle_plate:'ilike.'+plate.split('').join('*'),
+          select:'courier_id,courier_name,vehicle_plate,work_date',order:'work_date.desc,route_id.desc,warehouse_id.asc,dsp_id.asc',limit:500,
+        });
+        const matches=new Map();
+        for(const row of rows){
+          const id=key(row.courier_id);
+          if(!matches.has(id)&&key(row.vehicle_plate).toUpperCase().replace(/[^A-Z0-9]/g,'')===plate)
+            matches.set(id,{courierId:id,courierName:row.courier_name,vehiclePlate:row.vehicle_plate});
+        }
+        return jsonResponse({couriers:[...matches.values()]});
+      }catch{return jsonResponse({error:'A rendszámkeresés jelenleg nem érhető el.'},502)}
     }
 
     if (['/api/database-search','/api/database-search-receipt'].includes(url.pathname)) {

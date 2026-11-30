@@ -4,14 +4,14 @@ const databaseSources={
   BUD1:['RobotShift BUD1','Futárnév, azonosító vagy kezdés',['date','shift_time','shift_text','kifli','muszakpro']],
   BUD2:['RobotShift BUD2','Futárnév, azonosító vagy kezdés',['date','shift_time','shift_text','kifli','muszakpro']],
   atm:['ATM-feltöltések','Futárnév, azonosító vagy bizonylatszám',['created_at','courier_name','amount_huf','invoice_number']],
-  routes:['Túrastatisztikák','Route ID, futárnév vagy futár ID',['work_date','route_id','courier_name','warehouse_code','stops']],
+  routes:['Túrastatisztikák','Route ID, futárnév, futár ID vagy rendszám',['work_date','route_id','courier_name','warehouse_code','vehicle_plate','stops']],
   complaints:['Beküldött panaszok','Futárnév, Route ID vagy panasz szövege',['date','source','courier_name','topic','status']],
 };
 const databaseLabels={
   date:'Dátum',shift_date:'Műszak napja',work_date:'Nap',shift_time:'Kezdés',user_email:'E-mail',operation:'Művelet',
   booked_at:'Foglalás ideje',warehouse:'Raktár',warehouse_code:'Raktár',courier_id:'Futár ID',courier_name:'Futár',
   shift_text:'Műszak',status:'Állapot',created_at:'Beküldve',paid_at:'Befizetés ideje',amount_huf:'Összeg',invoice_number:'Bizonylatszám',
-  file_name:'Fájl',route_id:'Route ID',route_ids:'Route ID-k',route_type_label:'Túratípus',orders:'Rendelések',stops:'Címek',
+  file_name:'Fájl',route_id:'Route ID',route_ids:'Route ID-k',route_type_label:'Túratípus',vehicle_plate:'Rendszám',orders:'Rendelések',stops:'Címek',
   departed_at:'Indulás',returned_at:'Visszaérkezés',tip_huf:'Borravaló',forwarded_at:'Továbbítva',submitted_at:'Továbbítva',
   topic:'Téma',message:'Panasz',source_filename:'Excel-fájl',source_row:'Forrássor',source:'Forrás',block_key:'Műszakazonosító',
   kifli:'Kifli',muszakpro:'MűszakPro',email:'E-mail',

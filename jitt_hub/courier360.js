@@ -1,7 +1,7 @@
 /* Read-only courier detail. Operational day and settlement month are independent. */
 const courier360State={id:null,tab:'live',date:null,month:null,payload:null,sequence:0,previousScroll:0,backLabel:'Vissza a futárlistához'};
 const c360Today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const c360Tabs=[['live','Élő helyzet'],['shifts','Műszakok'],['routes','Túrák és címek'],['statistics','Statisztika'],['finance','Pénzügy'],['complaints','Reklamációk'],['logs','Dokumentumok és napló']];
+const c360Tabs=[['live','Élő helyzet'],['cars','Autók'],['routes','Túrák és címek'],['statistics','Statisztika'],['finance','Pénzügy'],['complaints','Reklamációk'],['logs','Dokumentumok és napló']];
 function c360Date(value,time=true){if(!value)return 'Nincs rögzítve';if(/^\d{2}:\d{2}/.test(value))return value.slice(0,5);const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleString('hu-HU',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit',...(time?{hour:'2-digit',minute:'2-digit'}:{})}):esc(value)}
 function c360Time(value){if(!value)return '—';if(/^\d{2}:\d{2}/.test(value))return value.slice(0,5);const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleTimeString('hu-HU',{timeZone:'Europe/Budapest',hour:'2-digit',minute:'2-digit'}):'—'}
 function c360Missing(text='Nincs rögzített adat'){return `<div class="empty">${esc(text)}</div>`}
@@ -135,7 +135,7 @@ function c360Live(p) {
       </section>
       ${c360DailyRoutes(p)}
       <section class="c360-agenda" aria-labelledby="c360-agenda-title">
-        <div class="c360-section-head"><h3 id="c360-agenda-title">Műszakok és események</h3>${c360Go('shifts','Műszakadatok ↗')}</div>
+        <div class="c360-section-head"><h3 id="c360-agenda-title">Műszakok és események</h3></div>
         ${c360Calendar(p.date)}
       </section>
     </div>`;
@@ -236,11 +236,28 @@ function c360Profile(p) {
       </section>`;
 }
 
-function c360Shifts(p){
-  const op=p.operational;
-  return `<article class="panel"><h3>Aktív beosztások · a kiválasztott naptól 31 napig</h3><p>A Hub rövid idősávja jelentkezési / kezdési idősáv lehet; nem kezeljük teljes műszakhosszként.</p>${c360Table(['Nap','Raktár','Kezdés','Vége / idősáv vége','Típus','Forrás frissítése'],op.shifts.map(row=>[c360Date(row.date,false),esc(row.warehouse||'—'),c360Time(row.start),c360Time(row.end),esc(row.source)+(row.isArrivalSlot?' · kezdési idősáv':''),c360Date(row.updatedAt)]))}</article>
-    <div class="c360-two"><article class="panel"><h3>Tényleges napi jelenlét</h3>${c360Pair('Giriton-belépés',c360Time(op.attendance?.checkin_start))}${c360Pair('Giriton-kijelentkezés',c360Time(op.attendance?.checkin_end))}${c360Pair('Jelenléti állapot',esc(op.attendance?.activity_status||'Nincs rögzítve'))}${c360Table(['Túra','Sorbaállás','Tényleges kezdés','Indulás','Visszaérkezés'],op.dayStatistics.map(row=>[esc(row.route_id),c360Time(row.queue_started_at),c360Time(row.actual_shift_start_at),c360Time(row.departed_at),c360Time(row.returned_at)]))}</article><article class="panel"><h3>Napi idővonal</h3>${c360Timeline(op.logs)}</article></div>`;
+function c360Cars(){
+  return `<article class="panel"><h3>Autók · ${esc(monthLabel(c360Today().slice(0,7)))}</h3>
+    <div id="c360-monthly-data" aria-live="polite">Járműhasználat betöltése…</div></article>`;
 }
+function c360CarsTable(data){
+  const cars=new Map();
+  for(const row of [...(data.items||[])].reverse()){
+    const plate=String(row.vehiclePlate||'').trim(),normalized=plate.toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(!normalized)continue;
+    if(!cars.has(normalized))cars.set(normalized,{plate,routes:[]});
+    cars.get(normalized).routes.push(row);
+  }
+  if(!cars.size)return c360Missing('Ebben a hónapban nincs rendszámmal rögzített túra.');
+  return [...cars.values()].map(({plate,routes})=>`<details class="c360-quality-row"><summary>
+    <strong>${esc(plate)}</strong><span>${esc(routes[0].date)} · utolsó használat</span><b>${nf.format(routes.length)} túra</b>
+    <span class="c360-quality-toggle" aria-hidden="true">⌄</span></summary>
+    <div class="c360-quality-detail">${c360Table(['Nap','Túra','Raktár'],routes.map(row=>[
+      esc(row.date),`<button type="button" class="c360-button" data-c360-monthly-route="${esc(row.id)}" data-route-date="${esc(row.date)}" aria-haspopup="dialog">#${esc(row.id)} ↗</button>`,
+      esc(row.warehouse||'—')
+    ]))}</div></details>`).join('');
+}
+
 function c360Routes(p){
   return `<article class="panel"><h3>Havi túrák · ${esc(monthLabel(p.date.slice(0,7)))}</h3>
     <div id="c360-monthly-data" aria-live="polite">Havi túrák betöltése…</div></article>
@@ -311,13 +328,15 @@ function c360StatisticsCards(current,previous,month){
 }
 
 async function c360LoadMonthlyTab(p,tab){
-  if(tab!=='routes'&&tab!=='statistics')return;
+  if(tab!=='routes'&&tab!=='statistics'&&tab!=='cars')return;
   const target=$('#c360-monthly-data'),sequence=courier360State.sequence;
-  const month=p.date.slice(0,7);
+  const month=(tab==='cars'?c360Today():p.date).slice(0,7);
   const read=(m,scope)=>api('/api/courier360?'+new URLSearchParams({courier:p.courier.id,date:p.date,month:m,scope}));
   try{
     let markup;
-    if(tab==='routes'){
+    if(tab==='cars'){
+      markup=c360CarsTable(await read(month,'monthly-routes'));
+    }else if(tab==='routes'){
       const data=await read(month,'monthly-routes');
       markup=c360Table(['Nap','Túra','Raktár','Típus','Címek','Indulás','Visszaérkezés','Borravaló'],
         [...(data.items||[])].reverse().map(row=>[esc(row.date),`<button type="button" class="c360-button" data-c360-monthly-route="${esc(row.id)}" data-route-date="${esc(row.date)}" aria-haspopup="dialog">#${esc(row.id)} ↗</button>`,esc(row.warehouse||'—'),esc(row.typeLabel||'—'),
@@ -353,7 +372,7 @@ function c360Complaints(p){
   return `<div class="c360-summary-grid"><article class="panel"><label class="c360-label">REKLAMÁCIÓK A HÓNAPBAN</label><b class="c360-value">${p.complaints.length} db</b><p>Minden nem törölt reklamációtípus.</p></article><article class="panel"><label class="c360-label">MEGVÁLASZOLT / LEZÁRT</label><b class="c360-value">${answered.length} db</b><p>Állapot vagy rögzített válasz alapján.</p></article><article class="panel"><label class="c360-label">ÁTLAGOS VÁLASZIDŐ</label><b class="c360-value">${durations.length?hours(durations.reduce((a,b)=>a+b,0)/durations.length):'Nem mérhető'}</b><p>${durations.length} időbélyeges válasz alapján.</p></article></div><article class="panel"><h3>Ügyek, beküldések és válaszok</h3>${p.complaints.length?p.complaints.map(row=>`<details class="c360-details"><summary>${esc(row.document_type)} · ${esc(row.status)} · ${c360Date(row.created_at)}</summary><p class="c360-message">${esc(row.message||'Nincs rögzített szöveg')}</p><button type="button" class="c360-button" data-status-courier="${esc(p.courier.id)}" data-status-label="Reklamáció" data-status-complaint="${esc(row.id||'')}">Reklamáció ügyintézése</button><div class="c360-answer"><strong>Válasz</strong><p class="c360-message">${esc(row.admin_response||'Nincs rögzített válaszszöveg')}</p><small>${esc(row.responded_by||'—')} · ${c360Date(row.responded_at)}</small></div></details>`).join(''):c360Missing('Ehhez a hónaphoz nincs rögzített reklamáció.')}</article>`;
 }
 function c360Logs(p){return `<div class="c360-two"><article class="panel"><h3>Havi dokumentumok</h3>${c360Table(['Dokumentum','Feltöltés','Megnyitás'],p.documents.map(row=>[esc(row.title||row.file_name||row.document_type)+'<br><small>'+esc(row.document_type)+'</small>',c360Date(row.uploaded_at)+'<br><small>'+esc(row.uploaded_by||'—')+'</small>',`<a class="c360-button" href="/api/courier360-document?courier=${encodeURIComponent(p.courier.id)}&id=${encodeURIComponent(row.id)}" target="_blank" rel="noopener">Megnyitás ↗</a>`]))}</article><article class="panel"><h3>Forrásadatok elérhetősége</h3>${c360Table(['Forrás','Állapot'],p.sources.map(row=>[esc(row.table),row.available?`${row.count} sor`:'Nem elérhető']))}</article></div><article class="panel c360-gap"><h3>Operatív nap és havi elszámolás eseménynaplója</h3>${c360Timeline(p.eventLog)}</article>`}
-function c360SearchControls(id, placeholder = 'Futárnév, azonosító vagy Túrán') {
+function c360SearchControls(id, placeholder = 'Futárnév, azonosító vagy rendszám') {
   return `<form class="c360-search" id="${id}" role="search" aria-label="Futár keresése">
     <input type="search" id="${id}-input" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" aria-controls="${id}-results" autocomplete="off">
     <div id="${id}-results" class="c360-search-results" hidden></div>
@@ -439,7 +458,7 @@ function c360SearchMatches(value, form) {
 
 function c360SearchRows(results, rows, active = false) {
   results.innerHTML = rows.map(row => `<button type="button" data-c360-switch="${esc(row.courierId)}">
-    <span>${esc(row.courierName || 'Futár')}${active ? `<small class="c360-search-courier-status" data-status="${esc(row.status)}">${row.stale ? 'Utolsó ismert: ' : ''}${esc(row.status)}${row.warehouse ? ' · '+esc(row.warehouse) : ''}${row.stale && row.at ? ' · '+c360Date(row.at) : ''}</small>` : ''}</span><small>#${esc(row.courierId)}</small>
+    <span>${esc(row.courierName || 'Futár')}${active ? `<small class="c360-search-courier-status" data-status="${esc(row.status)}">${row.stale ? 'Utolsó ismert: ' : ''}${esc(row.status)}${row.warehouse ? ' · '+esc(row.warehouse) : ''}${row.stale && row.at ? ' · '+c360Date(row.at) : ''}</small>` : ''}</span><small>#${esc(row.courierId)}${row.vehiclePlate?' · '+esc(row.vehiclePlate):''}</small>
   </button>`).join('');
   results.hidden = !rows.length;
 }
@@ -515,6 +534,18 @@ async function c360RenderSearch(input, {expand = true} = {}) {
   delete input.dataset.liveSearch;
   if (!state.expanded) return;
   const matches = c360SearchMatches(input.value,form);
+  const plate=input.value.trim().toUpperCase().replace(/[\s-]/g,'');
+  if(/^(?:[A-Z]{3}[0-9]{3}|[A-Z]{4}[0-9]{3}|[A-Z]{2}[0-9]{5})$/.test(plate)){
+    c360SearchRows(results,[]);
+    status.textContent='Rendszám keresése az aktuális hónapban…';
+    try{
+      const {couriers}=await api('/api/courier360-vehicle-search?'+new URLSearchParams({plate}));
+      if(sequence!==state.sequence||!input.isConnected)return;
+      c360SearchRows(results,couriers.slice(0,8));
+      status.textContent=couriers.length?`${couriers.length} találat${couriers.length>8?' · az első 8 látható':''}.`:'Nincs találat erre a rendszámra.';
+    }catch(error){if(sequence===state.sequence&&input.isConnected)status.textContent=error.message;}
+    return;
+  }
   c360SearchRows(results, matches.slice(0, 8));
   status.textContent = !input.value.trim() ? '' : matches.length
     ? `${matches.length} találat${matches.length > 8 ? ', az első 8 látható' : ''}.`
@@ -660,7 +691,7 @@ async function c360SwitchCourier(id, form) {
   }
 }
 
-const c360TabContent = {live:c360Live,shifts:c360Shifts,routes:c360Routes,statistics:c360Statistics,finance:c360Finance,complaints:c360Complaints,logs:c360Logs};
+const c360TabContent = {live:c360Live,cars:c360Cars,routes:c360Routes,statistics:c360Statistics,finance:c360Finance,complaints:c360Complaints,logs:c360Logs};
 
 function c360SelectTab(tab) {
   if (!Object.hasOwn(c360TabContent,tab) || !courier360State.payload) return;

@@ -3,7 +3,7 @@ const sources={
   log:['settlement','courier_loyalty_booking_log','shift_date','shift_date,shift_time,user_email,operation,booked_at,warehouse','source_key'],
   bookings:['public','raw_muszakpro_bookings','work_date','work_date,shift_text,email,courier_id,courier_name,status,warehouse,created_at','id'],
   atm:['public','pwa_atm_payment','created_at','id,created_at,paid_at,courier_id,courier_name,amount_huf,invoice_number,file_name,status','id'],
-  routes:['public','courier_hub_route_statistics','work_date','work_date,route_id,courier_id,courier_name,warehouse_code,route_type_label,orders,stops,departed_at,returned_at,tip_huf','route_id,warehouse_id,dsp_id'],
+  routes:['public','courier_hub_route_statistics','work_date','work_date,route_id,courier_id,courier_name,warehouse_code,route_type_label,vehicle_plate,orders,stops,departed_at,returned_at,tip_huf','route_id,warehouse_id,dsp_id'],
   complaints:['public','pwa_quality_complaints','created_at','id,forwarded_at,created_at,courier_id,courier_name,topic,status,message,affected_items','id'],
   excel:['settlement','route_delay_form_draft','submitted_at','id,submitted_at,work_date,courier_id,courier_name,route_id,source_filename,source_row','id',{state:'eq.sent'}],
 };
@@ -58,7 +58,7 @@ export async function searchDatabase(url,env,{read,loadRobot,midnight,respond}){
       if(profile)Object.assign(row,{courier_id:profile.courier_id,courier_name:profile.courier_name});
     }
   }
-  const matching=rows.filter(row=>!query||normalize(Object.values(row).join(' ')).includes(query));
+  const matching=rows.filter(row=>!query||normalize(Object.values(row).join(' ')).includes(query)||source==='routes'&&!!row.vehicle_plate&&normalize(row.vehicle_plate).replace(/[\s-]/g,'').includes(query.replace(/[\s-]/g,'')));
   const page=Math.min(Math.ceil(matching.length/50)||1,Math.max(1,Number.parseInt(url.searchParams.get('page'),10)||1));
   return respond({total:matching.length,page,rows:matching.slice((page-1)*50,page*50)});
 }
