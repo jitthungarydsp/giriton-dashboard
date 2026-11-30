@@ -278,9 +278,21 @@ function c360StatisticsCards(current,previous,month){
   const max=Math.max(1,...qualityRows.map(([, ,key])=>quality?.[key]||0));
   return `<article class="panel"><h3>Havi összehasonlítás · ${esc(monthLabel(month))}</h3><div class="c360-stat-grid">${cards}</div></article>
     <article class="panel c360-gap"><h3>${quality?.ok===true?'Szép munka, tiszta hónap':'Minőségi mutatók'}</h3>
-      ${quality?qualityRows.map(([label,topic,key,minutes])=>`<details class="c360-details"><summary>${label} · ${(quality[key]==null?'Nincs adat':nf.format(quality[key]))}${minutes&&quality[minutes]!=null?' · '+nf.format(quality[minutes])+' perc':''}</summary>
-      <div class="c360-performance-track" aria-hidden="true"><span style="width:${100*(quality[key]||0)/max}%"></span></div>
-      ${c360Table(['Nap','Esemény','Megjegyzés'],(quality.details?.[topic]||[]).map(row=>[esc(row.date),esc(row.label||'—'),esc(row.note||'—')]))}</details>`).join(''):c360Missing('A minőségi adatok nem érhetők el.')}</article>`;
+      ${quality?qualityRows.map(([label,topic,key,minutes])=>{
+        const count=quality[key], rows=quality.details?.[topic]||[];
+        const caption=minutes&&quality[minutes]!=null?`${nf.format(quality[minutes])} perc összesen`:'';
+        return `<details class="c360-quality-row" data-count="${count==null?'unknown':count>0?'positive':'zero'}">
+          <summary>
+            <span class="c360-quality-label"><strong>${label}</strong>${caption?`<small>${caption}</small>`:''}</span>
+            <span class="c360-performance-track" aria-hidden="true"><span style="width:${100*(count||0)/max}%"></span></span>
+            <b>${count==null?'Nincs adat':nf.format(count)}</b>
+            <span class="c360-quality-toggle" aria-hidden="true">⌄</span>
+          </summary>
+          <div class="c360-quality-detail">${rows.length?c360Table(['Nap','Esemény','Megjegyzés'],rows.map(row=>[
+            esc(row.date),esc(row.label||'—'),esc(row.note||'—')
+          ])):c360Missing(count===0?'Nincs rögzített eset.':'Ehhez a mutatóhoz nincs rögzített részletezés.')}</div>
+        </details>`;
+      }).join(''):c360Missing('A minőségi adatok nem érhetők el.')}</article>`;
 }
 
 async function c360LoadMonthlyTab(p,tab){
