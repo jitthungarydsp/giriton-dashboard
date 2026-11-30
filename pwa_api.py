@@ -21783,6 +21783,23 @@ def monthly_statistics(
     return payload
 
 
+@app.get("/api/internal/hub-courier-statistics")
+def hub_courier_statistics(request: Request, courier: str, month: str, timestamp: int):
+    secret = load_setting("SUPABASE_SERVICE_ROLE_KEY").strip()
+    if not secret or abs(time.time() - timestamp) > 120:
+        raise HTTPException(status_code=403, detail="A Hub-kérés nem hiteles.")
+    message = f"hub-courier-statistics:{courier}:{month}:{timestamp}"
+    expected = hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, request.headers.get("x-jitt-hub-signature", "")):
+        raise HTTPException(status_code=403, detail="A Hub-kérés nem hiteles.")
+    if not re.fullmatch(r"[0-9]{1,12}", courier) or not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", month):
+        raise HTTPException(status_code=422, detail="Érvénytelen futár vagy hónap.")
+    payload = build_monthly_courier_statistics({"courierId": courier, "username": read_courier_display_name(courier)}, parse_month(month))
+    summary = payload.get("summary") or {}
+    return {"summary": {key: summary.get(key) for key in ("routes", "orders", "tipsTotalHuf")},
+            "qualitySummary": payload.get("qualitySummary")}
+
+
 @app.put("/api/statistics/route-note")
 def save_statistics_route_note(
     payload: RouteNoteRequest,

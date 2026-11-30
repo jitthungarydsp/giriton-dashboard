@@ -1111,7 +1111,7 @@ function courier360MonthlyRoutes(rows) {
     const completed=Number.isFinite(Date.parse(row.returned_at));
     const typeLabel=key(row.route_type_label||row.route_type);
     const type=typeLabel.toLowerCase().includes('express')?'express':typeLabel.toLowerCase().includes('city')?'city':'other';
-    items.push({id:key(row.route_id),date:row.work_date,completed,returnedAt:row.returned_at,type,typeLabel,tipHuf});
+    items.push({id:key(row.route_id),date:row.work_date,completed,returnedAt:row.returned_at,type,typeLabel,tipHuf,warehouse:row.warehouse_code,departedAt:row.departed_at,stops:row.stops});
     result.tipHuf+=tipHuf;
     tips.set(row.work_date,(tips.get(row.work_date)||0)+tipHuf);
     if(completed){result.completed++;result[type]++;}
@@ -1122,7 +1122,7 @@ function courier360MonthlyRoutes(rows) {
 function loadCourier360MonthlyRoutes(env,courierId,periodStart,now) {
   const nextPeriod=new Date(Date.UTC(Number(periodStart.slice(0,4)),Number(periodStart.slice(5,7)),1)).toISOString().slice(0,10);
   return supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_route_statistics',{
-    courier_id:`eq.${courierId}`,select:'work_date,route_id,returned_at,tip_huf,route_type,route_type_label',
+    courier_id:`eq.${courierId}`,select:'work_date,route_id,departed_at,returned_at,warehouse_code,stops,tip_huf,route_type,route_type_label',
     and:`(work_date.gte.${periodStart},work_date.lt.${nextPeriod},work_date.lte.${budapestDay(now)})`,
     order:'work_date.asc,route_id.asc,source_updated_at.desc.nullslast,warehouse_id.asc,dsp_id.asc',limit:10000,
   }).then(courier360MonthlyRoutes);
@@ -1142,10 +1142,26 @@ async function loadCourier360JittAdjustments(env,courierId,month) {
   return {...totals,rows};
 }
 
+async function courier360Statistics(env,courierId,month){
+  const secret=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  if(!secret)return jsonResponse({error:'A PWA statisztikai kapcsolat nincs beállítva.'},503);
+  const timestamp=Math.floor(Date.now()/1000),encoder=new TextEncoder();
+  const signing=await crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const message=encoder.encode(`hub-courier-statistics:${courierId}:${month}:${timestamp}`);
+  const signature=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',signing,message)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  const url=new URL('/api/internal/hub-courier-statistics',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
+  url.search=new URLSearchParams({courier:courierId,month,timestamp});
+  const result=await fetch(url,{headers:{'x-jitt-hub-signature':signature},redirect:'error'});
+  if(!result.ok)return jsonResponse({error:'A PWA statisztikája jelenleg nem érhető el.'},502);
+  return jsonResponse(await result.json());
+}
+
 async function courier360Data(request, env, now = new Date()) {
   const {courierId,date,periodStart}=courier360Identity(request);
   const scope = new URL(request.url).searchParams.get('scope');
   if (scope === 'calendar') return courier360CalendarShifts(env,courierId,date);
+  if (scope === 'statistics') return courier360Statistics(env,courierId,periodStart.slice(0,7));
+  if (scope === 'monthly-routes') return jsonResponse(await loadCourier360MonthlyRoutes(env,courierId,periodStart,now));
   const performancePeriodStart=budapestDay(now).slice(0,7)+'-01';
   if (scope === 'performance') {
     const [routes,adjustments]=await Promise.allSettled([
