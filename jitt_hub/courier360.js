@@ -251,6 +251,21 @@ function c360Statistics(p){
   return `<div id="c360-monthly-data" aria-live="polite">Statisztika betöltése…</div>`;
 }
 
+function c360QualityComplaints(event){
+  const cases=event.complaints||[];
+  if(!cases.length)return event.complaintsComplete?'Nincs kapcsolódó reklamáció':'A reklamációk nem ellenőrizhetők teljes körűen';
+  return cases.map((row,index)=>{
+    const steps=[
+      ['Rögzítve a PWA-ban',row.created_at],['Továbbítva',row.forwarded_at],
+      ['Válasz rögzítve',row.responded_at],['Lezárva',row.closed_at],
+    ];
+    const current=row.closed_at||row.status==='closed'?'Lezárva':row.responded_at?'Megválaszolva':
+      row.forwarded_at||row.status==='forwarded'?'Továbbítva':row.status==='open'?'Nyitott':row.status||'Rögzítve';
+    return `<details class="c360-quality-case"><summary>${String(row.id).startsWith('excel:')?'Excel-reklamáció':`Reklamáció ${index+1}`} · ${esc(current)}</summary>
+      <ol class="c360-quality-timeline">${steps.map(([label,time])=>`<li data-recorded="${Boolean(time)}"><strong>${label}</strong><span>${time?c360Date(time):'Nincs rögzítve'}</span></li>`).join('')}</ol></details>`;
+  }).join('')+(event.complaintsComplete?'':'<small>Az ellenőrzés részleges.</small>');
+}
+
 function c360StatisticsCards(current,previous,month){
   const metrics=[
     ['Összes kör','Kivitt túrák','summary','routes',nf.format],
@@ -288,8 +303,8 @@ function c360StatisticsCards(current,previous,month){
             <b>${count==null?'Nincs adat':nf.format(count)}</b>
             <span class="c360-quality-toggle" aria-hidden="true">⌄</span>
           </summary>
-          <div class="c360-quality-detail">${rows.length?c360Table(['Nap','Esemény','Megjegyzés'],rows.map(row=>[
-            esc(row.date),esc(row.label||'—'),esc(row.note||'—')
+          <div class="c360-quality-detail">${['lateShift','noShow'].includes(topic)&&rows.some(row=>row.complaints?.length)?'<p class="c360-source">Kapcsolódó reklamációk a futár, a nap és az eseménytípus alapján.</p>':''}${rows.length?c360Table(['Nap','Esemény','Megjegyzés','Reklamáció'],rows.map(row=>[
+            esc(row.date),esc(row.label||'—'),esc(row.note||'—'),c360QualityComplaints(row)
           ])):c360Missing(count===0?'Nincs rögzített eset.':'Ehhez a mutatóhoz nincs rögzített részletezés.')}</div>
         </details>`;
       }).join(''):c360Missing('A minőségi adatok nem érhetők el.')}</article>`;
@@ -305,7 +320,7 @@ async function c360LoadMonthlyTab(p,tab){
     if(tab==='routes'){
       const data=await read(month,'monthly-routes');
       markup=c360Table(['Nap','Túra','Raktár','Típus','Címek','Indulás','Visszaérkezés','Borravaló'],
-        [...(data.items||[])].reverse().map(row=>[esc(row.date),'#'+esc(row.id),esc(row.warehouse||'—'),esc(row.typeLabel||'—'),
+        [...(data.items||[])].reverse().map(row=>[esc(row.date),`<button type="button" class="c360-button" data-c360-monthly-route="${esc(row.id)}" data-route-date="${esc(row.date)}" aria-haspopup="dialog">#${esc(row.id)} ↗</button>`,esc(row.warehouse||'—'),esc(row.typeLabel||'—'),
           esc(row.stops??'—'),c360Time(row.departedAt),c360Time(row.returnedAt),huf(row.tipHuf)]));
     }else{
       const before=new Date(month+'-01T12:00:00Z');
@@ -319,7 +334,8 @@ async function c360LoadMonthlyTab(p,tab){
   }
 }
 
-function c360CurrentRoute(p){const route=p.operational.route;return `<article class="panel">${c360Route(route)}</article><article class="panel c360-gap"><h3>Címek és rendelésazonosítók</h3>${c360Table(['Sorrend','Cím','Állapot','Időablak','Tervezett / becsült','Tényleges érkezés','Rendelés'],(route?.stops||[]).map(row=>[String(row.position),esc(row.address||'Cím nincs rögzítve'),esc(({COMPLETED:'Teljesítve',CURRENT:'Aktuális',PENDING:'Hátralévő',UNKNOWN:'Nem ismert',REJECTED:'Elutasítva'})[row.state]||row.state),c360Time(row.windowFrom)+'–'+c360Time(row.windowTo),c360Time(row.estimatedArrival||row.plannedArrival),c360Time(row.actualArrival),esc(row.orderId||'—')]))}</article>`}
+function c360RouteStops(route){return c360Table(['Sorrend','Cím','Állapot','Időablak','Tervezett / becsült','Tényleges érkezés','Rendelés'],(route?.stops||[]).map(row=>[String(row.position),esc(row.address||'Cím nincs rögzítve'),esc(({COMPLETED:'Teljesítve',CURRENT:'Aktuális',PENDING:'Hátralévő',UNKNOWN:'Nem ismert',REJECTED:'Elutasítva'})[row.state]||row.state),c360Time(row.windowFrom)+'–'+c360Time(row.windowTo),c360Time(row.estimatedArrival||row.plannedArrival),c360Time(row.actualArrival),esc(row.orderId||'—')]))}
+function c360CurrentRoute(p){const route=p.operational.route;return `<article class="panel">${c360Route(route)}</article><article class="panel c360-gap"><h3>Címek és rendelésazonosítók</h3>${c360RouteStops(route)}</article>`}
 function c360Finance(p){
   const f=p.finance,snapshot=p.financeSnapshot;if(!f||!snapshot)return c360Missing('Ehhez a hónaphoz nem érhető el mentett pénzügyi változat.');
   const allowed=new Set(['base','tip','delay_bonus','compliance_bonus','address_bonus_kifli','customer_rating','loyalty_bonus','kiflis_bonus_malus','bonus_malus','atm_effect','salary_advance','reserve','insurance_fee','other_expense','correction']);
@@ -554,8 +570,35 @@ async function c360RefreshLive() {
   }
 }
 
+let c360RouteRequest=0;
+async function c360OpenRoute(id,date) {
+  const request=++c360RouteRequest;
+  const dialog=$('#c360-route-dialog'),body=$('#c360-route-data');
+  const {id:courier,month,sequence}=courier360State;
+  $('#c360-route-title').textContent='Túra #'+id+' · '+c360Date(date,false);
+  body.innerHTML='<p role="status">Túraadatok betöltése…</p>';
+  dialog.showModal();
+  try {
+    const result=await api('/api/courier360?'+new URLSearchParams({courier,date,month,route:id,scope:'route'}));
+    if(sequence!==courier360State.sequence||!dialog.open||!dialog.isConnected||request!==c360RouteRequest)return;
+    const route=result.route;
+    if(result.courierId!==courier||result.date!==date||route?.id!==id)throw Error('Eltérő túraadatok érkeztek.');
+    body.innerHTML=`<div class="c360-route-stats">
+      ${c360Pair('Raktár',esc(route.warehouse||'—'))}${c360Pair('Jármű',esc(route.vehiclePlate||'—'))}
+      ${c360Pair('Típus',esc(route.type||'—'))}${c360Pair('Távolság',route.distanceKm==null?'—':nf.format(route.distanceKm)+' km')}
+      ${c360Pair('Túraidő',route.durationMinutes==null?'—':nf.format(route.durationMinutes)+' perc')}
+      ${c360Pair('Indulás',c360Time(route.departedAt))}${c360Pair('Tervezett visszaérkezés',c360Time(route.plannedReturn))}
+      ${c360Pair('Visszaérkezés',c360Time(route.returnedAt))}
+      ${c360Pair('Teljesített / összes cím',`${route.completedStops??'—'} / ${route.totalStops??'—'}`)}
+      ${c360Pair('Borravaló',route.tipHuf==null?'—':huf(route.tipHuf))}
+      </div><section class="c360-gap"><h3>Címek és rendelésazonosítók</h3>${c360RouteStops(route)}</section>`;
+  } catch(error) {
+    if(sequence===courier360State.sequence&&dialog.open&&request===c360RouteRequest)body.innerHTML=`<p role="alert">${esc(error.message)}</p>`;
+  }
+}
+
 function c360RefreshView(p) {
-  if ($('#c360-performance-dialog')?.open || $('#c360-profile-dialog')?.open || $('#c360-day-dialog')?.open) return;
+  if ($('#c360-route-dialog')?.open || $('#c360-performance-dialog')?.open || $('#c360-profile-dialog')?.open || $('#c360-day-dialog')?.open) return;
   const content = $('#courier360-page .c360-content');
   const profile = $('#c360-profile-rail');
   if (profile && !profile.contains(document.activeElement)) {
@@ -654,6 +697,10 @@ function renderCourier360(){
       <div class="c360-content">${c360TabContent[courier360State.tab](p)}</div>
       <aside class="c360-profile" id="c360-profile-rail" aria-label="Futárprofil és teljesítés">${c360Profile(p)}</aside>
     </div>
+    <dialog id="c360-route-dialog" class="c360-profile-dialog c360-day-dialog" aria-labelledby="c360-route-title">
+      <header><h2 id="c360-route-title"></h2><form method="dialog"><button class="c360-button" autofocus>Bezárás</button></form></header>
+      <div id="c360-route-data"></div>
+    </dialog>
     <dialog id="c360-performance-dialog" class="c360-profile-dialog c360-day-dialog" aria-labelledby="c360-performance-title">
       <header><h2 id="c360-performance-title"></h2><form method="dialog"><button class="c360-button" autofocus>Bezárás</button></form></header>
       <div id="c360-performance-detail"></div>
@@ -738,12 +785,14 @@ async function loadCourier360(){
     courier360State.payload=p;renderCourier360();c360RefreshLive();
   }catch(error){if(sequence!==courier360State.sequence)return;$('#courier360-page').innerHTML=`${c360Header()}<div class="notice" role="alert">${esc(error.message)}</div>`}
 }
-function closeCourier360(){courier360State.sequence++;clearInterval(c360LiveTimer);c360LiveTimer=null;c360CalendarShifts=null;c360DayOpener=null;$('#c360-performance-dialog')?.close();$('#c360-day-dialog')?.close();$('#courier360-page').hidden=true;$('#app').classList.remove('courier360-open');window.scrollTo(0,courier360State.previousScroll)}
+function closeCourier360(){courier360State.sequence++;clearInterval(c360LiveTimer);c360LiveTimer=null;c360CalendarShifts=null;c360DayOpener=null;$('#c360-route-dialog')?.close();$('#c360-performance-dialog')?.close();$('#c360-day-dialog')?.close();$('#courier360-page').hidden=true;$('#app').classList.remove('courier360-open');window.scrollTo(0,courier360State.previousScroll)}
 document.addEventListener('click',event=>{
   const open=event.target.closest('[data-open-courier]');if(open){openCourier360(open.dataset.openCourier);return}
   if(event.target.closest('[data-c360-close]')){closeCourier360();return}
   if(event.target.closest('[data-c360-refresh]')){loadCourier360();return}
   if(event.target.closest('[data-c360-profile]')){openCourierProfile();return}
+  const route=event.target.closest('[data-c360-monthly-route]');
+  if(route){c360OpenRoute(route.dataset.c360MonthlyRoute,route.dataset.routeDate);return}
   const performance=event.target.closest('[data-c360-performance]');if(performance){c360OpenPerformance(performance.dataset.c360Performance);return}
   if(event.target.closest('[data-c360-close-day]')){c360CloseDay();return}
   const filter = event.target.closest('[data-c360-live-filter]');
