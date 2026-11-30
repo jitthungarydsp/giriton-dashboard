@@ -1111,7 +1111,7 @@ function courier360MonthlyRoutes(rows) {
     const completed=Number.isFinite(Date.parse(row.returned_at));
     const typeLabel=key(row.route_type_label||row.route_type);
     const type=typeLabel.toLowerCase().includes('express')?'express':typeLabel.toLowerCase().includes('city')?'city':'other';
-    items.push({id:key(row.route_id),date:row.work_date,completed,returnedAt:row.returned_at,type,typeLabel,tipHuf,warehouse:row.warehouse_code,departedAt:row.departed_at,stops:row.stops});
+    items.push({id:key(row.route_id),date:row.work_date,completed,returnedAt:row.returned_at,type,typeLabel,tipHuf,warehouse:row.warehouse_code,departedAt:row.departed_at,stops:row.stops,orders:row.orders});
     result.tipHuf+=tipHuf;
     tips.set(row.work_date,(tips.get(row.work_date)||0)+tipHuf);
     if(completed){result.completed++;result[type]++;}
@@ -1122,7 +1122,7 @@ function courier360MonthlyRoutes(rows) {
 function loadCourier360MonthlyRoutes(env,courierId,periodStart,now) {
   const nextPeriod=new Date(Date.UTC(Number(periodStart.slice(0,4)),Number(periodStart.slice(5,7)),1)).toISOString().slice(0,10);
   return supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_route_statistics',{
-    courier_id:`eq.${courierId}`,select:'work_date,route_id,departed_at,returned_at,warehouse_code,stops,tip_huf,route_type,route_type_label',
+    courier_id:`eq.${courierId}`,select:'work_date,route_id,departed_at,returned_at,warehouse_code,orders,stops,tip_huf,route_type,route_type_label',
     and:`(work_date.gte.${periodStart},work_date.lt.${nextPeriod},work_date.lte.${budapestDay(now)})`,
     order:'work_date.asc,route_id.asc,source_updated_at.desc.nullslast,warehouse_id.asc,dsp_id.asc',limit:10000,
   }).then(courier360MonthlyRoutes);
@@ -1142,25 +1142,87 @@ async function loadCourier360JittAdjustments(env,courierId,month) {
   return {...totals,rows};
 }
 
-async function courier360Statistics(env,courierId,month){
-  const secret=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
-  if(!secret)return jsonResponse({error:'A PWA statisztikai kapcsolat nincs beállítva.'},503);
-  const timestamp=Math.floor(Date.now()/1000),encoder=new TextEncoder();
-  const signing=await crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-  const message=encoder.encode(`hub-courier-statistics:${courierId}:${month}:${timestamp}`);
-  const signature=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',signing,message)),byte=>byte.toString(16).padStart(2,'0')).join('');
-  const url=new URL('/api/internal/hub-courier-statistics',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
-  url.search=new URLSearchParams({courier:courierId,month,timestamp});
-  const result=await fetch(url,{headers:{'x-jitt-hub-signature':signature},redirect:'error'});
-  if(!result.ok)return jsonResponse({error:'A PWA statisztikája jelenleg nem érhető el.'},502);
-  return jsonResponse(await result.json());
+async function courier360Statistics(env,courierId,periodStart,now){
+  const next=new Date(Date.UTC(Number(periodStart.slice(0,4)),Number(periodStart.slice(5,7)),1)).toISOString().slice(0,10);
+  const dateFilter=`(work_date.gte.${periodStart},work_date.lt.${next})`;
+  const courier_id=`eq.${courierId}`;
+  const monthly={courier_id,year:`eq.${Number(periodStart.slice(0,4))}`,month:`eq.${Number(periodStart.slice(5,7))}`,status_code:'eq.200',limit:20};
+  const read=(table,params)=>supabaseFetch(env,PUBLIC_SCHEMA,table,params).catch(()=>null);
+  const [routes,daily,quality,shifts,bud1,bud2]=await Promise.all([
+    loadCourier360MonthlyRoutes(env,courierId,periodStart,now).catch(()=>null),
+    read('raw_jitt_invoice_perf_couriers_daily',{courier_id,and:dateFilter,select:'work_date,route_count,order_count,did_not_come_count,late_count',limit:1000}),
+    read('pwa_courier_route_quality_report',{courier_id,period_start:'eq.'+periodStart,select:'work_date,route_id,shift_key,late_start_minutes,late_stop_count,late_stop_minutes',limit:2000}),
+    read('courier_shift_overview_raw',{...monthly,select:'response_json'}),
+    read('courier_financial_overview_raw_bud1',{...monthly,select:'response_json'}),
+    read('courier_financial_overview_raw_bud2',{...monthly,select:'response_json'}),
+  ]);
+  const sum=(rows,field)=>rows?.reduce((total,row)=>total+(Number(row[field])||0),0)??null;
+  const financialRows=[...(bud1||[]),...(bud2||[])];
+  if(!financialRows.length)financialRows.push(...await read('courier_financial_overview_raw',{...monthly,select:'response_json'})||[]);
+  const financial=new Map();
+  for(const row of financialRows){
+    const items=courier360Json(row.response_json).routes;
+    if(!Array.isArray(items))continue;
+    for(const route of items){
+      if(!route||typeof route!=='object')continue;
+      const id=key(route.routeId||route.id);
+      if(id&&!financial.has(id))financial.set(id,route);
+    }
+  }
+  const summary={
+    routes:routes?.total||financial.size||sum(daily,'route_count'),
+    orders:routes?.items.length?sum(routes.items,'orders'):financial.size?[...financial.values()].reduce((n,r)=>n+money(r.orderCount||r.orders),0):sum(daily,'order_count'),
+    tipsTotalHuf:routes?.tipHuf||(financial.size?[...financial.values()].reduce((n,r)=>n+money(r.customerTipsTotal),0):routes?.tipHuf??null),
+  };
+  if([routes,daily,quality,shifts,bud1,bud2].every(value=>value===null)&&!financial.size)
+    return jsonResponse({error:'A havi statisztikai adatforrások nem érhetők el.'},502);
+  const details={noShow:[],lateShift:[],uncleanedTimeWindowLate:[],cleanedTimeWindowLate:[]};
+  const recordedShifts=(shifts||[]).map(row=>courier360Json(row.response_json))
+    .filter(row=>Array.isArray(row.shifts)||row.noShowShifts!=null||row.lateLoginShifts!=null||row.no_show_shifts!=null||row.late_login_shifts!=null);
+  for(const row of daily||[])if(row.did_not_come_count>0)
+    details.noShow.push({date:row.work_date,label:'Műszak',note:`${row.did_not_come_count} eset`});
+  const lateShifts=new Set();
+  for(const row of quality||[]){
+    const label='Túra #'+key(row.route_id);
+    if(row.late_start_minutes>0){
+      const shift=row.shift_key||row.work_date+'|'+row.route_id;
+      if(!lateShifts.has(shift))details.lateShift.push({date:row.work_date,label,note:`${row.late_start_minutes} perc`});
+      lateShifts.add(shift);
+    }
+    if(row.late_stop_count>0)details.uncleanedTimeWindowLate.push({date:row.work_date,label,note:`${row.late_stop_count} cím · ${row.late_stop_minutes} perc`});
+  }
+  let cleanedMinutes=0,uncleanedCount=0,uncleanedMinutes=0;
+  for(const [id,route] of financial){
+    for(const order of Array.isArray(route.delayOrders)?route.delayOrders:[]){
+      if(!order||typeof order!=='object')continue;
+      const minutes=Number(order.delayMinutes||order.delay_minutes)||0,reason=key(order.cleanedReason||order.cleaned_reason);
+      if(order.cleaned||reason){
+        cleanedMinutes+=minutes;
+        details.cleanedTimeWindowLate.push({date:key(route.deliveryDate||route.date).slice(0,10),label:'Túra #'+id,note:`${minutes} perc${reason?' · '+reason:''}`});
+      }else{
+        uncleanedCount++;
+        uncleanedMinutes+=minutes;
+        if(!quality?.length)details.uncleanedTimeWindowLate.push({date:key(route.deliveryDate||route.date).slice(0,10),label:'Túra #'+id,note:`${minutes} perc`});
+      }
+    }
+  }
+  const noShowCount=recordedShifts.length?recordedShifts.reduce((n,r)=>n+money(r.noShowShifts??r.no_show_shifts),0):sum(daily,'did_not_come_count');
+  const lateShiftCount=recordedShifts.length?recordedShifts.reduce((n,r)=>n+money(r.lateLoginShifts??r.late_login_shifts),0):lateShifts.size||sum(daily,'late_count');
+  const uncleanedTimeWindowLateCount=quality?.length?sum(quality,'late_stop_count'):financial.size?uncleanedCount:null;
+  return jsonResponse({summary,qualitySummary:{
+    noShowCount,lateShiftCount,uncleanedTimeWindowLateCount,
+    uncleanedTimeWindowLateMinutes:quality?.length?sum(quality,'late_stop_minutes'):financial.size?uncleanedMinutes:null,
+    cleanedTimeWindowLateCount:financial.size?details.cleanedTimeWindowLate.length:null,
+    cleanedTimeWindowLateMinutes:financial.size?cleanedMinutes:null,
+    ok:[noShowCount,lateShiftCount,uncleanedTimeWindowLateCount].every(value=>value===0),details,
+  }});
 }
 
 async function courier360Data(request, env, now = new Date()) {
   const {courierId,date,periodStart}=courier360Identity(request);
   const scope = new URL(request.url).searchParams.get('scope');
   if (scope === 'calendar') return courier360CalendarShifts(env,courierId,date);
-  if (scope === 'statistics') return courier360Statistics(env,courierId,periodStart.slice(0,7));
+  if (scope === 'statistics') return courier360Statistics(env,courierId,periodStart,now);
   if (scope === 'monthly-routes') return jsonResponse(await loadCourier360MonthlyRoutes(env,courierId,periodStart,now));
   const performancePeriodStart=budapestDay(now).slice(0,7)+'-01';
   if (scope === 'performance') {
