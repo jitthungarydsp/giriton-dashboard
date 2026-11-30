@@ -2126,6 +2126,21 @@ export default {
       catch (error) { return jsonResponse({error:error.status === 400 ? error.message : 'A tételbontás nem tölthető be.'},error.status === 400 ? 400 : 500); }
     }
 
+    if (['/api/database-search','/api/database-search-receipt'].includes(url.pathname)) {
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(access.user.role.toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      try {
+        const {searchDatabase,databaseReceipt}=await import('./database-search-api.mjs');
+        const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+        const dependencies={read:supabaseFetch,loadRobot:loadScheduleSheet,midnight:budapestMidnightUtc,respond:jsonResponse};
+        return await (url.pathname.endsWith('-receipt')?databaseReceipt:searchDatabase)(url,sources,dependencies);
+      } catch(error) {
+        return jsonResponse({error:'Az adatforrás most nem tölthető be. Próbálj rövidebb időszakot, vagy frissíts később.'},502);
+      }
+    }
+
     if (url.pathname === '/api/schedule-week') {
       if (request.method !== 'GET') return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access = await requireDashboardUser(request,env);
