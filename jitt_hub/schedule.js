@@ -61,6 +61,12 @@ function scheduleRoster(selected) {
     ${person.id ? `<small>#${esc(person.id)}</small>` : person.giritonId ? `<small>Giriton · ${esc(person.giritonId)}</small>` : ''}</td><td>${status(person.hub)}</td><td>${status(person.muszakpro)}</td></tr>`).join('');
 }
 
+function scheduleFreeTone(capacity) {
+  if (!(capacity?.required_slots>0) || capacity.free_slots==null || capacity.free_slots==='') return '';
+  const count=Number(capacity.free_slots);
+  return count===0?'full':count>=5?'high':count>=3?'medium':count>=1?'low':'';
+}
+
 function renderSchedule() {
   const {day, warehouse, result, loading, error} = scheduleState;
   if (!day) return;
@@ -76,17 +82,18 @@ function renderSchedule() {
   const source = result ? [result.sheetAvailable ? 'RobotShift · '+warehouse : 'Hub és MűszakPro adatbázis',
     result.logDirect ? 'MűszakPro LOG' : result.logAvailable === false ? 'A MűszakPro naplója nem elérhető' :
       result.logUpdatedAt ? 'MűszakPro napló mentve '+c360Date(result.logUpdatedAt) : ''].filter(Boolean).join(' · ') : '';
-  $('#schedule-source-status').textContent = loading ? 'Beosztás betöltése…' : error || source;
+  $('#schedule-source-status').textContent = loading ? (result ? 'Források ellenőrzése…' : 'Beosztás betöltése…') : error || source;
   $('.schedule-days').innerHTML = Array.from({length:7},(_,index)=>{
     const date = scheduleShiftDay(first,index);
     const rows = scheduleVisibleShifts(date);
-    const diff = rows.filter(row=>scheduleGap(row).kind === 'diff').length;
+    const allRows = result?.days?.[date] || [];
+    const diff = allRows.filter(row=>scheduleGap(row).kind === 'diff').length;
     const check = rows.filter(row=>scheduleGap(row).kind === 'unknown').length;
     const capacity=result?.capacity?.[date];
     const hint = diff ? diff+' eltérés' : check ? 'Ellenőrizendő' : '';
-    return `<button class="schedule-day" type="button" data-date="${date}" aria-pressed="${date === day}"
+    return `<button class="schedule-day" type="button" data-date="${date}" data-free="${scheduleFreeTone(capacity)}" aria-pressed="${date === day}"
       aria-label="${scheduleDayLabel.format(scheduleDate(date))}, ${rows.length} műszak, ${diff} eltérés, ${check} ellenőrizendő">
-      <span class="schedule-day-small">${scheduleWeekdays[index]}</span><b>${scheduleDate(date).getUTCDate()}</b>
+      <span class="schedule-day-small">${scheduleWeekdays[index]}</span>${diff ? '<span class="schedule-day-diff" aria-hidden="true">!</span>' : ''}<b>${scheduleDate(date).getUTCDate()}</b>
       <span class="schedule-day-small schedule-day-shifts">${result ? rows.length+' műszak' : '—'}</span>
       ${capacity?.required_slots>0 ? `<span class="schedule-day-small">${nf.format(capacity.free_slots)} szabad hely</span>` : ''}
       <span class="schedule-day-alert"><span>${hint}</span><sup aria-hidden="true">${hint ? '●' : ''}</sup></span></button>`;
@@ -110,17 +117,32 @@ function renderSchedule() {
   scheduleRoster(selected);
 }
 
-async function openSchedule() {
+const scheduleCache=new Map();
+
+async function openSchedule(force=false) {
   scheduleState.day ||= scheduleToday();
   const week = scheduleMonday(scheduleState.day);
   const sequence = ++scheduleState.sequence;
-  scheduleState.loading = true;
+  const params=new URLSearchParams({week,warehouse:scheduleState.warehouse});
+  const url='/api/schedule-week?'+params;
+  const cached=scheduleCache.get(url);
   scheduleState.error = '';
-  scheduleState.result = null;
+  scheduleState.result = cached?.result || null;
+  scheduleState.loading = force || !cached || Date.now()-cached.at>=60000;
   renderSchedule();
+  if(!scheduleState.loading)return;
+  if(!cached){
+    api(url+'&view=quick').then(result=>{
+      if(sequence!==scheduleState.sequence || !scheduleState.loading)return;
+      scheduleState.result=result;
+      renderSchedule();
+    }).catch(()=>{});
+  }
   try {
-    const result = await api('/api/schedule-week?' + new URLSearchParams({week,warehouse:scheduleState.warehouse}));
+    const result = await api(url);
     if (sequence !== scheduleState.sequence) return;
+    if(scheduleCache.size>=20)scheduleCache.delete(scheduleCache.keys().next().value);
+    scheduleCache.set(url,{result,at:Date.now()});
     scheduleState.result = result;
     scheduleSelectFirstMatch();
   } catch (error) {
@@ -134,6 +156,7 @@ async function openSchedule() {
 }
 
 function clearSchedule() {
+  scheduleCache.clear();
   scheduleState.sequence++;
   Object.assign(scheduleState,{day:null,result:null,selectedId:null,query:'',error:'',loading:false});
   const root = $('#schedule-board');
@@ -188,7 +211,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const button = event.target.closest('button');
     if (!button) return;
     const {warehouse,date,move,shift,person} = button.dataset;
-    if (button.hasAttribute('data-schedule-refresh')) { openSchedule(); return; }
+    if (button.hasAttribute('data-schedule-refresh')) { openSchedule(true); return; }
     if (person != null) { openScheduleLog(Number(person)); return; }
     if (warehouse) { scheduleState.warehouse = warehouse; openSchedule(); return; }
     if (move) { scheduleState.day = scheduleShiftDay(scheduleState.day,Number(move)); openSchedule(); return; }

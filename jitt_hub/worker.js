@@ -1994,6 +1994,7 @@ async function scheduleWeek(request, env) {
   const url = new URL(request.url);
   const warehouse = url.searchParams.get('warehouse');
   const start = url.searchParams.get('week') || '';
+  const quick = url.searchParams.get('view') === 'quick';
   const timestamp = Date.parse(start + 'T00:00:00Z');
   if (!['BUD1','BUD2'].includes(warehouse) || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !Number.isFinite(timestamp) ||
     new Date(timestamp).toISOString().slice(0,10) !== start || new Date(timestamp).getUTCDay() !== 1) {
@@ -2010,13 +2011,13 @@ async function scheduleWeek(request, env) {
       select:'work_date,dsp_id,block_key,slot_from,shift_text,courier_id,courier_name,email,active,first_seen_at,assigned_at:subscription_json->>assignedAt'}),
     supabaseFetch(sources,PUBLIC_SCHEMA,'raw_muszakpro_bookings',{...base,warehouse:`ilike.${warehouse}*`,order:'id.asc',
       select:'id,work_date,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
-    supabaseFetch(sources,SETTLEMENT_SCHEMA,'courier_loyalty_booking_log',{and:bounds('shift_date'),warehouse:`ilike.${warehouse}*`,order:'source_row.asc,source_key.asc',limit:8000,
+    quick ? null : supabaseFetch(sources,SETTLEMENT_SCHEMA,'courier_loyalty_booking_log',{and:bounds('shift_date'),warehouse:`ilike.${warehouse}*`,order:'source_row.asc,source_key.asc',limit:8000,
       select:'shift_date,shift_time,user_email,operation,booked_at,raw_shift_data,fetched_at'}).catch(()=>null),
-    loadScheduleSheet(warehouse).catch(()=>null),
-    supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_courier_identity_raw',{
+    quick ? null : loadScheduleSheet(warehouse).catch(()=>null),
+    quick ? null : supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_courier_identity_raw',{
       select:'courier_id,giriton_person_id,name_without_identifier,name_json,email',order:'courier_id.asc',limit:6000,
     }).catch(()=>null),
-    loadScheduleLog(warehouse,start).catch(()=>null),
+    quick ? null : loadScheduleLog(warehouse,start).catch(()=>null),
     supabaseFetch(sources,PUBLIC_SCHEMA,'pwa_schedule_capacity_calendar_daily',{
       ...base,warehouse_code:`eq.${warehouse}`,dsp_id:'eq.8',
       select:'work_date,required_slots,booked_slots,free_slots,coverage_percent',limit:7,

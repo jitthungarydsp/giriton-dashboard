@@ -100,3 +100,11 @@
 #schedule-board .schedule-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
 #schedule-board .schedule-tools input{font:inherit;color:inherit;background:transparent;border:1px solid var(--jitt-border);border-radius:8px;padding:6px 8px}
 #schedule-board #schedule-capacity{margin:8px 0}
+#schedule-board .schedule-day{position:relative}
+#schedule-board .schedule-day[data-free="full"]{background:#17352d;border-color:#37634f}
+#schedule-board .schedule-day[data-free="low"]{background:#271c26;border-color:#533542}
+#schedule-board .schedule-day[data-free="medium"]{background:#482531;border-color:#804454}
+#schedule-board .schedule-day[data-free="high"]{background:#712c39;border-color:#b45d69}
+#schedule-board .schedule-day[aria-pressed="true"]{outline:2px solid var(--jitt-ink);outline-offset:-3px}
+#schedule-board .schedule-day:focus-visible{outline:2px solid #c5b5ff;outline-offset:2px}
+#schedule-board .schedule-day-diff{position:absolute;top:7px;right:8px;display:grid;place-items:center;width:17px;height:17px;border-radius:50%;background:#ae2438;color:#fff;font-weight:700;font-size:12px}
