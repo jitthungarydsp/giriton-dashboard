@@ -121,8 +121,10 @@ jobs:
           REST="${MONTH_WINDOW#*|}"
           END_DATE="${REST%%|*}"
           LOOKAHEAD_DAYS="${REST##*|}"
-          YEAR="${YEAR:-$(TZ=Europe/Budapest date +%Y)}"
-          MONTH="${MONTH:-$(TZ=Europe/Budapest date +%-m)}"
+          # Route imports must still read the closing month on the first day of a new month.
+          IMPORT_DATE="$(TZ=Europe/Budapest date -d yesterday +%F)"
+          YEAR="${YEAR:-$(date -d "$IMPORT_DATE" +%Y)}"
+          MONTH="${MONTH:-$(date -d "$IMPORT_DATE" +%-m)}"
           DRY_RUN="${DRY_RUN:-false}"
           COMPARISON_DAYS=$((LOOKAHEAD_DAYS + 1))
 
@@ -130,6 +132,7 @@ jobs:
           echo "end_date=$END_DATE" >> "$GITHUB_OUTPUT"
           echo "lookahead_days=$LOOKAHEAD_DAYS" >> "$GITHUB_OUTPUT"
           echo "comparison_days=$COMPARISON_DAYS" >> "$GITHUB_OUTPUT"
+          echo "import_date=$IMPORT_DATE" >> "$GITHUB_OUTPUT"
           echo "year=$YEAR" >> "$GITHUB_OUTPUT"
           echo "month=$MONTH" >> "$GITHUB_OUTPUT"
           echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
@@ -475,6 +478,9 @@ jobs:
         shell: bash
         run: |
           CMD=(python scripts/sync_courier_route_performance_details.py --year "${{ steps.window.outputs.year }}" --month "${{ steps.window.outputs.month }}" --since-last-work-date --skip-shifts)
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
+            CMD+=(--start-date "${{ steps.window.outputs.import_date }}")
+          fi
           if [ "${{ steps.window.outputs.dry_run }}" != "true" ]; then CMD+=(--apply); fi
           "${CMD[@]}"
 

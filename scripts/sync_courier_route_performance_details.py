@@ -491,7 +491,7 @@ def main() -> int:
             warehouse_id=args.warehouse_id,
         )
         if latest_work_date:
-            start_date = latest_work_date
+            start_date = min(start_date, latest_work_date) if start_date else latest_work_date
         elif not start_date and args.year and args.month:
             start_date = date(args.year, args.month, 1)
         elif not start_date:
