@@ -2,7 +2,7 @@ const car360Labels={
   match:'Egyezik',different:'Eltérő autó','no-plan':'Nincs beosztás','no-actual':'Nincs rögzített túra',
   'no-plate':'Hiányzó rendszám',unlinked:'Futár nem azonosítható',
 };
-let car360Rows=[],car360Sequence=0;
+let car360Rows=[],car360Sequence=0,car360DateAscending=false;
 
 function renderCar360(){
   const query=$('#car360-query').value.trim().toLocaleLowerCase('hu');
@@ -12,6 +12,7 @@ function renderCar360(){
     (!selected||row.status===selected)&&(!query||
       `${row.courierName} ${row.courierId} ${row.warehouse||''}`.toLocaleLowerCase('hu').includes(query)||
       (plateQuery&&[...row.planned,...row.actual].some(item=>item.plate?.toLowerCase().includes(plateQuery)))));
+  rows.sort((a,b)=>car360DateAscending?a.date.localeCompare(b.date):b.date.localeCompare(a.date));
   const planned=row=>row.planned.length?[...new Set(row.planned.map(item=>item.plate||item.label||'Rendszám nélkül'))].map(esc).join(', '):'—';
   const actual=row=>row.actual.length?[...new Set(row.actual.map(item=>item.plate||'Rendszám nélkül'))].map(esc).join(', '):'—';
   $('#car360-results').innerHTML=rows.length?c360Table(['Nap','Raktár','Futár','MűszakPro szerint','Rögzített túraautó','Egyezés'],rows.map(row=>[
@@ -19,6 +20,17 @@ function renderCar360(){
       ? `<button type="button" class="c360-button" data-car360-courier="${esc(row.courierId)}" data-car360-day="${esc(row.date)}">${esc(row.courierName)} · #${esc(row.courierId)}</button>`
       : esc(row.courierName),planned(row),actual(row),esc(car360Labels[row.status]),
   ])):c360Missing('Nincs találat a kiválasztott szűrőkkel.');
+  const dayHeader=$('#car360-results th');
+  if(dayHeader){
+    dayHeader.setAttribute('aria-sort',car360DateAscending?'ascending':'descending');
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='column-sort';
+    button.dataset.car360Sort='';
+    button.textContent=car360DateAscending?'Nap ↑':'Nap ↓';
+    button.setAttribute('aria-label',car360DateAscending?'Nap rendezése csökkenő sorrendbe':'Nap rendezése növekvő sorrendbe');
+    dayHeader.replaceChildren(button);
+  }
   $('#car360-status').textContent=`${nf.format(rows.length)} sor · ${nf.format(rows.filter(row=>row.status==='different').length)} eltérő autó`;
 }
 
@@ -48,6 +60,7 @@ function openCar360(){
 function clearCar360(){
   car360Sequence++;
   car360Rows=[];
+  car360DateAscending=false;
   $('#car360-results').replaceChildren();
   $('#car360-status').textContent='';
 }
@@ -56,6 +69,12 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('#car360-query').oninput=renderCar360;
   $('#car360-filter').onchange=renderCar360;
   $('#car360-results').onclick=event=>{
+    if(event.target.closest('[data-car360-sort]')){
+      car360DateAscending=!car360DateAscending;
+      renderCar360();
+      $('#car360-results [data-car360-sort]')?.focus();
+      return;
+    }
     const button=event.target.closest('[data-car360-courier]');
     if(button)openCourier360(button.dataset.car360Courier,{date:button.dataset.car360Day,backLabel:'Vissza a 360 Car nézethez'});
   };
