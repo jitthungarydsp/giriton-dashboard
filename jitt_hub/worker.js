@@ -2266,9 +2266,12 @@ export default {
         return jsonResponse({error:'Legfeljebb 31 napos dátumtartomány adható meg.'},400);
       try{
         const {vehicleComparison}=await import('./vehicle-comparison-api.mjs');
-        const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+        const sources={...env,SUPABASE_READ_KEY:cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)||env.SUPABASE_READ_KEY};
         return jsonResponse({rows:await vehicleComparison({from,to},sources,supabaseFetch)});
-      }catch{
+      }catch(error){
+        const sourceError=String(error?.message||'').match(/^public\.([a-z_]+): HTTP (\d{3})/);
+        if(sourceError)console.warn('360 Car source failed',sourceError[1],sourceError[2]);
+        else console.warn('360 Car request failed',error?.name||'Error');
         return jsonResponse({error:'Az autóbeosztások és a túraautók most nem tölthetők be.'},502);
       }
     }
