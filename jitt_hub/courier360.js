@@ -518,6 +518,19 @@ function c360AdjustmentQuery(value){
   return {q:first?.[2]||last?.[1]||'',type:label.startsWith('b')?'bonus':label.startsWith('m')?'malus':''};
 }
 
+function c360AdjustmentCourierId(query,form){
+  const name=value=>c360SearchText(value).replace(/\b\d+\b/g,' ').replace(/\s+/g,' ').trim();
+  if(!query||/^(?:#?\d+|(?:S|TR)-\d+)$/i.test(query))return null;
+  const wanted=name(query);
+  if(!wanted)return null;
+  const daily=form.id==='attendance-c360-search'?attendanceSearchOptions():[];
+  const current=courier360State.payload?.courier;
+  const candidates=[...daily,...(typeof data==='undefined'?[]:data?.couriers||[]),{courierId:current?.id,courierName:current?.name}];
+  const ids=new Set(candidates.filter(row=>/^\d{1,12}$/.test(row.courierId)&&name(row.courierName||'')===wanted)
+    .map(row=>String(row.courierId)));
+  return ids.size===1?[...ids][0]:null;
+}
+
 async function c360OpenAdjustment(id){
   const request=++c360RouteRequest;
   const dialog=$('#c360-route-dialog'),body=$('#c360-route-data');
@@ -588,7 +601,16 @@ async function c360RenderSearch(input, {expand = true} = {}) {
     c360SearchRows(results,[]);
     status.textContent='Bónusz- és malusztételek keresése…';
     try{
-      const {items}=await api('/api/courier360-adjustment-search?'+new URLSearchParams(adjustments));
+      const courierId=c360AdjustmentCourierId(adjustments.q,form);
+      const params=new URLSearchParams({...adjustments,q:courierId||adjustments.q}).toString();
+      if(state.adjustmentRequest?.params!==params){
+        const pending={params};
+        pending.promise=api('/api/courier360-adjustment-search?'+params).finally(()=>{
+          if(state.adjustmentRequest===pending)state.adjustmentRequest=null;
+        });
+        state.adjustmentRequest=pending;
+      }
+      const {items}=await state.adjustmentRequest.promise;
       if(sequence!==state.sequence||!state.expanded||!input.isConnected)return;
       results.innerHTML=items.map(row=>`<button type="button" data-c360-adjustment="${esc(row.id)}" aria-haspopup="dialog">
         <span>${esc(c360AdjustmentLabels[row.adjustment_type]||row.adjustment_type)} · ${huf(row.amount_huf)}
