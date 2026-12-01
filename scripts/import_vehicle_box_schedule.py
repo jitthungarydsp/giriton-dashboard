@@ -4,7 +4,6 @@ import argparse
 import os
 import re
 import sys
-from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -47,28 +46,26 @@ def parse_rows(values, keys, fields):
 
 
 def persist(snapshots):
-    import psycopg2
-    from psycopg2.extras import Json, execute_values
+    import requests
 
-    dsn = os.getenv("DATABASE_URL") or os.getenv("SUPABASE_DB_URL")
-    if not dsn:
-        raise RuntimeError("DATABASE_URL or SUPABASE_DB_URL is required")
-    with closing(psycopg2.connect(dsn, connect_timeout=15)) as conn, conn, conn.cursor() as cursor:
-        cursor.execute("select pg_advisory_xact_lock(hashtext('daily-vehicle-box-import'))")
-        cursor.execute(Path(ROOT / "sql/vehicle_box_schedule.sql").read_text(encoding="utf-8-sig"))
-        for table, keys, fields, rows in snapshots:
-            columns = keys + fields + ("plate_key", "source_data")
-            assignments = ", ".join(f"{field} = excluded.{field}" for field in columns if field not in keys)
-            template = "(" + ", ".join(["%s"] * len(columns)) + ", now(), true)"
-            execute_values(
-                cursor,
-                f"insert into public.{table} ({', '.join(columns)}, last_seen_at, is_current) values %s "
-                f"on conflict ({', '.join(keys)}) do update set {assignments}, last_seen_at = now(), is_current = true",
-                [(*row[:-1], Json(row[-1])) for row in rows],
-                template=template,
-            )
-            cursor.execute(f"update public.{table} set is_current = false where is_current and last_seen_at < now()")
-        cursor.execute("notify pgrst, 'reload schema'")
+    url = os.environ["SUPABASE_URL"].rstrip("/")
+    key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    payload = {
+        table: [dict(zip(keys + fields + ("plate_key", "source_data"), row)) for row in rows]
+        for table, keys, fields, rows in snapshots
+    }
+    response = requests.post(
+        f"{url}/rest/v1/rpc/import_vehicle_box_snapshot",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+        json=payload,
+        timeout=60,
+    )
+    if not response.ok:
+        error = response.json()
+        if error.get("code") == "PGRST202":
+            raise RuntimeError("Run sql/vehicle_box_schedule.sql in the Supabase SQL Editor first.")
+        raise RuntimeError(f"Supabase import failed (HTTP {response.status_code}, {error.get('code', 'unknown')}).")
+    print(response.json(), flush=True)
 
 
 def main():
