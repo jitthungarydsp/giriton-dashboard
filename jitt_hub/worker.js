@@ -928,17 +928,19 @@ function courier360BuildOperational({date,now,monitor=[],detail=[],map=[],stops=
   const route=routes.find(row=>routeIds.includes(key(row.cargoRouteId||row.routeExternalId||row.routeId||row.route_id||row.id)))||
     (!routeIds.length?(routes.find(row=>Boolean(row.checkpoints||row.stopProgress||row.stops))||{...courier360Json(payload.shift),stops:payload.stops}):
       routeIds.includes(key(rawDetail?.route_id))?{...courier360Json(payload.shift),stops:payload.stops}:null)||{};
-  const routeId=key(signal?.route_id||signalJson.cargoRouteId||signalJson.routeExternalId||route.cargoRouteId||route.routeExternalId||route.routeId||rawDetail?.route_id||routeIds[0]);
+  const dailyStats=statistics.filter(row=>row.work_date===date);
+  const recordedRoute=[...dailyStats].filter(row=>key(row.route_id)).sort((a,b)=>
+    key(b.departed_at||b.returned_at).localeCompare(key(a.departed_at||a.returned_at)) || Number(b.route_id)-Number(a.route_id))[0];
+  const routeId=key(signal?.route_id||signalJson.cargoRouteId||signalJson.routeExternalId||route.cargoRouteId||route.routeExternalId||route.routeId||rawDetail?.route_id||routeIds[0]||recordedRoute?.route_id);
   const matchingStops=routeId?stops.filter(row=>key(row.route_id)===routeId&&sameDay(row)):[];
   const routeStops=routeId?courier360Stops(route,matchingStops):[];
   const stopsUpdatedAt=newest(matchingStops)?.fetched_at||(routeStops.length?rawDetail?.fetched_at:null)||null;
   const stopsFresh=Boolean(date===budapestDay(now)&&courier360Fresh(stopsUpdatedAt,now));
-  const dailyStats=statistics.filter(row=>row.work_date===date);
   const routeStat=dailyStats.find(row=>key(row.route_id)===routeId)||{};
   const lastSourceAt=signal?.fetched_at||rawDetail?.fetched_at||null;
   const fresh=Boolean(lastSourceAt&&date===budapestDay(now)&&courier360Fresh(lastSourceAt,now));
   const shiftState=key(signal?.shift_status||signalJson.shiftStatus).toUpperCase();
-  const state=shiftState==='NO_SHOW'?'NO_SHOW':key(signal?.status||signalJson.status||route.status).toUpperCase();
+  const state=shiftState==='NO_SHOW'?'NO_SHOW':key(signal?.status||signalJson.status||route.status||(routeStat.returned_at?'RETURNED':'')).toUpperCase();
   const returned=route.realReturn||route.actualReturnAt||route.finishedAt||routeStat.returned_at||null;
   const departed=route.realDeparture||route.departedAt||routeStat.departed_at||signal?.departed_at||null;
   const activityAt=route.actualStartAt||route.plannedStartAt||route.departedAt||route.plannedDepartureAt||signalJson.plannedStartAt;
@@ -971,8 +973,8 @@ function courier360BuildOperational({date,now,monitor=[],detail=[],map=[],stops=
   return {date,currentWorking:working,label,fresh,lastSourceAt,hubStatus:state||null,attendance:attended,attendanceFresh,
     liveStatus:fresh?courier360MonitorStatus(state,shiftState,routeActive,working):null,
     liveDelay:fresh?metricNumber(signalJson.delayMinutes):null,
-    route:routeId?{id:routeId,status:state,warehouse:signal?.warehouse_code||rawDetail?.warehouse_code||null,stops:routeStops,
-      totalStops:signal?.stops_total??(routeStops.length||null),completedStops:signal?.deliveries_completed??routeStops.filter(row=>row.state==='COMPLETED').length,
+    route:routeId?{id:routeId,status:state,warehouse:signal?.warehouse_code||rawDetail?.warehouse_code||routeStat.warehouse_code||null,stops:routeStops,
+      totalStops:signal?.stops_total??routeStat.stops??(routeStops.length||null),completedStops:signal?.deliveries_completed??(routeStops.length?routeStops.filter(row=>row.state==='COMPLETED').length:null),
       nextStop:routeActive&&fresh&&stopsFresh?nextStop:null,lastKnownNextStop:nextStop,active:routeActive&&fresh,stopsFresh,stopsUpdatedAt,
       departedAt:departed,returnedAt:returned,plannedReturn:route.plannedReturn||route.plannedReturnAt||routeStat.planned_return_at||null,
       vehiclePlate:signal?.vehicle_plate||route.vehiclePlate||routeStat.vehicle_plate||null,updatedAt:lastSourceAt}:null,
@@ -1271,7 +1273,7 @@ async function courier360Data(request, env, now = new Date()) {
   if (scope === 'calendar') return courier360CalendarShifts(env,courierId,date);
   if (scope === 'statistics') return courier360Statistics(env,courierId,periodStart,now);
   if (scope === 'monthly-routes') return jsonResponse(await loadCourier360MonthlyRoutes(env,courierId,periodStart,now));
-  const operationalMonth=params.get('operationalMonth')??budapestDay(now).slice(0,7);
+  const operationalMonth=params.get('operationalMonth')??date.slice(0,7);
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(operationalMonth)) throw Object.assign(new Error('Érvénytelen operatív hónap.'),{status:400});
   const performancePeriodStart=operationalMonth+'-01';
   if (scope === 'performance') {

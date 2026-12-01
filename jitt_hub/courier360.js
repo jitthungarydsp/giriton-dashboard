@@ -114,7 +114,7 @@ function c360DailyRoutes(p) {
   return `<section class="c360-agenda" aria-labelledby="c360-completed-title">
     <div class="c360-section-head"><h3 id="c360-completed-title">A nap túrái · ${nf.format(sorted.length)}</h3></div>
     ${sorted.length ? c360Table(['Túra','Raktár','Indulás','Visszaérkezés','Állapot'],sorted.map(row=>[
-      '#'+esc(row.route_id),esc(row.warehouse_code||'—'),c360Time(row.departed_at),c360Time(row.returned_at),
+      `<button type="button" class="c360-button" data-c360-monthly-route="${esc(row.route_id)}" data-route-date="${esc(p.date)}" aria-haspopup="dialog">#${esc(row.route_id)} ↗</button>`,esc(row.warehouse_code||'—'),c360Time(row.departed_at),c360Time(row.returned_at),
       row.returned_at?'Visszaérkezett':esc(knownStatus[row.status]||'Rögzítve')
     ])) : ''}
     ${unavailable ? c360Missing('A napi túraadatok egy része nem érhető el.') : sorted.length ? '' : c360Missing('A kiválasztott naphoz nincs rögzített túra.')}
@@ -138,7 +138,7 @@ function c360Live(p) {
         <div><h3 id="c360-brief-title">${route ? `Túra #${esc(route.id)}` : 'Túra a kiválasztott napon'}</h3>
           <p>${route ? `${esc(route.warehouse || 'Raktár nincs rögzítve')} · ${route.active ? 'Friss túrajelzés' : 'Utolsó ismert túraadat'}` : 'Nincs azonosítható túra.'}${delay}</p>
           ${nextAddress?.address ? `<p>${route.active && route.stopsFresh ? 'Következő cím' : 'Utolsó ismert cím'} · ${esc(nextAddress.address)}</p>` : ''}</div>
-        ${route ? c360Go('routes', 'Túra részletei ↗') : ''}
+        ${route ? `<button type="button" class="c360-button" data-c360-monthly-route="${esc(route.id)}" data-route-date="${esc(p.date)}" aria-haspopup="dialog">Túra részletei ↗</button>` : ''}
       </section>
       ${c360DailyRoutes(p)}
       <section class="c360-agenda" aria-labelledby="c360-agenda-title">
@@ -808,11 +808,11 @@ async function openCourier360(id,{date,month,tab,backLabel='Vissza a futárlist�
   const isNew=courier360State.id!==String(id);
   courier360State.previousScroll=window.scrollY;
   courier360State.id=String(id);if(isNew){courier360State.tab='live';courier360State.date=c360DefaultDayForMonth(c360OperationalMonth())}
-  courier360State.month=month||$('#month').value;
   if(date){
     courier360State.date=date;
     courier360State.operationalMonth=date.slice(0,7);
   }
+  courier360State.month=month||c360OperationalMonth();
   courier360State.calendarMonth=courier360State.date.slice(0,7);
   if(tab)courier360State.tab=tab;
   courier360State.backLabel=backLabel;
@@ -932,12 +932,14 @@ document.addEventListener('change',event=>{
     loadCourier360();
   }else if(id==='c360-date'){
     courier360State.date=value;
+    if(c360OperationalMonth()!==value.slice(0,7))courier360State.month=value.slice(0,7);
     courier360State.operationalMonth=value.slice(0,7);
     courier360State.calendarMonth=courier360State.operationalMonth;
     loadCourier360();
   }else if(id==='c360-operational-month'){
     const search=$('#c360-search-input')?.value.trim();
     courier360State.operationalMonth=value;
+    courier360State.month=value;
     courier360State.calendarMonth=value;
     if(courier360State.date.slice(0,7)!==value)courier360State.date=c360DefaultDayForMonth(value);
     loadCourier360({search});

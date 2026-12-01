@@ -14,6 +14,14 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   result=c.courier360BuildOperational({...base,monitor:[],detail:[],attendance:[{updated_at:'2026-11-16T09:59:00Z',checkin_start:'04:30:00',checkin_end:'10:55:00'}]});assert.equal(result.currentWorking,false);
   assert.equal(c.budapestMidnightUtc('2026-07-01'),'2026-06-30T22:00:00.000Z');assert.equal(c.budapestMidnightUtc('2026-11-16'),'2026-11-15T23:00:00.000Z');
   assert.throws(()=>c.courier360Identity(new Request('https://test/api/courier360?courier=x')));
+  result=c.courier360BuildOperational({date:'2026-11-30',now:new Date('2026-12-01T10:00:00Z'),
+    statistics:[{work_date:'2026-11-30',route_id:1625068,warehouse_code:'BUD2',stops:4,returned_at:'2026-11-30T21:42:00Z',vehicle_plate:'AIGH120'}]});
+  assert.equal(result.route.id,'1625068');
+  assert.equal(result.route.warehouse,'BUD2');
+  assert.equal(result.route.status,'RETURNED');
+  assert.equal(result.route.totalStops,4);
+  assert.equal(result.route.completedStops,null);
+  assert.equal(result.route.active,false);
   const productionFetch=c.supabaseFetch;
   const reads=[];
   c.supabaseFetch=async(_env,_schema,table,params)=>{reads.push([table,params]);return [];};
