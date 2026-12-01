@@ -725,8 +725,31 @@
   justify-content: space-between;
 }
 
-.attendance-board .attendance-tools {
-  margin-bottom: 24px;
+.content > .attendance-tools {
+  display: none;
+}
+
+.attendance-active .content > .attendance-tools,
+#courier360-page .c360-head {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: var(--bg);
+}
+
+.attendance-active .content > .attendance-tools {
+  display: flex;
+  padding-block: 10px 13px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.courier360-open .content > .attendance-tools {
+  display: none;
+}
+
+#courier360-page .c360-head {
+  padding-top: 10px;
 }
 
 #attendance-courier-search {

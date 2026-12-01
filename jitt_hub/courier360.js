@@ -379,7 +379,7 @@ function c360Complaints(p){
   return `<div class="c360-summary-grid"><article class="panel"><label class="c360-label">REKLAMÁCIÓK A HÓNAPBAN</label><b class="c360-value">${p.complaints.length} db</b><p>Minden nem törölt reklamációtípus.</p></article><article class="panel"><label class="c360-label">MEGVÁLASZOLT / LEZÁRT</label><b class="c360-value">${answered.length} db</b><p>Állapot vagy rögzített válasz alapján.</p></article><article class="panel"><label class="c360-label">ÁTLAGOS VÁLASZIDŐ</label><b class="c360-value">${durations.length?hours(durations.reduce((a,b)=>a+b,0)/durations.length):'Nem mérhető'}</b><p>${durations.length} időbélyeges válasz alapján.</p></article></div><article class="panel"><h3>Ügyek, beküldések és válaszok</h3>${p.complaints.length?p.complaints.map(row=>`<details class="c360-details"><summary>${esc(row.document_type)} · ${esc(row.status)} · ${c360Date(row.created_at)}</summary><p class="c360-message">${esc(row.message||'Nincs rögzített szöveg')}</p><button type="button" class="c360-button" data-status-courier="${esc(p.courier.id)}" data-status-label="Reklamáció" data-status-complaint="${esc(row.id||'')}">Reklamáció ügyintézése</button><div class="c360-answer"><strong>Válasz</strong><p class="c360-message">${esc(row.admin_response||'Nincs rögzített válaszszöveg')}</p><small>${esc(row.responded_by||'—')} · ${c360Date(row.responded_at)}</small></div></details>`).join(''):c360Missing('Ehhez a hónaphoz nincs rögzített reklamáció.')}</article>`;
 }
 function c360Logs(p){return `<div class="c360-two"><article class="panel"><h3>Havi dokumentumok</h3>${c360Table(['Dokumentum','Feltöltés','Megnyitás'],p.documents.map(row=>[esc(row.title||row.file_name||row.document_type)+'<br><small>'+esc(row.document_type)+'</small>',c360Date(row.uploaded_at)+'<br><small>'+esc(row.uploaded_by||'—')+'</small>',`<a class="c360-button" href="/api/courier360-document?courier=${encodeURIComponent(p.courier.id)}&id=${encodeURIComponent(row.id)}" target="_blank" rel="noopener">Megnyitás ↗</a>`]))}</article><article class="panel"><h3>Forrásadatok elérhetősége</h3>${c360Table(['Forrás','Állapot'],p.sources.map(row=>[esc(row.table),row.available?`${row.count} sor`:'Nem elérhető']))}</article></div><article class="panel c360-gap"><h3>Operatív nap és havi elszámolás eseménynaplója</h3>${c360Timeline(p.eventLog)}</article>`}
-function c360SearchControls(id, placeholder = 'Futárnév, azonosító vagy rendszám') {
+function c360SearchControls(id, placeholder = 'Futárnév, azonosító, rendszám vagy túra ID') {
   return `<form class="c360-search" id="${id}" role="search" aria-label="Futár keresése">
     <input type="search" id="${id}-input" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" aria-controls="${id}-results" autocomplete="off">
     <div id="${id}-results" class="c360-search-results" hidden></div>
@@ -501,6 +501,11 @@ function c360ShowLiveSearch(form, couriers, partial, filter) {
     : partial ? 'A rendelkezésre álló forrásokban nincs friss találat.' : 'Nincs friss találat erre az állapotra.';
 }
 
+function c360RouteQuery(value) {
+  const match=value.trim().match(/^(?:(?:route|túra)\s*#?\s*(\d{1,16})|#?(\d{6,16}))$/i);
+  return match?.[1]||match?.[2];
+}
+
 async function c360RenderSearch(input, {expand = true} = {}) {
   const form = input.form;
   const state = c360SearchState(form);
@@ -541,6 +546,22 @@ async function c360RenderSearch(input, {expand = true} = {}) {
   delete input.dataset.liveSearch;
   if (!state.expanded) return;
   const matches = c360SearchMatches(input.value,form);
+  const routeId=c360RouteQuery(input.value);
+  if(routeId){
+    c360SearchRows(results,matches.slice(0,8));
+    status.textContent='Túra keresése…';
+    try{
+      const {routes}=await api('/api/courier360-route-search?'+new URLSearchParams({route:routeId}));
+      if(sequence!==state.sequence||!state.expanded||!input.isConnected)return;
+      results.insertAdjacentHTML('afterbegin',routes.map(row=>
+        `<button type="button" data-c360-search-route="${esc(row.routeId)}" data-route-date="${esc(row.date)}" data-route-courier="${esc(row.courierId)}" aria-haspopup="dialog">
+          <span>Túra #${esc(row.routeId)}<small class="c360-search-courier-status">${esc(row.courierName||'#'+row.courierId)}${row.warehouse?' · '+esc(row.warehouse):''}</small></span><small>${c360Date(row.date,false)}</small>
+        </button>`).join(''));
+      results.hidden=!routes.length&&!matches.length;
+      status.textContent=routes.length?'Túra részletei megnyithatók.':matches.length?'Futár találat.':'Nincs találat erre a túraazonosítóra.';
+    }catch(error){if(sequence===state.sequence&&state.expanded&&input.isConnected)status.textContent=error.message;}
+    return;
+  }
   const plate=input.value.trim().toUpperCase().replace(/[\s-]/g,'');
   if(/^(?:[A-Z]{2}[0-9]{1,5}|[A-Z]{3,4}[0-9]{1,3})$/.test(plate) || (!matches.length && /^[A-Z]{3,4}$/.test(plate))){
     const month=c360OperationalMonth();
@@ -610,13 +631,14 @@ async function c360RefreshLive() {
 }
 
 let c360RouteRequest=0;
-async function c360OpenRoute(id,date) {
+async function c360OpenRoute(id,date,courier=courier360State.id) {
   const request=++c360RouteRequest;
   const dialog=$('#c360-route-dialog'),body=$('#c360-route-data');
-  const {id:courier,month,sequence}=courier360State;
+  const {sequence}=courier360State;
+  const month=date.slice(0,7);
   $('#c360-route-title').textContent='Túra #'+id+' · '+c360Date(date,false);
   body.innerHTML='<p role="status">Túraadatok betöltése…</p>';
-  dialog.showModal();
+  if(!dialog.open)dialog.showModal();
   try {
     const result=await api('/api/courier360?'+new URLSearchParams({courier,date,month,route:id,scope:'route'}));
     if(sequence!==courier360State.sequence||!dialog.open||!dialog.isConnected||request!==c360RouteRequest)return;
@@ -738,10 +760,6 @@ function renderCourier360(){
       <div class="c360-content">${c360TabContent[courier360State.tab](p)}</div>
       <aside class="c360-profile" id="c360-profile-rail" aria-label="Futárprofil és teljesítés">${c360Profile(p)}</aside>
     </div>
-    <dialog id="c360-route-dialog" class="c360-profile-dialog c360-day-dialog" aria-labelledby="c360-route-title">
-      <header><h2 id="c360-route-title"></h2><form method="dialog"><button class="c360-button" autofocus>Bezárás</button></form></header>
-      <div id="c360-route-data"></div>
-    </dialog>
     <dialog id="c360-performance-dialog" class="c360-profile-dialog c360-day-dialog" aria-labelledby="c360-performance-title">
       <header><h2 id="c360-performance-title"></h2><form method="dialog"><button class="c360-button" autofocus>Bezárás</button></form></header>
       <div id="c360-performance-detail"></div>
@@ -863,6 +881,12 @@ document.addEventListener('click',event=>{
     else input.focus();
     return;
   }
+  const foundRoute=event.target.closest('[data-c360-search-route]');
+  if(foundRoute){
+    c360DismissSearch(foundRoute.closest('form'));
+    c360OpenRoute(foundRoute.dataset.c360SearchRoute,foundRoute.dataset.routeDate,foundRoute.dataset.routeCourier);
+    return;
+  }
   const selected = event.target.closest('[data-c360-switch]');
   if (selected) {
     const form = selected.closest('.c360-search');
@@ -899,6 +923,12 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   const input = form.querySelector('input');
   if (c360ActiveQuery(input.value)) { c360RenderSearch(input); return; }
+  if(c360RouteQuery(input.value)){
+    const result=form.querySelector('.c360-search-results:not([hidden]) button');
+    if(result)result.click();
+    else c360RenderSearch(input);
+    return;
+  }
   const id = input.value.trim().replace(/^#/, '');
   const matches = c360SearchMatches(input.value,form);
   if (/^\d{1,12}$/.test(id) || matches.length === 1) {

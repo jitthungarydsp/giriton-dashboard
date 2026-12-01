@@ -2276,6 +2276,29 @@ export default {
       }
     }
 
+    if(url.pathname==='/api/courier360-route-search'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      const routeId=key(url.searchParams.get('route'));
+      if(!/^\d{1,16}$/.test(routeId))return jsonResponse({error:'Érvénytelen túraazonosító.'},400);
+      const same={route_id:'eq.'+routeId};
+      const read=(table,params)=>supabaseFetch(env,PUBLIC_SCHEMA,table,{...same,...params});
+      const [stored,live]=await Promise.allSettled([
+        read('courier_hub_route_statistics',{select:'courier_id,courier_name,work_date,warehouse_code',order:'work_date.desc,source_updated_at.desc.nullslast',limit:20}),
+        read('courier_hub_live_monitoring_courier_snapshot_latest',{select:'courier_id,fetched_at,warehouse_code',order:'fetched_at.desc',limit:20}),
+      ]);
+      if(stored.status==='rejected'&&live.status==='rejected')return jsonResponse({error:'A túrakeresés jelenleg nem érhető el.'},502);
+      const routes=new Map();
+      for(const row of [...(stored.value||[]),...(live.value||[])]){
+        const courierId=key(row.courier_id);
+        if(!courierId||routes.has(courierId))continue;
+        const date=row.work_date||(row.fetched_at?budapestDay(new Date(row.fetched_at)):null);
+        if(date)routes.set(courierId,{routeId,courierId,date,courierName:row.courier_name,warehouse:row.warehouse_code});
+      }
+      return jsonResponse({routes:[...routes.values()]});
+    }
+
     if(url.pathname==='/api/courier360-vehicle-search'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;

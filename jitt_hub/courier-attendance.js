@@ -1,5 +1,5 @@
 const attendanceBoard = $('[data-view="attendance"]');
-$('#attendance-courier-search').innerHTML = c360SearchControls('attendance-c360-search', 'Futárnév, azonosító, műszakkezdés vagy státusz');
+$('#attendance-courier-search').innerHTML = c360SearchControls('attendance-c360-search', 'Futárnév, rendszám vagy túra ID');
 const attendanceSearch = $('#attendance-c360-search-input');
 const attendanceWarehouse = $('#attendance-warehouse');
 const attendanceRows = $('#attendance-rows');
