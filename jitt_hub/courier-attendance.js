@@ -111,9 +111,9 @@ function attendanceSearchOptions() {
   return (attendanceData?.couriers || []).map(row=>({...row,searchTerms:row.shifts.map(shift=>shift.start).join(' ')}));
 }
 
-function openAttendanceCourier(id) {
+function openAttendanceCourier(id, tab = 'live') {
   return openCourier360(id,{
-    date:attendanceData?.date || c360Today(),tab:'live',backLabel:'Vissza a mai jelenléthez',
+    date:attendanceData?.date || c360Today(),tab,backLabel:'Vissza a mai jelenléthez',
   });
 }
 

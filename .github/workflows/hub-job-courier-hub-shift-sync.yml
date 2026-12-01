@@ -486,6 +486,20 @@ jobs:
           if [ "${{ steps.window.outputs.dry_run }}" != "true" ]; then CMD+=(--apply --replace-period); fi
           "${CMD[@]}"
 
+      - name: HUB_JOB finish previous month route statistics
+        if: github.event_name == 'schedule'
+        shell: bash
+        run: |
+          DAY="$(TZ=Europe/Budapest date +%-d)"
+          if [ "$DAY" -gt 3 ]; then exit 0; fi
+          MONTH_START="$(TZ=Europe/Budapest date +%Y-%m-01)"
+          LAST_DAY="$(date -d "$MONTH_START - 1 day" +%F)"
+          FIRST_DAY="$(date -d "$MONTH_START - 3 days" +%F)"
+          YEAR="$(date -d "$LAST_DAY" +%Y)"
+          MONTH="$(date -d "$LAST_DAY" +%-m)"
+          python scripts/sync_courier_route_performance_details.py --start-date "$FIRST_DAY" --end-date "$LAST_DAY" --skip-shifts --apply
+          python scripts/build_courier_hub_statistics.py --year "$YEAR" --month "$MONTH" --skip-google-routes --apply --replace-period
+
       - name: HUB_JOB summary
         if: always()
         shell: bash

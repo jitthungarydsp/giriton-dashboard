@@ -273,7 +273,7 @@ async function supabaseFetch(env, schema, table, params) {
   while (rows.length < requested) {
     const size = Math.min(500, requested - rows.length);
     url.searchParams.set("limit", String(size));
-    url.searchParams.set("offset", String(rows.length));
+    url.searchParams.set("offset", String(Number(params?.offset || 0) + rows.length));
     const response = await fetch(url, { headers: {
       apikey: supabaseKey, authorization: `Bearer ${supabaseKey}`, "accept-profile": schema,
     }});
@@ -2254,18 +2254,32 @@ export default {
     if(url.pathname==='/api/courier360-vehicle-search'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
-      const plate=key(url.searchParams.get('plate')).toUpperCase();
-      if(!/^(?:[A-Z]{3}[0-9]{3}|[A-Z]{4}[0-9]{3}|[A-Z]{2}[0-9]{5})$/.test(plate))return jsonResponse({error:'Érvénytelen rendszám.'},400);
+      const plate=key(url.searchParams.get('plate')).toUpperCase().replace(/[\s-]/g,'');
+      const month=url.searchParams.get('month')??budapestDay().slice(0,7);
+      if(!/^(?:[A-Z]{2}[0-9]{1,5}|[A-Z]{3,4}[0-9]{0,3})$/.test(plate))return jsonResponse({error:'Érvénytelen rendszám.'},400);
+      if(!/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen operatív hónap.'},400);
+      const start=month+'-01';
+      const next=new Date(start+'T00:00:00Z');
+      next.setUTCMonth(next.getUTCMonth()+1);
+      const end=next.toISOString().slice(0,10);
       try{
-        const rows=await supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_route_statistics',{
-          work_date:`gte.${budapestDay().slice(0,7)}-01`,vehicle_plate:'ilike.'+plate.split('').join('*'),
-          select:'courier_id,courier_name,vehicle_plate,work_date',order:'work_date.desc,route_id.desc,warehouse_id.asc,dsp_id.asc',limit:500,
-        });
         const matches=new Map();
-        for(const row of rows){
-          const id=key(row.courier_id);
-          if(!matches.has(id)&&key(row.vehicle_plate).toUpperCase().replace(/[^A-Z0-9]/g,'')===plate)
-            matches.set(id,{courierId:id,courierName:row.courier_name,vehiclePlate:row.vehicle_plate});
+        const limit=500;
+        for(let offset=0;;offset+=limit){
+          const rows=await supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_route_statistics',{
+            and:`(work_date.gte.${start},work_date.lt.${end})`,
+            vehicle_plate:'ilike.'+plate.split('').join('*')+'*',
+            select:'courier_id,courier_name,vehicle_plate,work_date',
+            order:'work_date.desc,route_id.desc,warehouse_id.asc,dsp_id.asc,courier_id.asc',limit,offset,
+          });
+          for(const row of rows){
+            const id=key(row.courier_id);
+            const normalized=key(row.vehicle_plate).toUpperCase().replace(/[^A-Z0-9]/g,'');
+            const match=id+':'+normalized;
+            if(id&&normalized.startsWith(plate)&&!matches.has(match))
+              matches.set(match,{courierId:id,courierName:row.courier_name,vehiclePlate:normalized,lastUsedOn:row.work_date});
+          }
+          if(rows.length<limit)break;
         }
         return jsonResponse({couriers:[...matches.values()]});
       }catch{return jsonResponse({error:'A rendszámkeresés jelenleg nem érhető el.'},502)}
