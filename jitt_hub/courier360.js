@@ -511,10 +511,11 @@ const c360AdjustmentLabels={bonus:'Bónusz',malus:'Malusz',correction_income:'Ko
 function c360AdjustmentQuery(value){
   const input=value.trim();
   if(/^(?:S|TR)-\d+$/i.test(input))return {q:input};
-  const match=input.match(/^(b[oó]nusz|malu[sz]+|t[ée]tel)(?:\s+(.*))?$/i);
-  if(!match)return null;
-  const label=match[1].toLowerCase();
-  return {q:match[2]||'',type:label.startsWith('b')?'bonus':label.startsWith('m')?'malus':''};
+  const first=input.match(/^(b[oó]nusz|malu[sz]+|t[ée]tel)(?:\s+(.*))?$/i);
+  const last=first?null:input.match(/^(.+?)\s+(b[oó]nusz|malu[sz]+)$/i);
+  if(!first&&!last)return null;
+  const label=(first?.[1]||last[2]).toLowerCase();
+  return {q:first?.[2]||last?.[1]||'',type:label.startsWith('b')?'bonus':label.startsWith('m')?'malus':''};
 }
 
 async function c360OpenAdjustment(id){
