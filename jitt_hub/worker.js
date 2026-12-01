@@ -2276,6 +2276,46 @@ export default {
       }
     }
 
+    if(url.pathname==='/api/courier360-adjustment-search'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      const prefix='google_bonus_malus:1G58HK2dyefsIOOBEZIlI9gDuAiFCe4zKHNgPYg3OiXM:629006360:';
+      const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+      const read=params=>supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_settlement_adjustment',{
+        select:'id,courier_id,source_key,adjustment_type,amount_huf,effective_date,note,created_at,updated_at,deleted_at,is_active',
+        order:'effective_date.desc,created_at.desc,id.desc',...params,
+      });
+      const id=url.searchParams.get('id');
+      const q=key(url.searchParams.get('q'));
+      const normalized=q.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+      const type=url.searchParams.get('type');
+      if(id?!/^[a-f0-9-]{36}$/i.test(id):q.length>100||(q&&!normalized))
+        return jsonResponse({error:'Érvénytelen keresés.'},400);
+      try{
+        const format=row=>{
+          const [, , ,transaction,name='']=row.source_key.split(':');
+          return {...row,source_key:undefined,transaction,name:name.replace(/-/g,' ')};
+        };
+        if(id){
+          const [current]=await read({id:'eq.'+id,source_key:'like.'+prefix+'*',limit:1});
+          if(!current)return jsonResponse({error:'A tétel nem található.'},404);
+          const transaction=current.source_key.split(':')[3];
+          const versions=await read({courier_id:'eq.'+current.courier_id,source_key:'like.'+prefix+transaction+':*',order:'created_at.desc,id.desc',limit:100});
+          return jsonResponse({item:format(current),versions:versions.map(format)});
+        }
+        const term=q.replace(/[^\p{L}\p{N} -]/gu,'').trim();
+        const matches=normalized
+          ? /^(s|tr)-\d+$/.test(normalized)?{and:`(source_key.like.${prefix}${normalized}:*)`}
+            : /^\d+$/.test(normalized)?{courier_id:'eq.'+normalized}
+            : {or:`(source_key.ilike.*${normalized.split('-').join('*')}*,note.ilike.*${term}*)`}
+          : {};
+        const rows=await read({source_key:'like.'+prefix+'*',is_active:'eq.true',deleted_at:'is.null',...matches,
+          adjustment_type:type==='bonus'?'in.(bonus,correction_income)':type==='malus'?'in.(malus,correction_deduction)':undefined,limit:10});
+        return jsonResponse({items:rows.map(format)});
+      }catch{return jsonResponse({error:'A bónusz- és malusztételek nem tölthetők be.'},502);}
+    }
+
     if(url.pathname==='/api/courier360-route-search'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);
@@ -2285,8 +2325,8 @@ export default {
       const same={route_id:'eq.'+routeId};
       const read=(table,params)=>supabaseFetch(env,PUBLIC_SCHEMA,table,{...same,...params});
       const [stored,live]=await Promise.allSettled([
-        read('courier_hub_route_statistics',{select:'courier_id,courier_name,work_date,warehouse_code',order:'work_date.desc,source_updated_at.desc.nullslast',limit:20}),
-        read('courier_hub_live_monitoring_courier_snapshot_latest',{select:'courier_id,fetched_at,warehouse_code',order:'fetched_at.desc',limit:20}),
+        read('courier_hub_route_statistics',{select:'courier_id,courier_name,work_date,warehouse_code,vehicle_plate,departed_at',order:'work_date.desc,source_updated_at.desc.nullslast',limit:20}),
+        read('courier_hub_live_monitoring_courier_snapshot_latest',{select:'courier_id,fetched_at,warehouse_code,vehicle_plate,departed_at,courier_json',order:'fetched_at.desc',limit:20}),
       ]);
       if(stored.status==='rejected'&&live.status==='rejected')return jsonResponse({error:'A túrakeresés jelenleg nem érhető el.'},502);
       const routes=new Map();
@@ -2294,7 +2334,7 @@ export default {
         const courierId=key(row.courier_id);
         if(!courierId||routes.has(courierId))continue;
         const date=row.work_date||(row.fetched_at?budapestDay(new Date(row.fetched_at)):null);
-        if(date)routes.set(courierId,{routeId,courierId,date,courierName:row.courier_name,warehouse:row.warehouse_code});
+        if(date)routes.set(courierId,{routeId,courierId,date,courierName:row.courier_name||courier360Json(row.courier_json).name,warehouse:row.warehouse_code,vehiclePlate:row.vehicle_plate,departedAt:row.departed_at});
       }
       return jsonResponse({routes:[...routes.values()]});
     }
