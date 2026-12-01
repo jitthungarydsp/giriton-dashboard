@@ -2316,6 +2316,50 @@ export default {
       }catch{return jsonResponse({error:'A bónusz- és malusztételek nem tölthetők be.'},502);}
     }
 
+    if(url.pathname==='/api/courier360-courier-routes'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      const today=budapestDay(),from=url.searchParams.get('from')||today,to=url.searchParams.get('to')||from;
+      const valid=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&new Date(value).toJSON()?.slice(0,10)===value;
+      if(!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>30*86400000)
+        return jsonResponse({error:'Érvényes napot vagy legfeljebb 31 napos időszakot adj meg.'},400);
+      const courier=key(url.searchParams.get('courier'));
+      const name=key(url.searchParams.get('name'));
+      if(courier?!/^\d{1,12}$/.test(courier):name.length<2||name.length>80||!/[\p{L}\p{N}]/u.test(name)||!/^[\p{L}\p{N} .'-]+$/u.test(name))
+        return jsonResponse({error:'Érvényes futárnév vagy azonosító szükséges.'},400);
+      const read=(table,params)=>supabaseFetch(env,PUBLIC_SCHEMA,table,params);
+      try{
+        const profileOnly=url.searchParams.get('profile')==='1';
+        const people=courier&&!profileOnly?[{courier_id:courier}]:await read('courier_master',{
+          ...(courier?{courier_id:'eq.'+courier}:{courier_name:'ilike.*'+name.split(/[ .'-]+/).filter(Boolean).join('*')+'*'}),
+          select:'courier_id,courier_name',order:'courier_id.asc',limit:20,
+        });
+        if(profileOnly)return jsonResponse({couriers:people.map(row=>({courierId:key(row.courier_id),courierName:row.courier_name}))});
+        if(!people.length)return jsonResponse({routes:[]});
+        const ids=people.map(row=>key(row.courier_id)).filter(id=>/^\d{1,12}$/.test(id));
+        if(!ids.length)return jsonResponse({routes:[]});
+        const filter={courier_id:'in.('+ids.join(',')+')'};
+        const [stats,live]=await Promise.all([
+          read('courier_hub_route_statistics',{...filter,and:`(work_date.gte.${from},work_date.lte.${to})`,
+            select:'route_id,courier_id,courier_name,work_date,warehouse_code,vehicle_plate,departed_at',
+            order:'work_date.desc,departed_at.desc.nullslast,route_id.desc,courier_id.asc,warehouse_id.asc,dsp_id.asc',limit:500}),
+          from<=today&&to>=today?read('courier_hub_live_monitoring_courier_snapshots',{...filter,route_id:'neq.',
+            fetched_at:'gte.'+budapestMidnightUtc(today),select:'route_id,courier_id,courier_name,fetched_at,warehouse_code,vehicle_plate,departed_at',
+            order:'fetched_at.desc',limit:500}).catch(()=>[]):[],
+        ]);
+        const routes=new Map();
+        for(const row of [...stats,...live]){
+          const routeId=key(row.route_id),courierId=key(row.courier_id),date=row.work_date||today;
+          const identity=[courierId,date,routeId].join(':');
+          if(!routeId||routes.has(identity))continue;
+          routes.set(identity,{routeId,courierId,date,courierName:row.courier_name||people.find(person=>key(person.courier_id)===courierId)?.courier_name,
+            warehouse:row.warehouse_code,vehiclePlate:row.vehicle_plate,departedAt:row.departed_at});
+        }
+        return jsonResponse({routes:[...routes.values()].sort((a,b)=>b.date.localeCompare(a.date)||key(b.departedAt).localeCompare(key(a.departedAt)))});
+      }catch{return jsonResponse({error:'A futár túrái jelenleg nem tölthetők be.'},502);}
+    }
+
     if(url.pathname==='/api/courier360-route-search'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);

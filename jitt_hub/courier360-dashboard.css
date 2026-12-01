@@ -859,3 +859,44 @@
 [data-attendance-status="unknown"] .attendance-state {
   color: var(--muted);
 }
+
+.c360-search input {
+  padding-inline-end: 40px;
+}
+
+.c360-search-help {
+  position: absolute;
+  inset-inline-end: 5px;
+  inset-block-start: 4px;
+  z-index: 4;
+}
+
+.c360-search-help summary {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--card);
+  cursor: pointer;
+  list-style: none;
+}
+
+.c360-search-help-box {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  width: min(285px, 72vw);
+  display: grid;
+  gap: 5px;
+  padding: 9px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.c360-search-help-box button {
+  text-align: start;
+}

@@ -19,7 +19,7 @@ let attendanceTimer = null;
 let attendanceFilter = 'all';
 
 function renderAttendance() {
-  const query = c360AdjustmentQuery(attendanceSearch.value) ? '' : c360SearchText(attendanceSearch.value).replace(/^#/,'');
+  const query = (c360AdjustmentQuery(attendanceSearch.value)||c360DatedCourierQuery(attendanceSearch.value)) ? '' : c360SearchText(attendanceSearch.value).replace(/^#/,'');
   const liveFilter = c360ActiveQuery(query);
   const liveIds = liveFilter ? new Set(c360SearchState(attendanceSearch.form).liveRows.map(row=>String(row.courierId))) : null;
   const warehouse = attendanceWarehouse.value;
