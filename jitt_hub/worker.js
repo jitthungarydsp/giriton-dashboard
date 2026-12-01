@@ -2256,6 +2256,23 @@ export default {
       catch (error) { return jsonResponse({error:error.status === 400 ? error.message : 'A tételbontás nem tölthető be.'},error.status === 400 ? 400 : 500); }
     }
 
+    if(url.pathname==='/api/vehicle-comparison'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      const from=url.searchParams.get('from'),to=url.searchParams.get('to');
+      const valid=value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'')&&new Date(value).toJSON()?.slice(0,10)===value;
+      if(!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>30*86400000)
+        return jsonResponse({error:'Legfeljebb 31 napos dátumtartomány adható meg.'},400);
+      try{
+        const {vehicleComparison}=await import('./vehicle-comparison-api.mjs');
+        const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+        return jsonResponse({rows:await vehicleComparison({from,to},sources,supabaseFetch)});
+      }catch{
+        return jsonResponse({error:'Az autóbeosztások és a túraautók most nem tölthetők be.'},502);
+      }
+    }
+
     if(url.pathname==='/api/courier360-vehicle-search'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
