@@ -113,7 +113,7 @@ function attendanceSearchOptions() {
 
 function openAttendanceCourier(id, tab = 'live') {
   return openCourier360(id,{
-    date:attendanceData?.date || c360Today(),tab,backLabel:'Vissza a mai jelenléthez',
+    date:tab==='cars'?c360DefaultDayForMonth(c360OperationalMonth()):attendanceData?.date||c360Today(),tab,backLabel:'Vissza a mai jelenléthez',
   });
 }
 

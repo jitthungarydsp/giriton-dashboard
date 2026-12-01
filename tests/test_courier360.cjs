@@ -14,6 +14,15 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   result=c.courier360BuildOperational({...base,monitor:[],detail:[],attendance:[{updated_at:'2026-11-16T09:59:00Z',checkin_start:'04:30:00',checkin_end:'10:55:00'}]});assert.equal(result.currentWorking,false);
   assert.equal(c.budapestMidnightUtc('2026-07-01'),'2026-06-30T22:00:00.000Z');assert.equal(c.budapestMidnightUtc('2026-11-16'),'2026-11-15T23:00:00.000Z');
   assert.throws(()=>c.courier360Identity(new Request('https://test/api/courier360?courier=x')));
+  const productionFetch=c.supabaseFetch;
+  const reads=[];
+  c.supabaseFetch=async(_env,_schema,table,params)=>{reads.push([table,params]);return [];};
+  const performanceRequest=new Request('https://test/api/courier360?courier=7644&date=2026-11-30&month=2026-10&operationalMonth=2026-11&scope=performance');
+  const performance=await (await c.courier360Data(performanceRequest,{},new Date('2026-12-01T10:00:00Z'))).json();
+  assert.equal(performance.performancePeriodStart,'2026-11-01');
+  assert.match(reads.find(([table])=>table==='courier_hub_route_statistics')[1].and,/work_date.gte.2026-11-01,work_date.lt.2026-12-01/);
+  assert.match(reads.find(([table])=>table==='courier_settlement_adjustment')[1].and,/effective_date.gte.2026-11-01,effective_date.lt.2026-12-01/);
+  c.supabaseFetch=productionFetch;
   const worker=vm.runInContext('worker',c);
   for(const endpoint of ['courier360','courier360-document'])assert.equal((await worker.fetch(new Request('https://test/api/'+endpoint),{})).status,401);
   const actualFetch=c.supabaseFetch,documentId='00000000-0000-0000-0000-000000000001';

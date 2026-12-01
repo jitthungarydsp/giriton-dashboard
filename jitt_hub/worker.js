@@ -1265,12 +1265,15 @@ async function courier360RouteDetail(env,courierId,date,routeId) {
 
 async function courier360Data(request, env, now = new Date()) {
   const {courierId,date,periodStart}=courier360Identity(request);
-  const scope = new URL(request.url).searchParams.get('scope');
+  const params = new URL(request.url).searchParams;
+  const scope = params.get('scope');
   if (scope === 'route') return courier360RouteDetail(env,courierId,date,new URL(request.url).searchParams.get('route'));
   if (scope === 'calendar') return courier360CalendarShifts(env,courierId,date);
   if (scope === 'statistics') return courier360Statistics(env,courierId,periodStart,now);
   if (scope === 'monthly-routes') return jsonResponse(await loadCourier360MonthlyRoutes(env,courierId,periodStart,now));
-  const performancePeriodStart=budapestDay(now).slice(0,7)+'-01';
+  const operationalMonth=params.get('operationalMonth')??budapestDay(now).slice(0,7);
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(operationalMonth)) throw Object.assign(new Error('Érvénytelen operatív hónap.'),{status:400});
+  const performancePeriodStart=operationalMonth+'-01';
   if (scope === 'performance') {
     const [routes,adjustments]=await Promise.allSettled([
       loadCourier360MonthlyRoutes(env,courierId,performancePeriodStart,now),
