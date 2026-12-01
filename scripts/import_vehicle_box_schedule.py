@@ -36,7 +36,10 @@ def parse_rows(values, keys, fields):
             raise ValueError(f"Missing or duplicate key at row {number}")
         if "work_date" in keys:
             date.fromisoformat(data["work_date"])
-        plate = re.sub(r"[^A-Z0-9]", "", data.get("display_plate", "").upper()) or None
+        display_plate = data.get("display_plate", "").partition("(")[0].strip().upper()
+        plate = re.sub(r"[\s-]", "", display_plate)
+        if not re.fullmatch(r"(?:[A-Z]{3,4}[0-9]{3}|[A-Z]{2}[0-9]{5})", plate):
+            plate = None
         rows[key] = (*key, *(data.get(field) or None for field in fields), plate, data)
     if not rows:
         raise ValueError("Worksheet has no rows")
