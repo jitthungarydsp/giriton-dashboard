@@ -204,11 +204,6 @@ jobs:
 
           "${CMD[@]}"
 
-      - name: HUB_JOB_AUTOBOOKING save booking failures to database
-        if: ${{ always() && steps.window.outputs.dry_run == 'false' && hashFiles('results/hub-job-autobooking/failures.json') != '' }}
-        continue-on-error: true
-        run: python scripts/export_hub_autobooking_failures_sheet.py --db-only
-
       - name: HUB_JOB_AUTOBOOKING refresh PWA schedule capacity calendar
         if: ${{ steps.window.outputs.dry_run == 'true' }}
         shell: bash
