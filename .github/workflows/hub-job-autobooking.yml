@@ -204,13 +204,10 @@ jobs:
 
           "${CMD[@]}"
 
-      - name: HUB_JOB_AUTOBOOKING export OVERLAP Excel
-        if: always()
-        shell: bash
-        run: |
-          python scripts/export_hub_overlap_failures_xlsx.py \
-            --input results/hub-job-autobooking/failures.json \
-            --output results/hub-job-autobooking/hub-overlap-failures.xlsx
+      - name: HUB_JOB_AUTOBOOKING save booking failures to database
+        if: ${{ always() && steps.window.outputs.dry_run == 'false' && hashFiles('results/hub-job-autobooking/failures.json') != '' }}
+        continue-on-error: true
+        run: python scripts/export_hub_autobooking_failures_sheet.py --db-only
 
       - name: HUB_JOB_AUTOBOOKING refresh PWA schedule capacity calendar
         if: ${{ steps.window.outputs.dry_run == 'true' }}
@@ -248,73 +245,6 @@ jobs:
             --limit 500 \
             --output-dir results/hub-job-autobooking/shift-auto-candidates \
             --skip-hub-sync
-
-      - name: HUB_JOB_AUTOBOOKING export booking sheets
-        shell: bash
-        run: |
-          if [ -z "$GIRITON_GOOGLE_CREDENTIALS_JSON" ]; then
-            echo "GIRITON_GOOGLE_CREDENTIALS_JSON missing, booking sheet exports skipped."
-            exit 0
-          fi
-
-          run_with_retry() {
-            local attempt exit_code delay
-            local delays=(90 180 300 300 300)
-            for attempt in 1 2 3 4 5 6; do
-              "$@" && return 0
-              exit_code="$?"
-              echo "Sheet command failed with exit_code=$exit_code attempt=$attempt/6"
-              if [ "$attempt" = "6" ]; then
-                return "$exit_code"
-              fi
-              delay="${delays[$((attempt - 1))]}"
-              echo "Waiting ${delay}s before retry to avoid Google Sheets quota."
-              sleep "$delay"
-            done
-          }
-
-          sheet_pause() {
-            echo "Waiting 90s between Google Sheets exports to avoid read quota."
-            sleep 90
-          }
-
-          # Refresh ROBOTSHIFT_BUD1/BUD2 from the post-booking Hub snapshot.
-          # The exporter preserves MuszakPro's R column by BlockKey.
-          run_with_retry python scripts/export_courier_hub_shift_block_capacity_sheet.py \
-            --start-date "${{ steps.window.outputs.start_date }}" \
-            --lookahead-days "${{ steps.window.outputs.hub_lookahead_days }}"
-
-          sheet_pause
-
-          run_with_retry python scripts/sync_giriton_robotlog_sheet.py \
-            --start-date "${{ steps.window.outputs.start_date }}" \
-            --end-date "${{ steps.window.outputs.end_date }}" \
-            --limit 10000
-
-          sheet_pause
-
-          run_with_retry python scripts/export_courier_hub_shift_bookings_sheet.py \
-            --start-date "${{ steps.window.outputs.start_date }}" \
-            --lookahead-days "${{ steps.window.outputs.hub_lookahead_days }}"
-
-          sheet_pause
-
-          run_with_retry python scripts/export_muszakpro_booking_overview_sheet.py \
-            --start-date "${{ steps.window.outputs.start_date }}" \
-            --lookahead-days "${{ steps.window.outputs.hub_lookahead_days }}"
-
-          sheet_pause
-
-          run_with_retry python scripts/export_hub_autobooking_failures_sheet.py \
-            --input results/hub-job-autobooking/failures.json \
-            --start-date "${{ steps.window.outputs.start_date }}" \
-            --end-date "${{ steps.window.outputs.end_date }}"
-
-          sheet_pause
-
-          run_with_retry python scripts/export_booking_diagnostics_sheet.py \
-            --start-date "${{ steps.window.outputs.start_date }}" \
-            --end-date "${{ steps.window.outputs.end_date }}"
 
       - name: HUB_JOB_AUTOBOOKING summary
         if: always()

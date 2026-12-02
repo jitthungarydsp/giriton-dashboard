@@ -1,0 +1,156 @@
+name: HUB_JOB_AUTOBOOKING_EXPORT
+
+on:
+  workflow_run:
+    workflows: ["HUB_JOB_AUTOBOOKING"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: hub-job-autobooking-export
+  cancel-in-progress: false
+
+jobs:
+  export:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GIRITON_GOOGLE_CREDENTIALS_JSON: ${{ secrets.GIRITON_GOOGLE_CREDENTIALS_JSON }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download booking results
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          gh run download "$SOURCE_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name hub-job-autobooking-results \
+            --dir results/hub-job-autobooking
+
+      - name: Read booking window
+        id: window
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from datetime import date
+          from pathlib import Path
+
+          config = json.loads(Path("results/hub-job-autobooking/run-config.json").read_text())
+          start = date.fromisoformat(config["start_date"])
+          end = date.fromisoformat(config["end_date"])
+          if end < start or config["dry_run"] not in ("true", "false"):
+              raise ValueError("Invalid booking run configuration")
+          print(f"start_date={start}")
+          print(f"end_date={end}")
+          print(f"hub_lookahead_days={(end - start).days}")
+          print(f"live={str(config['dry_run'] == 'false').lower()}")
+          PY
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: HUB_JOB_AUTOBOOKING export OVERLAP Excel
+        shell: bash
+        run: |
+          python scripts/export_hub_overlap_failures_xlsx.py \
+            --input results/hub-job-autobooking/failures.json \
+            --output results/hub-job-autobooking/hub-overlap-failures.xlsx
+
+      - name: Upload OVERLAP Excel
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-overlap-failures
+          path: results/hub-job-autobooking/hub-overlap-failures.xlsx
+          if-no-files-found: error
+
+      - name: HUB_JOB_AUTOBOOKING export booking sheets
+        if: steps.window.outputs.live == 'true'
+        shell: bash
+        env:
+          START_DATE: ${{ steps.window.outputs.start_date }}
+          END_DATE: ${{ steps.window.outputs.end_date }}
+          HUB_LOOKAHEAD_DAYS: ${{ steps.window.outputs.hub_lookahead_days }}
+        run: |
+          if [ -z "$GIRITON_GOOGLE_CREDENTIALS_JSON" ]; then
+            echo "GIRITON_GOOGLE_CREDENTIALS_JSON missing, booking sheet exports skipped."
+            exit 0
+          fi
+
+          run_with_retry() {
+            local attempt exit_code delay
+            local delays=(90 180 300 300 300)
+            for attempt in 1 2 3 4 5 6; do
+              "$@" && return 0
+              exit_code="$?"
+              echo "Sheet command failed with exit_code=$exit_code attempt=$attempt/6"
+              if [ "$attempt" = "6" ]; then
+                return "$exit_code"
+              fi
+              delay="${delays[$((attempt - 1))]}"
+              echo "Waiting ${delay}s before retry to avoid Google Sheets quota."
+              sleep "$delay"
+            done
+          }
+
+          sheet_pause() {
+            echo "Waiting 90s between Google Sheets exports to avoid read quota."
+            sleep 90
+          }
+
+          # Refresh ROBOTSHIFT_BUD1/BUD2 from the post-booking Hub snapshot.
+          # The exporter preserves MuszakPro's R column by BlockKey.
+          run_with_retry python scripts/export_courier_hub_shift_block_capacity_sheet.py \
+            --start-date "$START_DATE" \
+            --lookahead-days "$HUB_LOOKAHEAD_DAYS"
+
+          sheet_pause
+
+          run_with_retry python scripts/sync_giriton_robotlog_sheet.py \
+            --start-date "$START_DATE" \
+            --end-date "$END_DATE" \
+            --limit 10000
+
+          sheet_pause
+
+          run_with_retry python scripts/export_courier_hub_shift_bookings_sheet.py \
+            --start-date "$START_DATE" \
+            --lookahead-days "$HUB_LOOKAHEAD_DAYS"
+
+          sheet_pause
+
+          run_with_retry python scripts/export_muszakpro_booking_overview_sheet.py \
+            --start-date "$START_DATE" \
+            --lookahead-days "$HUB_LOOKAHEAD_DAYS"
+
+          sheet_pause
+
+          run_with_retry python scripts/export_hub_autobooking_failures_sheet.py \
+            --input results/hub-job-autobooking/failures.json \
+            --start-date "$START_DATE" \
+            --end-date "$END_DATE"
+
+          sheet_pause
+
+          run_with_retry python scripts/export_booking_diagnostics_sheet.py \
+            --start-date "$START_DATE" \
+            --end-date "$END_DATE"
