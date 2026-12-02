@@ -42,3 +42,13 @@ A Worker a Kifli Hubot közvetlenül olvassa a Supabase privát
 jogosultságú Supabase-kulcs szükséges. A `COURIER_HUB_COOKIE` vagy a
 `COURIER_HUB_AUTHORIZATION` közvetlenül is megadható Worker-titokként.
 Hiba esetén a felület a mentett állapotot és annak időpontját mutatja.
+
+## Jobok
+
+A JITT Hub adminisztrátori **Jobok** menüje a repo foglalási, MűszakPro- és elszámolási GitHub Actions-futásait követi. Az indítható jobok a `main` ágon futnak. A PWA kötegelt műszakművelet és beosztásfrissítés a PWA-ban létrejövő kérelemhez tartozik, ezért a Jobok nézetben a futásuk követhető.
+
+A kapcsolat a `JITT_HUB_GITHUB_TOKEN` Cloudflare Worker secretet használja. Állíts be a `jitthungarydsp/giriton-dashboard` repóra korlátozott fine-grained tokent **Actions: Read and write** jogosultsággal.
+
+```sh
+wrangler secret put JITT_HUB_GITHUB_TOKEN
+```

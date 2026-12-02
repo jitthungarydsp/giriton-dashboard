@@ -2473,6 +2473,18 @@ export default {
       return logoutHub();
     }
 
+    if (url.pathname === '/api/jobs') {
+      if (!['GET', 'POST'].includes(request.method)) return jsonResponse({ error: 'Csak GET vagy POST kérés támogatott.' }, 405);
+      const access = await requireDashboardUser(request, env);
+      if (access.error) return access.error;
+      try {
+        const { jobsRequest } = await import('./functions/jobs-api.mjs');
+        return await jobsRequest(request, url, env, jsonResponse);
+      } catch {
+        return jsonResponse({ error: 'A Jobok felület most nem érhető el.' }, 502);
+      }
+    }
+
     if (['/api/courier360-payment-close','/api/courier360-bank-account','/api/courier360-complaint'].includes(url.pathname)) {
       if(request.method!=='POST')return jsonResponse({error:'Use POST.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;

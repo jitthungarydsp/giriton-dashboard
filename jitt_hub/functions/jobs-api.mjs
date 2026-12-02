@@ -1,0 +1,184 @@
+const repo = 'jitthungarydsp/giriton-dashboard';
+const github = 'https://github.com/' + repo;
+const workflowApi = '/actions/workflows/';
+const booking = 'Foglalás', schedules = 'MűszakPro', settlement = 'Elszámolás';
+const fields = {
+  work_date: { label: 'Műszak napja', type: 'date' },
+  warehouse: { label: 'Raktár', options: ['BUD1', 'BUD2'] },
+  shift_start: { label: 'Kezdés', type: 'time' },
+  slot_from: { label: 'Kezdés', type: 'time' },
+  courier_id: { label: 'Courier ID', type: 'text', pattern: '\\d{1,12}' },
+  shift_template_id: { label: 'Hub műszaksablon ID', type: 'text', pattern: '\\d{1,12}' },
+};
+const oneShift = ['work_date', 'warehouse', 'shift_start', 'courier_id'];
+const hubShift = ['work_date', 'warehouse', 'shift_template_id', 'slot_from', 'courier_id'];
+const job = (group, id, label, description, options = {}) => ({ group, id, label, description, ...options });
+const catalog = [
+  job(booking, 'hub-job-autobooking', 'Kifli Hub automatikus foglalás', 'A MűszakPro aktív igényeit a Kifli Hub azonos raktárú és azonos kezdésű műszakjaihoz párosítja, és lefoglalja őket. Az elutasításokból készül a Giriton-tartalékfutás és a táblázatexport bemenete.', { effect: 'Éles műszakfoglalás' }),
+  job(booking, 'giriton-overlap-fallback', 'Giriton tartalékfoglalás', 'A legutóbbi sikeres ütemezett Hub-foglalási futás elutasításait és feloldható futárjelöltjeit dolgozza fel. Sikertelen futárkereséskor a Felhasználók lap teljes nevével próbálkozik újra.', { source: true, effect: 'Éles Giriton-foglalás' }),
+  job(booking, 'giriton-auto-booking', 'Egyedi Giriton-foglalás', 'A megadott napon, raktárban és kezdési időpontban egy futár műszakját foglalja le a Giritonban.', { singleGiriton: true, fields: oneShift, effect: 'Éles Giriton-foglalás' }),
+  job(booking, 'three-day-shift-auto-booking', 'Pontos és alternatív Giriton-foglalás', 'Frissíti a MűszakPro- és Giriton-adatokat, feldolgozza először a pontos, majd az alternatív műszakjavaslatokat, és visszaellenőrzi a foglalásokat.', { effect: 'Éles foglalás, alternatív időponttal is' }),
+  job(booking, 'hourly-exact-shift-auto-booking', 'Pontos műszakok továbbítása', 'A még hiányzó, pontos egyezésű műszakokhoz foglalási futásokat indít. A sikertelen kézi igényeknél értesítést is küldhet.', { effect: 'Foglalási jobokat és értesítést indíthat' }),
+  job(booking, 'hub-job-autodelete', 'Kifli Hub automatikus műszaktörlés', 'A törlési igények alapján eltávolítja a megfelelő Kifli Hub-hozzárendeléseket. Utána a Hub-szinkron is elindulhat.', { effect: 'Éles műszaktörlés' }),
+  job(booking, 'giriton-shift-delete', 'Egyedi Giriton-műszaktörlés', 'A megadott futár hozzárendelését törli a kiválasztott Giriton-műszakból.', { fields: oneShift, effect: 'Éles Giriton-műszaktörlés' }),
+  job(booking, 'pwa-auto-booking', 'PWA egyedi Hub-foglalás', 'A megadott Hub műszaksablonhoz és időponthoz hozzárendeli a futárt, majd frissíti a nap Hub-adatait.', { fields: hubShift, effect: 'Éles műszakfoglalás' }),
+  job(booking, 'pwa-auto-delete', 'PWA egyedi Hub-törlés', 'Eltávolítja a megadott futárt a Hub-műszakból, majd frissíti a nap Hub-adatait.', { fields: hubShift, effect: 'Éles műszaktörlés' }),
+  job(booking, 'pwa-schedule-bulk', 'PWA kötegelt műszakművelet', 'A PWA-ból érkező, már létrehozott kérelem foglalásait és törléseit hajtja végre, majd frissíti az érintett napot.', { unavailable: 'A PWA Beosztás nézetéből, egy kötegelt kérelemmel indul.' }),
+  job(schedules, 'hub-job-courier-hub-shift-sync', 'Hub-szinkron és RobotShift kapacitás', 'Letölti a BUD1 és BUD2 műszakblokkjait, foglalásait és a futárlistát. Frissíti a PWA kapacitásnaptárát, valamint a RobotShift kapacitás- és foglalási táblákat.'),
+  job(schedules, 'hub-job-autobooking-export', 'Foglalási Excel és Google Sheets export', 'A Hub-foglalás eredményeiből elkészíti az OVERLAP Excelt, és frissíti a RobotShift lapokat, a robotnaplót, a foglalási áttekintőt és a hibalistát.', { source: true }),
+  job(schedules, 'daily-attendance-muszakpro', 'MűszakPro és Giriton összevetése', 'Frissíti a közelgő napok jelenléti és műszak-összehasonlítását. A hiányzó egyezésekről és az új műszakokról értesítéseket is küldhet.', { effect: 'Adatfrissítés és értesítések' }),
+  job(schedules, 'giriton-raw-export', 'Giriton műszakexport', 'A következő 30 nap Giriton-műszakjait és a futár-hozzárendeléseket menti, majd frissíti a MűszakPro-összehasonlítást.'),
+  job(schedules, 'giriton-attendance-refresh', 'Giriton jelenléti frissítés', 'Letölti a Giriton be- és kijelentkezéseit, amelyekből a Futár 360° jelenléti állapotai készülnek.'),
+  job(schedules, 'pwa-schedule-refresh', 'PWA beosztásfrissítés', 'Egy PWA-frissítési kérelem időszakára és raktáraira letölti a Hub-blokkokat, foglalásokat és hozzárendeléseket, majd újraszámítja a kapacitást.', { unavailable: 'A PWA Beosztás nézetében a Frissítés gombbal indul.' }),
+  job(schedules, 'db-change-watcher', 'Beosztási adatváltozások figyelése', 'Megnézi az előző óra adatbázis-változásait, és szükség esetén elindítja a Hub/PWA szinkront.'),
+  job(schedules, 'daily-vehicle-box-import', 'MűszakPro autóbeosztás importja', 'A BOX_NAPI lap futár- és autóbeosztásait importálja a 360 Car összevetéshez.'),
+  job(settlement, 'daily-pwa-settlement-sync', 'PWA elszámolási szinkron', 'Beolvassa a járműbeosztást, a lojalitási foglalási naplót és a Google bónusz/malusz adatokat, majd elindítja az elszámolási DSP-adatfolyamot.'),
+  job(settlement, 'ten-minute-google-bonus-malus-sync', 'Google bónusz és malusz import', 'A Google-táblázat kézi bónusz- és malusztételeit szinkronizálja az elszámolási adatbázisba.'),
+  job(settlement, 'daily-courier-financial-overview', 'Kifli futár-pénzügyi adatok', 'A Kifli Hub futáronkénti pénzügyi áttekintőjét importálja a kiválasztott havi időszakra.'),
+  job(settlement, 'daily-jitt-invoice-performance', 'Számlázási teljesítményadatok', 'A hiányzó napi Kifli Hub teljesítményadatokat importálja és elkészíti a napi futárszintű összesítőt.'),
+  job(settlement, 'daily-dsp-data-refresh', 'DSP túra- és futáradatok frissítése', 'Frissíti a napi DSP-túrák és futárok adatait, az autó-hozzárendeléseket, a távolságokat, valamint a jelenléti ellenőrzés adatait.'),
+  job(settlement, 'refresh-settlement-process-metrics', 'Elszámolási folyamatmutatók', 'Újraszámolja és ellenőrzi az aktuális és az előző két hónap elszámolási folyamatmutatóit.'),
+  job(settlement, 'morning-invoice-notifications', 'Számlaértesítések és reggeli összesítő', 'Feldolgozza a számla-státuszváltozásokból függőben lévő értesítéseket és az esedékes összesítőt.', { effect: 'Értesítéseket küldhet' }),
+];
+const catalogById = new Map(catalog.map(entry => [entry.id, entry]));
+const launchLocks = new Set();
+const launchAcknowledged = new Map();
+let overviewCache;
+
+async function githubRequest(token, path, body) {
+  const response = await fetch('https://api.github.com/repos/' + repo + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: 'Bearer ' + token,
+      'x-github-api-version': '2026-03-10',
+      'user-agent': 'JITT-Hub',
+      ...(body && { 'content-type': 'application/json' }),
+    },
+    ...(body && { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(12000),
+    redirect: 'error',
+  });
+  if (!response.ok) throw Object.assign(new Error('GitHub API'), { status: response.status });
+  return response.status === 204 ? {} : response.json();
+}
+
+const workflowPath = entry => workflowApi + entry.id + '.yml';
+const runUrl = id => github + '/actions/runs/' + id;
+const runId = value => /^\d{1,20}$/.test(String(value ?? '')) ? String(value) : '';
+const projectRun = run => runId(run?.id) ? {
+  id: runId(run.id), url: runUrl(run.id), status: run.status, conclusion: run.conclusion,
+  startedAt: run.run_started_at || run.created_at, updatedAt: run.updated_at,
+} : null;
+
+async function overview(token) {
+  if (overviewCache?.token === token && Date.now() - overviewCache.at < 45000) return overviewCache.result;
+  const current = { token, at: Date.now() };
+  overviewCache = current;
+  current.result = (async () => {
+    const result = {};
+    for (let i = 0; i < catalog.length; i += 5) {
+      await Promise.all(catalog.slice(i, i + 5).map(async entry => {
+        try {
+          const path = workflowPath(entry) + '/runs?branch=main';
+          const { workflow_runs: runs = [] } = await githubRequest(token, path + '&per_page=6');
+          const lastSuccess = runs.find(run => run.conclusion === 'success') ||
+            (runs.length && (await githubRequest(token, path + '&status=success&per_page=1')).workflow_runs?.[0]);
+          result[entry.id] = { latest: projectRun(runs[0]), lastSuccess: projectRun(lastSuccess), error: false };
+        } catch {
+          result[entry.id] = { latest: null, lastSuccess: null, error: true };
+        }
+      }));
+    }
+    return result;
+  })();
+  return current.result;
+}
+
+function dispatchInputs(entry, supplied) {
+  if (!supplied || typeof supplied !== 'object' || Array.isArray(supplied)) return null;
+  const allowed = entry.fields || [];
+  if (Object.keys(supplied).some(name => !allowed.includes(name))) return null;
+  const inputs = {};
+  for (const name of allowed) {
+    const value = typeof supplied[name] === 'string' ? supplied[name].trim() : '';
+    const field = fields[name];
+    if (field.type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(value).toJSON()?.slice(0, 10) !== value) ||
+        field.type === 'time' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ||
+        field.options && !field.options.includes(value) ||
+        field.pattern && !new RegExp('^' + field.pattern + '$').test(value)) return null;
+    inputs[name] = value;
+  }
+  if (entry.singleGiriton) {
+    const { work_date, ...shift } = inputs;
+    return { ...shift, start_date: work_date, end_date: work_date, booking_engine: 'uidl', dry_run: 'false' };
+  }
+  return inputs;
+}
+
+export async function jobsRequest(request, url, env, respond) {
+  const token = String(env.JITT_HUB_GITHUB_TOKEN || '').trim();
+  const id = url.searchParams.get('job');
+  const entry = catalogById.get(id);
+  if (request.method === 'GET') {
+    const checkedId = url.searchParams.get('run');
+    if (id || checkedId) {
+      if (!entry || !runId(checkedId)) return respond({ error: 'Érvénytelen job vagy futásazonosító.' }, 400);
+      if (!token) return respond({ error: 'A GitHub Actions-kapcsolat nincs beállítva.' }, 503);
+      try {
+        const run = await githubRequest(token, '/actions/runs/' + checkedId);
+        if (run.path?.split('@')[0] !== '.github/workflows/' + entry.id + '.yml' || run.head_branch !== 'main') {
+          return respond({ error: 'A futás nem ehhez a jobhoz tartozik.' }, 404);
+        }
+        return respond({ run: projectRun(run) });
+      } catch {
+        return respond({ error: 'A futás állapota most nem olvasható.' }, 502);
+      }
+    }
+    const states = token ? await overview(token) : {};
+    return respond({ connected: Boolean(token), jobs: catalog.map(({ source, singleGiriton, ...item }) => ({
+      ...item, url: github + '/actions/workflows/' + item.id + '.yml',
+      fields: (item.fields || []).map(name => ({ name, ...fields[name] })), ...states[item.id],
+    })) });
+  }
+
+  if (request.headers.get('origin') !== url.origin) return respond({ error: 'Érvénytelen kérésforrás.' }, 403);
+  if (!request.headers.get('content-type')?.includes('application/json')) return respond({ error: 'JSON kérés szükséges.' }, 415);
+  const payload = await request.json().catch(() => null);
+  const selected = catalogById.get(payload?.job);
+  if (!selected || selected.unavailable) return respond({ error: 'Ez a job innen nem indítható.' }, 400);
+  const inputs = dispatchInputs(selected, payload.inputs);
+  if (!inputs) return respond({ error: 'Ellenőrizd a job paramétereit.' }, 400);
+  if (!token) return respond({ error: 'A GitHub Actions-kapcsolat nincs beállítva.' }, 503);
+  if (launchLocks.has(selected.id) || Date.now() < (launchAcknowledged.get(selected.id) || 0)) {
+    return respond({ error: 'Ennek a jobnak már folyamatban van az indítása.' }, 409);
+  }
+
+  launchLocks.add(selected.id);
+  try {
+    const path = workflowPath(selected);
+    const { workflow_runs: recent = [] } = await githubRequest(token, path + '/runs?branch=main&per_page=6');
+    if (recent.some(run => run.status !== 'completed')) {
+      return respond({ error: 'Ebből a jobból már van futó vagy várakozó példány.' }, 409);
+    }
+    if (selected.source) {
+      const { workflow_runs: source = [] } = await githubRequest(token, workflowApi +
+        'hub-job-autobooking.yml/runs?branch=main&event=schedule&status=success&per_page=1');
+      if (!runId(source[0]?.id)) return respond({ error: 'Nincs sikeres ütemezett Hub-foglalási futás, amelyből elindulhat.' }, 409);
+      inputs.source_run_id = runId(source[0].id);
+      if (selected.id === 'giriton-overlap-fallback') inputs.dry_run = 'false';
+    }
+    const receipt = await githubRequest(token, path + '/dispatches', { ref: 'main', inputs });
+    launchAcknowledged.set(selected.id, Date.now() + 30000);
+    overviewCache = undefined;
+    const id = runId(receipt.workflow_run_id);
+    return respond({ accepted: true, run: id ? { id, url: runUrl(id), status: 'queued' } : null }, 202);
+  } catch (error) {
+    const message = error.status === 403 ?
+      'A GitHub nem engedte az indítást. Ellenőrizd az Actions írási jogosultságát.' :
+      'A GitHub nem igazolta vissza az indítást. Ellenőrizd a futáslistát az ismétlés előtt.';
+    return respond({ error: message }, 502);
+  } finally {
+    launchLocks.delete(selected.id);
+  }
+}

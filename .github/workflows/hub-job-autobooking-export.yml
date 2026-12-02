@@ -5,6 +5,12 @@ on:
     workflows: ["HUB_JOB_AUTOBOOKING"]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Sikeres éles HUB_JOB_AUTOBOOKING futás azonosítója"
+        required: true
+        type: string
 
 permissions:
   actions: read
@@ -16,7 +22,7 @@ concurrency:
 
 jobs:
   export:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -39,8 +45,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id || inputs.source_run_id }}
         run: |
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
           gh run download "$SOURCE_RUN_ID" \
             --repo "$GITHUB_REPOSITORY" \
             --name hub-job-autobooking-results \

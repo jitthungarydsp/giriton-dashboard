@@ -1,0 +1,71 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const origin = 'https://hub.example.test';
+const respond = (payload, status = 200) => Response.json(payload, { status });
+const get = (jobsRequest, query, token = '') => {
+  const url = new URL('/api/jobs' + query, origin);
+  return jobsRequest(new Request(url), url, { JITT_HUB_GITHUB_TOKEN: token }, respond);
+};
+const post = (jobsRequest, job, inputs = {}, requestOrigin = origin) => {
+  const url = new URL('/api/jobs', origin);
+  const request = new Request(url, {
+    method: 'POST', headers: { origin: requestOrigin, 'content-type': 'application/json' },
+    body: JSON.stringify({ job, inputs }),
+  });
+  return jobsRequest(request, url, { JITT_HUB_GITHUB_TOKEN: 'test-token' }, respond);
+};
+
+test('job catalog, validated dispatch, exact run receipt and status', async t => {
+  const { jobsRequest } = await import('../jitt_hub/functions/jobs-api.mjs');
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (value, options) => {
+    const url = new URL(value);
+    calls.push({ path: url.pathname, params: url.searchParams, body: options.body && JSON.parse(options.body) });
+    assert.equal(url.host, 'api.github.com');
+    assert.equal(options.headers.authorization, 'Bearer test-token');
+    assert.equal(options.headers['x-github-api-version'], '2026-03-10');
+    if (url.pathname.endsWith('/dispatches')) return Response.json({ workflow_run_id: 123 });
+    if (url.pathname.endsWith('/actions/runs/123')) return Response.json({
+      id: 123, path: '.github/workflows/hub-job-autobooking-export.yml@main', head_branch: 'main',
+      status: 'completed', conclusion: 'success',
+    });
+    if (url.searchParams.get('event') === 'schedule') return Response.json({ workflow_runs: [{ id: 456 }] });
+    return Response.json({ workflow_runs: [] });
+  });
+
+  const catalog = await (await get(jobsRequest, '')).json();
+  assert.equal(catalog.connected, false);
+  assert.deepEqual([...new Set(catalog.jobs.map(job => job.group))], ['Foglalás', 'MűszakPro', 'Elszámolás']);
+  assert.equal(new Set(catalog.jobs.map(job => job.id)).size, catalog.jobs.length);
+  assert.ok(catalog.jobs.every(job => job.description.length > 30));
+  assert.equal(calls.length, 0);
+
+  assert.equal((await post(jobsRequest, '../../../arbitrary')).status, 400);
+  assert.equal((await post(jobsRequest, 'pwa-schedule-bulk')).status, 400);
+  assert.equal((await post(jobsRequest, 'hub-job-autobooking-export', { source_run_id: '891' })).status, 400);
+  assert.equal((await post(jobsRequest, 'hub-job-autobooking-export', {}, 'https://other.example.test')).status, 403);
+  assert.equal((await post(jobsRequest, 'giriton-auto-booking', {
+    work_date: '2026-02-31', shift_start: '14:30', warehouse: 'BUD1', courier_id: '1234',
+  })).status, 400);
+  assert.equal(calls.length, 0);
+
+  const receipt = await post(jobsRequest, 'hub-job-autobooking-export');
+  assert.equal(receipt.status, 202);
+  assert.deepEqual(calls.at(-1).body, { ref: 'main', inputs: { source_run_id: '456' } });
+  assert.equal((await receipt.json()).run.id, '123');
+  assert.equal((await post(jobsRequest, 'hub-job-autobooking-export')).status, 409);
+
+  const single = await post(jobsRequest, 'giriton-auto-booking', {
+    work_date: '2026-12-03', shift_start: '14:30', warehouse: 'BUD1', courier_id: '1234',
+  });
+  assert.equal(single.status, 202);
+  assert.deepEqual(calls.at(-1).body.inputs, {
+    start_date: '2026-12-03', end_date: '2026-12-03', warehouse: 'BUD1',
+    shift_start: '14:30', courier_id: '1234', booking_engine: 'uidl', dry_run: 'false',
+  });
+  assert.equal((await get(jobsRequest, '?job=hub-job-autobooking&run=123', 'test-token')).status, 404);
+  const status = await (await get(jobsRequest, '?job=hub-job-autobooking-export&run=123', 'test-token')).json();
+  assert.equal(status.run.conclusion, 'success');
+  assert.match(status.run.url, /github\.com\/jitthungarydsp\/giriton-dashboard\/actions\/runs\/123$/);
+});
