@@ -36,12 +36,22 @@ const base={courierId:'1234',periodStart:'2026-10-01',profile:{courier_name:'Tes
  const body={courierId:'1234',month:'2026-10',snapshotId,note:'Kifizetve: 1 277 772 Ft'};
  const request=(value=body,origin='https://test')=>new Request('https://test/api/courier360-payment-close',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(value)});
  let calls=0;c.fetch=async(url,options)=>{calls++;assert.match(url,/rpc\/pwa_close_monthly_payment$/);const value=JSON.parse(options.body);assert.equal(value.p_actor,'Admin');assert.equal(value.p_snapshot_id,snapshotId);assert.equal(value.p_invoice_number,'TESZT-24');return new Response(JSON.stringify({ok:true}));};
- const payment=c.courier360Payment(base);c.courier360Data=async()=>new Response(JSON.stringify({payment}));
+ const payment=c.courier360Payment(base);
+ const createdAt='2026-11-18T09:00:00Z';
+ c.courier360Data=async()=>new Response(JSON.stringify({payment,financeSnapshot:{createdAt}}));
+ let pending=[{id:'adjustment'}];
+ c.supabaseFetch=async(_env,schema,table,params)=>{
+  assert.equal(schema,'settlement');assert.equal(table,'courier_settlement_adjustment');
+  assert.equal(params.updated_at,'gt.'+createdAt);return pending;
+ };
  assert.equal((await c.courier360ClosePayment(request(body,'https://evil.test'),{},{})).status,403);
  assert.equal((await c.courier360ClosePayment(request({...body,snapshotId:'bad'}),{},{})).status,400);
  assert.equal((await c.courier360ClosePayment(request({...body,note:'Paid'}),{},{})).status,422);
  assert.equal((await c.courier360ClosePayment(request({...body,snapshotId:'00000000-0000-0000-0000-000000000002'}),{},{})).status,409);
  assert.equal(calls,0,'No writes before a validated explicit action');
+ assert.equal((await c.courier360ClosePayment(request(),{},{})).status,409);
+ assert.equal(calls,0,'A correction newer than the snapshot blocks closure');
+ pending=[];
  let response=await c.courier360ClosePayment(request(),{SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'test-only'}, {username:'Admin'});
  assert.equal(response.status,200);assert.equal(calls,1);
  c.courier360Data=async()=>new Response(JSON.stringify({payment:{...payment,closed:true}}));

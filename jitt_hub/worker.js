@@ -1319,7 +1319,7 @@ async function courier360Data(request, env, now = new Date()) {
     monthly('courier_monthly_process_metric',SETTLEMENT_SCHEMA,{...sameId,select:'*',period_start:`eq.${periodStart}`,limit:1}),
     monthly('courier_monthly_closure',SETTLEMENT_SCHEMA,{...sameId,select:'status,payable_huf,closed_at,closed_by,reopened_at,reopened_by,recipient_name,bank_account_number,payment_note,invoice_number,snapshot',period_start:`eq.${periodStart}`,limit:1}),
     dayOnly ? [] : loadLatestFinanceSnapshots(env,periodStart,courierId).then(rows=>{sources.push({table:'courier_finance_snapshot',available:true,count:rows.length});return rows}).catch(()=>{sources.push({table:'courier_finance_snapshot',available:false,count:null});return []}),
-    dayOnly ? [] : loadSalaryAdvanceAdditions(env,periodStart).then(rows=>{sources.push({table:'Fizetési előlegek',available:true,count:rows.length});return rows}).catch(()=>{sources.push({table:'Fizetési előlegek',available:false,count:null});return []}),
+    dayOnly ? [] : loadSalaryAdvanceAdditions(env,periodStart,courierId).then(rows=>{sources.push({table:'Fizetési előlegek',available:true,count:rows.length});return rows}).catch(()=>{sources.push({table:'Fizetési előlegek',available:false,count:null});return []}),
     monthly('vw_admin_settlement_dashboard_fast',SETTLEMENT_SCHEMA,{select:'courier_id,dashboard_status_label',period_start:`eq.${periodStart}`,order:'courier_id.asc',limit:10000}),
     monthlyRoutes,adjustments,
   ]);
@@ -1362,6 +1362,58 @@ async function courier360Data(request, env, now = new Date()) {
     complaintAssignees:assignees,complaintAssignments:Object.fromEntries(assignments.map(row=>{const value=complaintAssignment(row);return [value?.complaintId,value]}).filter(([id,value])=>id&&value)),
     financeComparison:courier360FinanceComparison(financeSnapshot,previousParent,previousItems),documents,workflowStates,acceptances,closure,processMetric:metrics[0]||null,eventLog,sources,
     payment:courier360Payment({courierId,periodStart,profile:profiles[0],snapshot:financeSnapshot,paymentSources,documents,workflowStates,processStates:states,closure,acceptances,complaints,sources})});
+}
+
+async function courier360FinanceDetails(url,env) {
+  const courierId=key(url.searchParams.get('courier')),month=key(url.searchParams.get('month'));
+  if(!/^\d{1,12}$/.test(courierId)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen futár vagy hónap.'},400);
+  const financeEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+  const periodStart=month+'-01',courier_id='eq.'+courierId;
+  const end=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5)),0)).toISOString().slice(0,10);
+  const [snapshot,profile,plans,requests,corrections]=await Promise.all([
+    supabaseFetch(env,SETTLEMENT_SCHEMA,'courier_finance_snapshot',{courier_id,period_start:'eq.'+periodStart,select:'id,created_at',order:'version.desc,created_at.desc,id.desc',limit:1}),
+    supabaseFetch(env,PUBLIC_SCHEMA,'courier_master',{courier_id,select:'vat_status',limit:1}).catch(()=>null),
+    supabaseFetch(financeEnv,SETTLEMENT_SCHEMA,'courier_salary_advance_plan',{courier_id,status:'eq.open',select:'id'}).catch(()=>null),
+    supabaseFetch(financeEnv,SETTLEMENT_SCHEMA,'courier_salary_advance_request',{courier_id,status:'in.(requested,approved,paid)',select:'status,requested_amount_huf,plan_id'}).catch(()=>null),
+    supabaseFetch(financeEnv,SETTLEMENT_SCHEMA,'courier_settlement_adjustment',{courier_id,is_active:'eq.true',deleted_at:'is.null',valid_from:'eq.'+periodStart,valid_to:'eq.'+end,
+      adjustment_type:'in.(correction_income,correction_deduction)',select:'id,source_key,adjustment_type,amount_huf,note,updated_at,created_by',order:'updated_at.desc,id.asc'}).catch(()=>null),
+  ]);
+  const [stored,installments]=await Promise.all([
+    snapshot.length?supabaseFetch(env,SETTLEMENT_SCHEMA,'courier_finance_snapshot_source',{snapshot_id:'eq.'+snapshot[0].id,source_key:'in.(card_drilldowns,courier_profile)',select:'source_key,payload'}):[],
+    plans?.length?supabaseFetch(financeEnv,SETTLEMENT_SCHEMA,'courier_salary_advance_installment',{plan_id:'in.('+plans.map(row=>row.id).join(',')+')',status:'eq.open',select:'amount_huf'}).catch(()=>null):[],
+  ]);
+  const pending=requests?.filter(row=>row.status==='requested');
+  const unlinked=requests?.filter(row=>row.status!=='requested'&&!row.plan_id);
+  return jsonResponse({
+    snapshotId:snapshot[0]?.id||null,
+    corrections,
+    pendingCorrections:Boolean(snapshot.length&&corrections?.some(row=>Date.parse(row.updated_at)>Date.parse(snapshot[0].created_at))),
+    vatStatus:key(profile?.[0]?.vat_status||courier360Json(stored.find(row=>row.source_key==='courier_profile')?.payload).vat_status),
+    advance:plans&&requests&&installments?{pendingCount:pending.length,pendingHuf:pending.reduce((sum,row)=>sum+money(row.requested_amount_huf),0),
+      remainingHuf:installments.reduce((sum,row)=>sum+money(row.amount_huf),0),unlinkedCount:unlinked.length}:null,
+    drilldowns:courier360Json(stored.find(row=>row.source_key==='card_drilldowns')?.payload),
+  });
+}
+
+async function courier360SaveFinanceCorrection(request,env,user) {
+  if(request.headers.get('origin')!==new URL(request.url).origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+  if(!request.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'JSON kérés szükséges.'},415);
+  const b=await request.json().catch(()=>null),uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  if(!b||!/^\d{1,12}$/.test(b.courier)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month)
+    ||!uuid.test(b.snapshot)||!uuid.test(b.operation)||(b.id&&(!uuid.test(b.id)||!Number.isFinite(Date.parse(b.expected))))
+    ||!['correction_income','correction_deduction'].includes(b.type)||!Number.isSafeInteger(b.amount)||b.amount<=0||b.amount>1000000000
+    ||typeof b.note!=='string'||!b.note.trim()||b.note.length>2000)return jsonResponse({error:'Adj meg érvényes összeget és indoklást.'},422);
+  const credential=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  if(!credential)return jsonResponse({error:'A pénzügyi mentés nincs konfigurálva.'},503);
+  const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/rpc/save_hub_finance_correction',{
+    method:'POST',headers:{apikey:credential,authorization:'Bearer '+credential,'content-type':'application/json','content-profile':SETTLEMENT_SCHEMA},
+    body:JSON.stringify({p_courier:b.courier,p_month:b.month+'-01',p_snapshot:b.snapshot,p_id:b.id||null,p_expected:b.expected||null,
+      p_operation:b.operation,p_type:b.type,p_amount:b.amount,p_note:b.note.trim(),p_actor:user.username}),
+  });
+  if(!response.ok)return jsonResponse({error:'A korrekció mentése nem érhető el.'},502);
+  const result=await response.json();
+  if(result==='saved')return jsonResponse({ok:true});
+  return jsonResponse({error:result==='locked'?'Az elfogadott, számlázott vagy lezárt elszámolást vissza kell nyitni a javításhoz.':'A pénzügyi adatok időközben változtak. Frissítsd az adatlapot.'},409);
 }
 
 function courier360FinanceComparison(snapshot,previous,previousItems=[]) {
@@ -1566,6 +1618,12 @@ async function courier360ClosePayment(request,env,user) {
   if(!payment.canClose)return jsonResponse({error:payment.blockingReasons.join(' ')},409);
   const note=key(body.note);
   if(note.length>2000||!note||!note.replace(/\D/g,'').includes(String(Math.abs(payment.amountHuf))))return jsonResponse({error:'A megjegyzés kötelező, és tartalmaznia kell a kifizetendő összeget.'},422);
+  const financeEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+  const pendingCorrections=await supabaseFetch(financeEnv,SETTLEMENT_SCHEMA,'courier_settlement_adjustment',{
+    courier_id:'eq.'+body.courierId,valid_from:'eq.'+body.month+'-01',adjustment_type:'in.(correction_income,correction_deduction)',
+    is_active:'eq.true',deleted_at:'is.null',updated_at:'gt.'+data.financeSnapshot.createdAt,select:'id',limit:1,
+  });
+  if(pendingCorrections.length)return jsonResponse({error:'A mentett korrekció miatt előbb számítsd újra az elszámolást.'},409);
   const supabaseUrl=cleanEnv(env.SUPABASE_URL),supabaseKey=cleanEnv(env.SUPABASE_READ_KEY||env.SUPABASE_SERVICE_ROLE_KEY);
   // Reuse the existing transactional closure: no independent Hub financial writes.
   const result=await fetch(`${supabaseUrl}/rest/v1/rpc/pwa_close_monthly_payment`,{method:'POST',headers:{
@@ -2369,6 +2427,20 @@ export default {
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
       try{return url.pathname.endsWith('complaint')?await courier360ComplaintAction(request,env,access.user,executionContext):url.pathname.endsWith('bank-account')?await courier360SaveBankAccount(request,env,access.user):await courier360ClosePayment(request,env,access.user)}
       catch{return jsonResponse({error:'A művelet nem menthető. Frissítsd az adatokat és ellenőrizd a források elérhetőségét.'},500)}
+    }
+
+    if(url.pathname==='/api/courier360-finance-correction'){
+      if(request.method!=='POST')return jsonResponse({error:'Use POST.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      try{return await courier360SaveFinanceCorrection(request,env,access.user)}
+      catch{return jsonResponse({error:'A korrekció nem menthető.'},502)}
+    }
+
+    if(url.pathname==='/api/courier360-finance-details'){
+      if(request.method!=='GET')return jsonResponse({error:'Use GET.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      try{return await courier360FinanceDetails(url,env)}
+      catch{return jsonResponse({error:'A pénzügyi részletek most nem érhetők el.'},502)}
     }
 
     if (url.pathname === '/api/daily-tasks') {
