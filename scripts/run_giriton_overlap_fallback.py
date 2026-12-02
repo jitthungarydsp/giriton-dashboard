@@ -8,6 +8,9 @@ import subprocess
 import sys
 import os
 import re
+from functools import lru_cache
+from itertools import zip_longest
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,19 +28,55 @@ def clean(value: Any) -> str:
     return str(value or "").strip()
 
 
-def sheet_names_by_email(rows, wanted_emails):
-    matches: dict[str, dict[str, str]] = {}
-    for row in rows:
-        if not row:
+def sheet_courier_id(name: str) -> str:
+    match = re.search(r"\bD?(\d{4,5})\b", name, re.IGNORECASE)
+    return match.group(1) if match else ""
+
+
+def sheet_name_index(rows):
+    by_id, by_email = {}, {}
+    for raw_name, raw_email in rows:
+        name = " ".join(clean(raw_name).split())
+        email = clean(raw_email).casefold()
+        if "@" in name or not any(char.isalpha() for char in name):
             continue
-        name = " ".join(clean(row[0]).split())
-        if not name or "@" in name or not any(char.isalpha() for char in name):
-            continue
-        for cell in row[1:]:
-            email = clean(cell).casefold()
-            if email in wanted_emails:
-                matches.setdefault(email, {})[name.casefold()] = name
-    return {email: next(iter(names.values())) for email, names in matches.items() if len(names) == 1}
+        courier_id = sheet_courier_id(name)
+        if courier_id:
+            by_id.setdefault(courier_id, {})[name.casefold()] = name
+        if "@" in email:
+            by_email.setdefault(email, {})[name.casefold()] = name
+    return by_id, by_email
+
+
+@lru_cache(maxsize=1)
+def user_sheet_names():
+    try:
+        from google_client import open_spreadsheet
+
+        worksheet = open_spreadsheet("1xtvIH4fbO7C-q_BUdBaTuDnPKAwgq694l2k5TxVBxOg").get_worksheet_by_id(1737201057)
+        ranges = worksheet.batch_get(["A:A", "D:D", "G:G", "H:H", "K:K", "L:L"], major_dimension="COLUMNS")
+        columns = [column[0] if column else [] for column in ranges]
+        rows = (pair for i in range(0, len(columns), 2)
+                for pair in zip_longest(columns[i], columns[i + 1], fillvalue=""))
+        return sheet_name_index(rows)
+    except Exception as exc:
+        print(f"GIRITON_SHEET_IDENTITY_READ_FAILED {type(exc).__name__}", flush=True)
+        return {}, {}
+
+
+def sheet_courier_name(courier_id, email):
+    by_id, by_email = user_sheet_names()
+    id_matches = by_id.get(clean(courier_id), {})
+    email_matches = by_email.get(clean(email).casefold(), {})
+    if id_matches and email_matches:
+        names = {key: name for key, name in id_matches.items() if key in email_matches}
+    else:
+        names = id_matches or email_matches
+    if len(names) != 1:
+        return ""
+    name = next(iter(names.values()))
+    embedded_id = sheet_courier_id(name)
+    return "" if courier_id and embedded_id and embedded_id != clean(courier_id) else name
 
 
 def read_sheet_fallback_candidates(path: Path) -> list[dict[str, Any]]:
@@ -46,21 +85,16 @@ def read_sheet_fallback_candidates(path: Path) -> list[dict[str, Any]]:
     rows = json.loads(path.read_text(encoding="utf-8"))
     if not rows:
         return []
-    from google_client import open_spreadsheet
-
-    worksheet = open_spreadsheet("1xtvIH4fbO7C-q_BUdBaTuDnPKAwgq694l2k5TxVBxOg").get_worksheet_by_id(1737201057)
-    names = sheet_names_by_email(worksheet.get_all_values(), {clean(row.get("email")).casefold() for row in rows})
     candidates = {}
     for row in rows:
         email = clean(row.get("email")).casefold()
-        name = names.get(email)
+        name = sheet_courier_name("", email)
         date = clean(row.get("work_date"))
         warehouse = clean(row.get("warehouse"))
         start = clean(row.get("muszakpro_shift_start"))
         if not name or warehouse not in {"BUD1", "BUD2"} or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or not re.fullmatch(r"\d{2}:\d{2}(?::\d{2})?", start):
             continue
-        identifier = re.search(r"\bD?(\d{4,5})\b", name, re.IGNORECASE)
-        courier_id = identifier.group(1) if identifier else ""
+        courier_id = sheet_courier_id(name)
         key = (date, warehouse, start[:5], courier_id or email)
         candidates[key] = {
             "date": date, "warehouse": warehouse, "shift_start": start,
@@ -68,7 +102,7 @@ def read_sheet_fallback_candidates(path: Path) -> list[dict[str, Any]]:
             "serial": f"{date[5:].replace('-', '/')}_{courier_id}_{warehouse}_{start[:5]}",
             "reason": "missing_hub_identity_resolved_from_sheet",
         }
-    print(f"GIRITON_SHEET_IDENTITY matched_emails={len(names)} candidates={len(candidates)}", flush=True)
+    print(f"GIRITON_SHEET_IDENTITY candidates={len(candidates)}", flush=True)
     return list(candidates.values())
 
 
@@ -185,6 +219,87 @@ def fallback_error(stdout, stderr, returncode):
     return next((line.strip()[:4000] for line in reversed(lines) if line.strip()), f'Giriton process exit code: {returncode}')
 
 
+def run_giriton(command):
+    try:
+        completed = subprocess.run(command, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return 1, f"{type(exc).__name__}: {exc}", False
+    if completed.stdout:
+        print(completed.stdout, end="", flush=True)
+    if completed.stderr:
+        print(completed.stderr, end="", file=sys.stderr, flush=True)
+    error = fallback_error(completed.stdout, completed.stderr, completed.returncode)
+    not_found = completed.returncode != 0 and "GIRITON_UIDL_COURIER_NOT_FOUND" in completed.stderr.splitlines()
+    return completed.returncode, error, not_found
+
+
+def retry_candidates(candidates, failed_since):
+    """Keep current source candidates with a recorded Giriton lookup failure."""
+    since = datetime.fromisoformat(failed_since)
+    if since.tzinfo is None:
+        raise ValueError("--courier-search-failed-since requires a timezone")
+    if not candidates:
+        return []
+    base, credential = get_supabase_config()
+    if not base or not credential:
+        raise RuntimeError("Missing Supabase configuration for the targeted Giriton run")
+    headers = {"apikey": credential, "Authorization": f"Bearer {credential}"}
+    ids = sorted({row["courier_id"] for row in candidates if row["courier_id"].isdigit()})
+    dates = sorted(row["date"] for row in candidates)
+    bounds = f"(work_date.gte.{dates[0]},work_date.lte.{dates[-1]})"
+
+    def rows(table, fields, **filters):
+        for start in range(0, len(ids), 100):
+            batch_ids = ids[start:start + 100]
+            offset = 0
+            while True:
+                response = requests.get(f"{base}/rest/v1/{table}", headers=headers, timeout=30, params={
+                    "select": fields, "and": bounds, "courier_id": f"in.({','.join(batch_ids)})",
+                    "order": "id.asc", "limit": 500, "offset": offset, **filters,
+                })
+                response.raise_for_status()
+                batch = response.json()
+                yield from batch
+                if len(batch) < 500:
+                    break
+                offset += len(batch)
+
+    def key(date, warehouse, start, courier):
+        time = re.search(r"(?<!\d)(\d{1,2}:\d{2})", clean(start))
+        return (date, clean(warehouse).upper()[:4], time[1].zfill(5) if time else "", clean(courier))
+
+    def keys(records, time_field, warehouse_field="warehouse"):
+        return {key(row["work_date"], row[warehouse_field], row[time_field], row["courier_id"]) for row in records}
+
+    common = "work_date,courier_id,warehouse,shift_start"
+    failed = keys(rows("ops_giriton_auto_booking_log", common, status="eq.GIRITON_FAILED",
+                       created_at=f"gte.{since.isoformat()}", message="ilike.*nem adott talalatot*"), "shift_start")
+    if not failed:
+        return []
+    active = keys(rows("raw_muszakpro_bookings", "work_date,courier_id,warehouse,shift_text",
+                       status="eq.ACTIVE", cancelled_at="is.null"), "shift_text")
+    booked = keys(rows("courier_hub_shift_bookings_raw", "work_date,courier_id,warehouse_code,slot_from",
+                       dsp_id="eq.8", active="eq.true"), "slot_from", "warehouse_code")
+    booked |= keys(rows("giriton_shifts_raw", "work_date,courier_id,warehouse,start_time",
+                        status="eq.GIRITON_OK"), "start_time")
+    booked |= keys(rows("ops_giriton_auto_booking_log", common, created_at=f"gte.{since.isoformat()}",
+                        status="in.(COURIER_ADDED,COURIER_ADDED_UNVERIFIED,ALREADY_BOOKED,GIRITON_COMPLETED)"), "shift_start")
+    pending = failed & active - booked
+    result = []
+    for candidate in candidates:
+        identity = key(candidate["date"], candidate["warehouse"], candidate["shift_start"], candidate["courier_id"])
+        if identity not in pending:
+            continue
+        pending.remove(identity)
+        name = sheet_courier_name(candidate["courier_id"], candidate["email"])
+        if name:
+            result.append({**candidate, "courier_name": name, "sheet_name_retry": True})
+        else:
+            print(f"GIRITON_SHEET_NAME_MISSING serial={candidate['serial']}", flush=True)
+    print(f"GIRITON_TARGETED_RETRY_READY candidates={len(result)}", flush=True)
+    return result
+
+
 def persist_fallback_result(candidate, error, dry_run):
     if dry_run:
         return 'SKIPPED_DRY_RUN'
@@ -205,6 +320,7 @@ def main() -> int:
     parser.add_argument("--output-dir", default="results/giriton-overlap-fallback")
     parser.add_argument("--trace-dir", default="results/giriton-overlap-fallback/uidl-trace")
     parser.add_argument("--max-items", type=int, default=0)
+    parser.add_argument("--courier-search-failed-since", default="")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -222,14 +338,17 @@ def main() -> int:
             f"GIRITON_OVERLAP_IDENTITY_ENRICH_FAILED {type(exc).__name__}: {exc}",
             flush=True,
         )
-    try:
-        sheet_candidates = read_sheet_fallback_candidates(Path(args.input).with_name("unresolved-couriers.json"))
-    except Exception as exc:
-        print(f"GIRITON_SHEET_IDENTITY_READ_FAILED {type(exc).__name__}", flush=True)
-        sheet_candidates = []
-    known = {(row["date"], row["warehouse"], row["shift_start"][:5], row["courier_id"]) for row in candidates}
-    candidates.extend(row for row in sheet_candidates
-                      if (row["date"], row["warehouse"], row["shift_start"][:5], row["courier_id"]) not in known)
+    if args.courier_search_failed_since:
+        candidates = retry_candidates(candidates, args.courier_search_failed_since)
+    else:
+        try:
+            sheet_candidates = read_sheet_fallback_candidates(Path(args.input).with_name("unresolved-couriers.json"))
+        except Exception as exc:
+            print(f"GIRITON_SHEET_IDENTITY_READ_FAILED {type(exc).__name__}", flush=True)
+            sheet_candidates = []
+        known = {(row["date"], row["warehouse"], row["shift_start"][:5], row["courier_id"]) for row in candidates}
+        candidates.extend(row for row in sheet_candidates
+                          if (row["date"], row["warehouse"], row["shift_start"][:5], row["courier_id"]) not in known)
     if args.max_items > 0:
         candidates = candidates[: args.max_items]
 
@@ -256,23 +375,24 @@ def main() -> int:
             f"shift_start={candidate['shift_start']} serial={candidate['serial']}",
             flush=True,
         )
-        try:
-            completed = subprocess.run(command, check=False, capture_output=True, text=True, encoding='utf-8', errors='replace')
-            if completed.stdout:
-                print(completed.stdout, end='', flush=True)
-            if completed.stderr:
-                print(completed.stderr, end='', file=sys.stderr, flush=True)
-            error = fallback_error(completed.stdout, completed.stderr, completed.returncode)
-        except OSError as exc:
-            completed = subprocess.CompletedProcess(command, 1)
-            error = f'{type(exc).__name__}: {exc}'
-        status = "success" if completed.returncode == 0 else "failed"
+        if candidate.get("sheet_name_retry"):
+            command.append("--exact-courier-name")
+        returncode, error, not_found = run_giriton(command)
+        sheet_name = sheet_courier_name(candidate["courier_id"], candidate["email"]) if not_found and not args.dry_run and not candidate.get("sheet_name_retry") else ""
+        if sheet_name:
+            print(f"GIRITON_SHEET_NAME_RETRY serial={candidate['serial']}", flush=True)
+            retry_command = command.copy()
+            retry_command[retry_command.index("--courier-name") + 1] = sheet_name
+            retry_command.append("--exact-courier-name")
+            returncode, error, _ = run_giriton(retry_command)
+            candidate = {**candidate, "courier_name": sheet_name, "first_attempt_error": "courier_not_found", "sheet_name_retry": True}
+        status = "success" if returncode == 0 else "failed"
         log_status = persist_fallback_result(candidate, error, args.dry_run)
-        results.append({**candidate, "status": status, "returncode": completed.returncode, "error": error, "log_status": log_status})
+        results.append({**candidate, "status": status, "returncode": returncode, "error": error, "log_status": log_status})
         print(
             f"GIRITON_OVERLAP_FALLBACK_{status.upper()} "
             f"date={candidate['date']} courier={candidate['courier_id']} "
-            f"serial={candidate['serial']} returncode={completed.returncode}",
+            f"serial={candidate['serial']} returncode={returncode}",
             flush=True,
         )
 

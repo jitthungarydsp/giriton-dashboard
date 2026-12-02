@@ -45,6 +45,10 @@ class AmbiguousShiftError(RuntimeError):
     """More than one Giriton shift shares the requested warehouse and start."""
 
 
+class CourierNotFoundError(RuntimeError):
+    """No matching user was found before selecting or booking a courier."""
+
+
 def clean(value: object) -> str:
     return str(value or "").strip()
 
@@ -414,7 +418,7 @@ def find_courier_row_key(payload: Any, courier_id: str, courier_name: str, email
 
     unique = sorted({match for match in matches if match})
     if not unique:
-        raise RuntimeError("A futar kereses nem adott talalatot a megadott ID/nev/email alapjan.")
+        raise CourierNotFoundError("A futar kereses nem adott talalatot a megadott ID/nev/email alapjan.")
     if len(unique) > 1:
         raise RuntimeError(f"Tobb futar sor illeszkedik a keresesre: {', '.join(unique)}")
     return unique[0]
@@ -471,6 +475,7 @@ def main() -> int:
     parser.add_argument("--shift-start", required=True, help="Muszak kezdes, peldaul 09:30.")
     parser.add_argument("--courier-id", default="", help="Futar ID.")
     parser.add_argument("--courier-name", default="", help="Futar neve.")
+    parser.add_argument("--exact-courier-name", action="store_true", help="Keresés és egyeztetés kizárólag a megadott teljes név alapján.")
     parser.add_argument("--email", default="", help="Futar email cime, ha ismert.")
     parser.add_argument("--serial", default="", help="Opcionális teljes serial.")
     parser.add_argument("--trace-dir", default="uidl_booking_trace", help="UIDL trace mentese ide.")
@@ -498,6 +503,8 @@ def main() -> int:
         raise RuntimeError("Hianyzik a Giriton belepes. Add meg GIRITON_USER/GIRITON_PASSWORD env-ben.")
     if not courier_id and not courier_name and not email:
         raise RuntimeError("Hianyzik a futar azonosito. Kell --courier-id, --courier-name vagy --email.")
+    if args.exact_courier_name and not courier_name:
+        parser.error("--exact-courier-name requires --courier-name")
 
     print(
         "GIRITON_UIDL_FAST_BOOK "
@@ -607,7 +614,8 @@ def main() -> int:
             raise picker_error or RuntimeError("A futárválasztó nem töltődött be.")
         row_key = ""
         row_error = None
-        search_candidates = courier_search_candidates(courier_id, courier_name, email)
+        search_candidates = [courier_name] if args.exact_courier_name else courier_search_candidates(courier_id, courier_name, email)
+        match_id, match_email = ("", "") if args.exact_courier_name else (courier_id, email)
         for search_text in search_candidates:
             print(f"GIRITON_UIDL_COURIER_SEARCH term={search_text}")
             client.post(
@@ -625,10 +633,11 @@ def main() -> int:
                     [[grid_node, "com.vaadin.shared.data.DataRequestRpc", "requestRows", [0, 10, 0, 0]]],
                 )
                 try:
-                    row_key = find_courier_row_key(rows_payload, courier_id, courier_name, email)
+                    row_key = find_courier_row_key(rows_payload, match_id, courier_name, match_email)
                     break
                 except RuntimeError as error:
-                    row_error = error
+                    if row_error is None or not isinstance(error, CourierNotFoundError):
+                        row_error = error
                     if search_attempt == 3:
                         break
                     print(
@@ -639,7 +648,7 @@ def main() -> int:
             if row_key:
                 break
         if not row_key:  # pragma: no cover - guarded by the raise above
-            raise row_error or RuntimeError("A futárkeresés nem adott találatot.")
+            raise row_error or CourierNotFoundError("A futárkeresés nem adott találatot.")
         print(f"GIRITON_UIDL_FAST_COURIER_ROW key={row_key}")
         selected_payload = client.post(
             "courier_grid_select",
@@ -676,6 +685,8 @@ def main() -> int:
             trace_path = client.write_trace("FAILED", args)
             print(f"GIRITON_UIDL_FAST_BOOK_TRACE={trace_path}", file=sys.stderr)
         print(f"GIRITON_UIDL_FAST_BOOK_ERROR={error}", file=sys.stderr)
+        if isinstance(error, CourierNotFoundError):
+            print("GIRITON_UIDL_COURIER_NOT_FOUND", file=sys.stderr)
         return 1
     finally:
         driver.quit()

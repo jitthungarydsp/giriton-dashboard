@@ -14,6 +14,10 @@ on:
         description: "Maximális Hub-elutasítás/API-hiba jelölt; üresen mind"
         required: false
         default: ""
+      courier_search_failed_since:
+        description: "Csak a megadott időpont utáni sikertelen futárkeresések újrapróbálása (ISO 8601)"
+        required: false
+        default: ""
       dry_run:
         description: "true = csak ellenőrzés, false = éles Giriton foglalás"
         required: true
@@ -74,12 +78,15 @@ jobs:
 
       - name: Run Giriton fallback for overlap, already assigned and API errors
         shell: bash
+        env:
+          COURIER_SEARCH_FAILED_SINCE: ${{ inputs.courier_search_failed_since }}
         run: |
           CMD=(python scripts/run_giriton_overlap_fallback.py \
             --input results/hub-job-autobooking/failures.json \
             --output-dir results/giriton-overlap-fallback \
             --trace-dir results/giriton-overlap-fallback/uidl-trace)
           if [ -n "${{ inputs.max_items }}" ]; then CMD+=(--max-items "${{ inputs.max_items }}"); fi
+          if [ -n "$COURIER_SEARCH_FAILED_SINCE" ]; then CMD+=(--courier-search-failed-since "$COURIER_SEARCH_FAILED_SINCE"); fi
           SOURCE_DRY_RUN="$(python -c 'import json; from pathlib import Path; p=Path("results/hub-job-autobooking/run-config.json"); print(json.loads(p.read_text()).get("dry_run", "false") if p.exists() else "false")')"
           if [ "${{ inputs.dry_run }}" = "true" ] || [ "$SOURCE_DRY_RUN" = "true" ]; then CMD+=(--dry-run); fi
           echo "Running: ${CMD[*]}"
