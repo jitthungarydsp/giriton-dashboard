@@ -2119,23 +2119,63 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
   return {warehouse,days};
 }
 
-async function scheduleMonthBrief(request,env) {
+const scheduleBriefRefreshes=new Map();
+
+async function scheduleMonthBrief(request,env,executionContext) {
   const month=key(new URL(request.url).searchParams.get('month'));
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvényes hónap szükséges.'},400);
+  const serviceKey=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  const sources={...env,SUPABASE_READ_KEY:serviceKey||env.SUPABASE_READ_KEY};
+  const cached=serviceKey?(await supabaseFetch(sources,PUBLIC_SCHEMA,'hub_schedule_month_brief_cache',{
+    month_start:'eq.'+month+'-01',select:'payload,generated_at',limit:1,
+  }).catch(()=>[]))[0]:null;
+  const age=Date.now()-Date.parse(cached?.generated_at);
+  if(cached?.payload&&age<300000)return jsonResponse({...cached.payload,generatedAt:cached.generated_at});
+  const cacheKey=JSON.stringify([sources.SUPABASE_URL,month]);
+  let pending=scheduleBriefRefreshes.get(cacheKey);
+  if(!pending){
+    pending=buildScheduleMonthBrief(month,sources).then(async payload=>{
+      if(serviceKey){
+        const url=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_schedule_month_brief_cache');
+        url.searchParams.set('on_conflict','month_start');
+        await fetch(url,{method:'POST',headers:{apikey:serviceKey,authorization:'Bearer '+serviceKey,
+          'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},
+          body:JSON.stringify({month_start:month+'-01',payload,generated_at:payload.generatedAt}),
+        }).catch(()=>{});
+      }
+      return payload;
+    }).finally(()=>scheduleBriefRefreshes.delete(cacheKey));
+    scheduleBriefRefreshes.set(cacheKey,pending);
+  }
+  if(cached?.payload&&executionContext?.waitUntil){
+    executionContext.waitUntil(pending.catch(()=>{}));
+    return jsonResponse({...cached.payload,generatedAt:cached.generated_at});
+  }
+  return jsonResponse(await pending);
+}
+
+async function buildScheduleMonthBrief(month,sources) {
   const start=month+'-01',end=new Date(start+'T00:00:00Z');
   end.setUTCMonth(end.getUTCMonth()+1);
-  const range={and:`(work_date.gte.${start},work_date.lt.${end.toISOString().slice(0,10)})`,order:'id.asc',limit:12000};
-  const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+  const windows=[];
+  for(let offset=Date.parse(start);offset<end.getTime();offset+=7*86400000){
+    const from=new Date(offset).toISOString().slice(0,10);
+    const to=new Date(Math.min(offset+7*86400000,end.getTime())).toISOString().slice(0,10);
+    windows.push({and:`(work_date.gte.${from},work_date.lt.${to})`,order:'id.asc',limit:3500});
+  }
+  async function read(table,params){
+    const chunks=await Promise.all(windows.map(range=>supabaseFetch(sources,PUBLIC_SCHEMA,table,{...range,...params})));
+    if(chunks.some((rows,i)=>rows.length>=windows[i].limit))throw new Error('Incomplete schedule data');
+    return chunks.flat();
+  }
   const [blocks,hub,bookings]=await Promise.all([
-    supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_blocks_raw',{...range,warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
+    read('courier_hub_shift_blocks_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
       select:'id,work_date,dsp_id,warehouse_code,block_key,template_name,slot_from,assigned,free_slots,status,subscribe_locked'}),
-    supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_bookings_raw',{...range,warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
+    read('courier_hub_shift_bookings_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
       select:'work_date,dsp_id,warehouse_code,block_key,slot_from,shift_text,courier_id,courier_name,email,active'}),
-    supabaseFetch(sources,PUBLIC_SCHEMA,'raw_muszakpro_bookings',{...range,or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
+    read('raw_muszakpro_bookings',{or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
       select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
   ]);
-  if([blocks,hub,bookings].some(rows=>rows.length>=range.limit))
-    return jsonResponse({error:'A havi beosztás nem tölthető be teljes egészében.'},502);
   const warehouses={};
   for(const warehouse of ['BUD1','BUD2']){
     const warehouseBlocks=blocks.filter(row=>row.warehouse_code===warehouse);
@@ -2150,7 +2190,7 @@ async function scheduleMonthBrief(request,env) {
       }))),
     })).filter(day=>day.free.length||day.differences.length);
   }
-  return jsonResponse({month,warehouses});
+  return {month,warehouses,generatedAt:new Date().toISOString()};
 }
 
 const scheduleCourierMonthReads=new Map();
@@ -2572,7 +2612,7 @@ export default {
       if (access.error) return access.error;
       try {
         const handler={'/api/schedule-week':scheduleWeek,'/api/schedule-courier-month':scheduleCourierMonth,'/api/schedule-month-brief':scheduleMonthBrief}[url.pathname];
-        return await handler(request,env);
+        return await handler(request,env,executionContext);
       }
       catch { return jsonResponse({error:'A beosztás adatai most nem tölthetők be.'},502); }
     }

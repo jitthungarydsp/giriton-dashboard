@@ -217,9 +217,9 @@ async function openScheduleMonthBrief(month) {
   content.textContent='A havi beosztás betöltése…';
   dialog.showModal();
   try{
-    const {warehouses}=await api('/api/schedule-month-brief?'+new URLSearchParams({month}));
+    const {warehouses,generatedAt}=await api('/api/schedule-month-brief?'+new URLSearchParams({month}));
     if(scheduleMonthBriefRequest!==request||!dialog.open)return;
-    content.innerHTML=['BUD1','BUD2'].map(warehouse=>`<section class="schedule-brief-warehouse">
+    content.innerHTML=(generatedAt?`<p class="schedule-summary" style="grid-column:1/-1">Összesítve · ${esc(c360Date(generatedAt))}</p>`:'')+['BUD1','BUD2'].map(warehouse=>`<section class="schedule-brief-warehouse">
       <h3>${warehouse}</h3>
       ${warehouses[warehouse].length?warehouses[warehouse].map(day=>`<section class="schedule-brief-day">
         <h4>${esc(scheduleDayLabel.format(scheduleDate(day.date)))}</h4>
