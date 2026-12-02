@@ -2119,6 +2119,56 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
   return {warehouse,days};
 }
 
+async function scheduleCourierMonth(request, env) {
+  const params=new URL(request.url).searchParams;
+  const month=key(params.get('month')),query=normalizedLogin(params.get('q')).replace(/^#/,'').trim();
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||query.length<2||query.length>100)
+    return jsonResponse({error:'Érvényes hónap és futárkeresés szükséges.'},400);
+  const start=month+'-01',end=new Date(Date.parse(start+'T00:00:00Z'));
+  end.setUTCMonth(end.getUTCMonth()+1);
+  const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+  const range={and:`(work_date.gte.${start},work_date.lt.${end.toISOString().slice(0,10)})`,order:'id.asc',limit:12000};
+  const [blocks,hub,bookings]=await Promise.all([
+    supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_blocks_raw',{...range,warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
+      select:'id,work_date,dsp_id,warehouse_code,block_key,template_name,slot_from'}),
+    supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_bookings_raw',{...range,warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
+      select:'work_date,dsp_id,warehouse_code,block_key,slot_from,shift_text,courier_id,courier_name,email,active'}),
+    supabaseFetch(sources,PUBLIC_SCHEMA,'raw_muszakpro_bookings',{...range,or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
+      select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
+  ]);
+  if([blocks,hub,bookings].some(rows=>rows.length>=range.limit))
+    return jsonResponse({error:'A havi beosztás nem tölthető be teljes egészében.'},502);
+  const matches=person=>/^\d+$/.test(query) ? person.id===query : normalizedLogin(person.name).includes(query);
+  const shiftsByPerson=[];
+  for(const warehouse of ['BUD1','BUD2']){
+    const result=buildScheduleWeek(warehouse,blocks.filter(row=>row.warehouse_code===warehouse),
+      hub.filter(row=>row.warehouse_code===warehouse),
+      bookings.filter(row=>key(row.warehouse).toUpperCase().startsWith(warehouse)),[],[],[],true);
+    for(const [date,shifts] of Object.entries(result.days)){
+      for(const shift of shifts){
+        for(const person of shift.people)shiftsByPerson.push({date,warehouse,time:shift.time,person});
+      }
+    }
+  }
+  const identities=new Map();
+  for(const {person} of shiftsByPerson){
+    if(!matches(person))continue;
+    for(const value of [person.id,person.email].filter(Boolean)){
+      const previous=identities.get(value);
+      if(previous===null)continue;
+      if(previous?.id&&person.id&&previous.id!==person.id)identities.set(value,null);
+      else if(!previous||(!previous.id&&person.id))identities.set(value,person);
+    }
+  }
+  const entries=shiftsByPerson.flatMap(({date,warehouse,time,person})=>{
+    const alias=identities.get(person.id)||identities.get(person.email);
+    if(!matches(person)&&(!alias||(alias.id&&person.id&&alias.id!==person.id)))return [];
+    return [{date,warehouse,time,name:person.name||alias?.name,courierId:person.id||alias?.id,
+      hub:Boolean(person.hub),muszakpro:Boolean(person.muszakpro)}];
+  });
+  return jsonResponse({month,entries});
+}
+
 async function scheduleWeek(request, env) {
   const url = new URL(request.url);
   const warehouse = url.searchParams.get('warehouse');
@@ -2466,11 +2516,11 @@ export default {
       }
     }
 
-    if (url.pathname === '/api/schedule-week') {
+    if (['/api/schedule-week','/api/schedule-courier-month'].includes(url.pathname)) {
       if (request.method !== 'GET') return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access = await requireDashboardUser(request,env);
       if (access.error) return access.error;
-      try { return await scheduleWeek(request,env); }
+      try { return await (url.pathname.endsWith('courier-month')?scheduleCourierMonth(request,env):scheduleWeek(request,env)); }
       catch { return jsonResponse({error:'A beosztás adatai most nem tölthetők be.'},502); }
     }
 

@@ -116,3 +116,15 @@
 .schedule-summary-items{display:flex;gap:.35rem;flex-wrap:wrap;align-items:center}
 .schedule-summary-items button{text-align:left;overflow-wrap:anywhere;max-width:100%}
 @media(max-width:680px){.schedule-day-summary:not([hidden]){grid-template-columns:minmax(0,1fr)}}
+
+#schedule-courier-calendar:not([hidden]){margin-block:1rem}
+#schedule-courier-calendar h3{margin:0 0 .35rem}
+.schedule-courier-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.3rem}
+.schedule-courier-weekday{padding:.3rem;text-align:center}
+.schedule-courier-date{min-width:0;min-height:3.4rem;padding:.35rem;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:.5rem}
+.schedule-courier-entry{display:grid;gap:.12rem;width:100%;margin-top:.25rem;padding:.35rem;border:0;border-radius:.32rem;background:color-mix(in srgb,#8f79df 23%,transparent);color:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.schedule-courier-entry small{color:inherit}
+@media(max-width:680px){
+  .schedule-courier-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .schedule-courier-weekday,.schedule-courier-outside,.schedule-courier-date:not(:has(button)){display:none}
+}

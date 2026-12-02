@@ -94,6 +94,7 @@ function renderSchedule() {
   const {day, warehouse, result, loading, error} = scheduleState;
   if (!day) return;
   const first = scheduleMonday(day);
+  renderScheduleCourierCalendar();
   $('#schedule-month').value = day.slice(0,7);
   $('#schedule-manage').href = 'https://futar.jitt.hu/?' + new URLSearchParams({'hub-schedule':'day',day,warehouse});
   const capacity=result?.capacity?.[day];
@@ -142,8 +143,67 @@ function renderSchedule() {
 }
 
 const scheduleCache=new Map();
+let scheduleCalendarRequest=null;
+
+function renderScheduleCourierCalendar() {
+  const target=$('#schedule-courier-calendar');
+  const query=scheduleState.query.replace(/^#/,'').trim();
+  const month=scheduleState.day?.slice(0,7);
+  if(!month||query.length<2||/^\d{1,2}[:.]\d{0,2}$/.test(query)){
+    clearTimeout(scheduleCalendarRequest?.timer);
+    scheduleCalendarRequest=null;
+    target.hidden=true;
+    target.replaceChildren();
+    return;
+  }
+  const params=new URLSearchParams({month,q:query}).toString();
+  if(scheduleCalendarRequest?.params===params)return;
+  clearTimeout(scheduleCalendarRequest?.timer);
+  const request={params};
+  scheduleCalendarRequest=request;
+  target.hidden=false;
+  target.innerHTML='<p role="status">Futárműszakok betöltése…</p>';
+  request.timer=setTimeout(async()=>{
+    try {
+      const {entries}=await api('/api/schedule-courier-month?'+params);
+      if(scheduleCalendarRequest!==request)return;
+      const start=month+'-01',first=scheduleMonday(start);
+      const next=scheduleDate(start);next.setUTCMonth(next.getUTCMonth()+1);
+      const last=scheduleShiftDay(next.toISOString().slice(0,10),-1);
+      const byDay=new Map();
+      for(const row of entries){
+        if(!byDay.has(row.date))byDay.set(row.date,[]);
+        byDay.get(row.date).push(row);
+      }
+      const dates=[];
+      for(let date=first;date<=scheduleShiftDay(scheduleMonday(last),6);date=scheduleShiftDay(date,1))dates.push(date);
+      target.innerHTML=`<h3>${esc(scheduleMonthLabel.format(scheduleDate(start)))} · ${esc(query)}</h3>
+        <p class="schedule-summary">${entries.length?nf.format(entries.length)+' műszak · BUD1 és BUD2':'Nincs műszaktalálat ebben a hónapban.'}</p>
+        ${entries.length?`<div class="schedule-courier-grid">
+          ${scheduleWeekdays.map(label=>`<div class="schedule-courier-weekday">${label}</div>`).join('')}
+          ${dates.map(date=>{
+            if(!date.startsWith(month))return '<div class="schedule-courier-outside" aria-hidden="true"></div>';
+            const rows=(byDay.get(date)||[]).sort((a,b)=>a.time.localeCompare(b.time)||a.warehouse.localeCompare(b.warehouse));
+            const dateLabel=scheduleDayLabel.format(scheduleDate(date));
+            return `<section class="schedule-courier-date" aria-label="${esc(dateLabel)}"><b>${scheduleDate(date).getUTCDate()}</b>
+              ${rows.map(row=>`<button type="button" class="schedule-courier-entry" data-calendar-day="${esc(date)}" data-calendar-warehouse="${esc(row.warehouse)}">
+                <strong>${esc(row.time)} · ${esc(row.warehouse)}</strong>
+                <span>${esc(row.name||'#'+row.courierId)}</span>
+                <small>${row.hub&&row.muszakpro?'Hub + MűszakPro':row.hub?'Hub':'MűszakPro'}</small>
+              </button>`).join('')}</section>`;
+          }).join('')}
+        </div>`:''}`;
+    }catch(error){
+      if(scheduleCalendarRequest===request)target.textContent=error.message;
+    }
+  },220);
+}
 
 async function openSchedule(force=false) {
+  if(force){
+    clearTimeout(scheduleCalendarRequest?.timer);
+    scheduleCalendarRequest=null;
+  }
   scheduleState.day ||= scheduleToday();
   const week = scheduleMonday(scheduleState.day);
   const sequence = ++scheduleState.sequence;
@@ -180,6 +240,8 @@ async function openSchedule(force=false) {
 }
 
 function clearSchedule() {
+  clearTimeout(scheduleCalendarRequest?.timer);
+  scheduleCalendarRequest=null;
   scheduleCache.clear();
   scheduleState.sequence++;
   Object.assign(scheduleState,{day:null,result:null,selectedId:null,query:'',error:'',loading:false});
@@ -235,6 +297,13 @@ document.addEventListener('DOMContentLoaded',()=>{
     const button = event.target.closest('button');
     if (!button) return;
     const {warehouse,date,move,shift,person} = button.dataset;
+    if(button.dataset.calendarDay){
+      scheduleState.day=button.dataset.calendarDay;
+      scheduleState.warehouse=button.dataset.calendarWarehouse;
+      scheduleState.selectedId=null;
+      openSchedule();
+      return;
+    }
     if (button.hasAttribute('data-schedule-refresh')) { openSchedule(true); return; }
     if (person != null) { openScheduleLog(Number(person)); return; }
     if (warehouse) { scheduleState.warehouse = warehouse; openSchedule(); return; }
