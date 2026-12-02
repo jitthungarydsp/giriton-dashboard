@@ -85,7 +85,10 @@ function renderScheduleDaySummary(summary, rows, day) {
     <div><h4>MűszakPro-foglalások ellenőrzése</h4>
     ${summary.giritonUpdatedAt?`<p class="schedule-summary">Giriton mentése · ${esc(c360Date(summary.giritonUpdatedAt))}</p>`:'<p class="schedule-summary">A naphoz nincs elérhető Giriton-mentés.</p>'}
     <div class="schedule-summary-items">
-      ${summary.missing.map(item=>chip(item,[item.name|| (item.courierId?'#'+item.courierId:'Azonosítatlan futár'),item.status==='missing'?'Hiányzik mindkét rendszerből':'Ellenőrizendő'].join(' · '))).join('')||
+      ${summary.missing.map(item=>chip(item,[
+        item.courierId?(item.name||'#'+item.courierId):[item.name||'Azonosítatlan futár',item.email].filter(Boolean).join(' · '),
+        item.status==='missing'?'MűszakProban megvan, Hub/Giriton pár nem látható':'Ellenőrizendő',
+      ].join(' · '))).join('')||
         (summary.giritonAvailable?'<span>Nincs hiányzó foglalás.</span>':'')}
     </div></div>`;
 }

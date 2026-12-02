@@ -2254,7 +2254,8 @@ function buildScheduleDaySummary(blocks,days,giriton) {
       for(const person of shift.people){
         if(!person.muszakpro||person.hub||[person.id,person.email].some(value=>value&&giritonKeys.has(lookup(date,shift.time,value))))continue;
         const status=shift.uncertain||!person.id||!latest.has(date)?'check':'missing';
-        missing.push({id:shift.id,time:shift.time,name:person.name,courierId:person.id,status});
+        missing.push({id:shift.id,time:shift.time,name:person.name,courierId:person.id,
+          email:person.id?'':scheduleEmail(person.email),status});
       }
     }
     result[date]={free,missing,giritonAvailable:latest.has(date),giritonUpdatedAt:latest.get(date)||null};
