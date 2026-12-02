@@ -2119,6 +2119,40 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
   return {warehouse,days};
 }
 
+async function scheduleMonthBrief(request,env) {
+  const month=key(new URL(request.url).searchParams.get('month'));
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvényes hónap szükséges.'},400);
+  const start=month+'-01',end=new Date(start+'T00:00:00Z');
+  end.setUTCMonth(end.getUTCMonth()+1);
+  const range={and:`(work_date.gte.${start},work_date.lt.${end.toISOString().slice(0,10)})`,order:'id.asc',limit:12000};
+  const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+  const [blocks,hub,bookings]=await Promise.all([
+    supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_blocks_raw',{...range,warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
+      select:'id,work_date,dsp_id,warehouse_code,block_key,template_name,slot_from,assigned,free_slots,status,subscribe_locked'}),
+    supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_bookings_raw',{...range,warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
+      select:'work_date,dsp_id,warehouse_code,block_key,slot_from,shift_text,courier_id,courier_name,email,active'}),
+    supabaseFetch(sources,PUBLIC_SCHEMA,'raw_muszakpro_bookings',{...range,or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
+      select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
+  ]);
+  if([blocks,hub,bookings].some(rows=>rows.length>=range.limit))
+    return jsonResponse({error:'A havi beosztás nem tölthető be teljes egészében.'},502);
+  const warehouses={};
+  for(const warehouse of ['BUD1','BUD2']){
+    const warehouseBlocks=blocks.filter(row=>row.warehouse_code===warehouse);
+    const {days}=buildScheduleWeek(warehouse,warehouseBlocks,hub.filter(row=>row.warehouse_code===warehouse),
+      bookings.filter(row=>key(row.warehouse).toUpperCase().startsWith(warehouse)),[],[],[],true);
+    const capacity=buildScheduleDaySummary(warehouseBlocks,days,null);
+    warehouses[warehouse]=Object.entries(days).sort(([a],[b])=>a.localeCompare(b)).map(([date,shifts])=>({
+      date,free:capacity[date].free,
+      differences:shifts.flatMap(shift=>shift.people.filter(person=>Boolean(person.hub)!==Boolean(person.muszakpro)).map(person=>({
+        time:shift.time,name:person.name||(person.id?'#'+person.id:scheduleEmail(person.email))||'Azonosítatlan futár',
+        source:person.hub?'Hub':'MűszakPro',uncertain:Boolean(shift.uncertain||!person.id),
+      }))),
+    })).filter(day=>day.free.length||day.differences.length);
+  }
+  return jsonResponse({month,warehouses});
+}
+
 const scheduleCourierMonthReads=new Map();
 
 async function scheduleCourierMonth(request, env) {
@@ -2532,11 +2566,14 @@ export default {
       }
     }
 
-    if (['/api/schedule-week','/api/schedule-courier-month'].includes(url.pathname)) {
+    if (['/api/schedule-week','/api/schedule-courier-month','/api/schedule-month-brief'].includes(url.pathname)) {
       if (request.method !== 'GET') return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access = await requireDashboardUser(request,env);
       if (access.error) return access.error;
-      try { return await (url.pathname.endsWith('courier-month')?scheduleCourierMonth(request,env):scheduleWeek(request,env)); }
+      try {
+        const handler={'/api/schedule-week':scheduleWeek,'/api/schedule-courier-month':scheduleCourierMonth,'/api/schedule-month-brief':scheduleMonthBrief}[url.pathname];
+        return await handler(request,env);
+      }
       catch { return jsonResponse({error:'A beosztás adatai most nem tölthetők be.'},502); }
     }
 

@@ -128,3 +128,13 @@
   .schedule-courier-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .schedule-courier-weekday,.schedule-courier-outside,.schedule-courier-date:not(:has(button)){display:none}
 }
+
+#schedule-month-brief{width:min(980px,calc(100% - 2rem));max-height:calc(100dvh - 2rem);padding:1.15rem;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:.8rem;background:var(--panel,Canvas);color:var(--text,CanvasText);box-sizing:border-box}
+#schedule-month-brief::backdrop{background:#0009}
+#schedule-month-brief[open]{display:flex;flex-direction:column;gap:.8rem}
+#schedule-month-brief h2,#schedule-month-brief h3,#schedule-month-brief h4{margin:0}
+#schedule-month-brief-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;overflow:auto;min-height:0}
+#schedule-month-brief form{display:flex;justify-content:flex-end;margin:0}
+.schedule-brief-day{padding-block:.65rem;border-bottom:1px solid color-mix(in srgb,currentColor 18%,transparent);overflow-wrap:anywhere}
+.schedule-brief-day p,.schedule-brief-day ul{margin:.35rem 0 0}
+@media(max-width:680px){#schedule-month-brief-content{grid-template-columns:minmax(0,1fr)}}

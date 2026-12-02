@@ -205,6 +205,34 @@ function renderScheduleCourierCalendar() {
   },220);
 }
 
+let scheduleMonthBriefRequest=null;
+
+async function openScheduleMonthBrief(month) {
+  if(scheduleMonthBriefRequest)return;
+  const dialog=$('#schedule-month-brief'),content=$('#schedule-month-brief-content');
+  if(!dialog)return;
+  const request={};
+  scheduleMonthBriefRequest=request;
+  $('#schedule-month-brief-title').textContent='Havi beosztás · '+scheduleMonthLabel.format(scheduleDate(month+'-01'));
+  content.textContent='A havi beosztás betöltése…';
+  dialog.showModal();
+  try{
+    const {warehouses}=await api('/api/schedule-month-brief?'+new URLSearchParams({month}));
+    if(scheduleMonthBriefRequest!==request||!dialog.open)return;
+    content.innerHTML=['BUD1','BUD2'].map(warehouse=>`<section class="schedule-brief-warehouse">
+      <h3>${warehouse}</h3>
+      ${warehouses[warehouse].length?warehouses[warehouse].map(day=>`<section class="schedule-brief-day">
+        <h4>${esc(scheduleDayLabel.format(scheduleDate(day.date)))}</h4>
+        ${day.free.length?`<p><b>Szabad kezdések</b> · ${day.free.map(row=>esc(row.time)+' ('+nf.format(row.slots)+' hely)').join(' · ')}</p>`:''}
+        ${day.differences.length?`<p><b>Hub–MűszakPro eltérések</b></p><ul>${day.differences.map(row=>
+          `<li>${esc(row.time)} · ${esc(row.name)} · csak ${esc(row.source)}${row.uncertain?' · Ellenőrizendő':''}</li>`).join('')}</ul>`:''}
+      </section>`).join(''):'<p>A mentett adatokban nincs szabad kezdés vagy névsoreltérés.</p>'}
+    </section>`).join('');
+  }catch(error){
+    if(scheduleMonthBriefRequest===request&&dialog.open)content.textContent=error.message||'A havi beosztás nem tölthető be.';
+  }
+}
+
 async function openSchedule(force=false) {
   if(force){
     scheduleCalendarRefresh=true;
@@ -212,6 +240,7 @@ async function openSchedule(force=false) {
     scheduleCalendarRequest=null;
   }
   scheduleState.day ||= scheduleToday();
+  openScheduleMonthBrief(scheduleState.day.slice(0,7));
   const week = scheduleMonday(scheduleState.day);
   const sequence = ++scheduleState.sequence;
   const params=new URLSearchParams({week,warehouse:scheduleState.warehouse});
@@ -247,6 +276,8 @@ async function openSchedule(force=false) {
 }
 
 function clearSchedule() {
+  scheduleMonthBriefRequest=null;
+  $('#schedule-month-brief')?.close();
   scheduleCalendarRefresh=false;
   clearTimeout(scheduleCalendarRequest?.timer);
   scheduleCalendarRequest=null;
