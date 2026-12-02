@@ -2190,15 +2190,17 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
 }
 
 const scheduleBriefRefreshes=new Map();
+const scheduleBriefNameVersion=1;
 
 async function scheduleMonthBrief(request,env,executionContext) {
   const month=key(new URL(request.url).searchParams.get('month'));
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvényes hónap szükséges.'},400);
   const serviceKey=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
   const sources={...env,SUPABASE_READ_KEY:serviceKey||env.SUPABASE_READ_KEY};
-  const cached=serviceKey?(await supabaseFetch(sources,PUBLIC_SCHEMA,'hub_schedule_month_brief_cache',{
+  const saved=serviceKey?(await supabaseFetch(sources,PUBLIC_SCHEMA,'hub_schedule_month_brief_cache',{
     month_start:'eq.'+month+'-01',select:'payload,generated_at',limit:1,
   }).catch(()=>[]))[0]:null;
+  const cached=saved?.payload?.nameVersion===scheduleBriefNameVersion?saved:null;
   const age=Date.now()-Date.parse(cached?.generated_at);
   if(cached?.payload&&age<300000)return jsonResponse({...cached.payload,generatedAt:cached.generated_at});
   const cacheKey=JSON.stringify([sources.SUPABASE_URL,month]);
@@ -2224,6 +2226,31 @@ async function scheduleMonthBrief(request,env,executionContext) {
   return jsonResponse(await pending);
 }
 
+function scheduleBriefName(value) {
+  const name=key(value);
+  return /\p{L}/u.test(name)&&!name.includes('@')?name:'';
+}
+
+async function loadScheduleBriefNames(sources,ids) {
+  const names=new Map();
+  for(let offset=0;offset<ids.length;offset+=100){
+    const batch=ids.slice(offset,offset+100);
+    const query={courier_id:'in.('+batch.join(',')+')',order:'courier_id.asc',limit:batch.length};
+    const [directory,identity]=await Promise.all([
+      supabaseFetch(sources,PUBLIC_SCHEMA,'courier_master',{...query,select:'courier_id,courier_name'}).catch(()=>[]),
+      supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_courier_identity_raw',{
+        ...query,dsp_id:'eq.8',select:'courier_id,name_without_identifier,name_json',
+      }).catch(()=>[]),
+    ]);
+    for(const row of [...directory,...identity]){
+      const id=key(row.courier_id);
+      const name=scheduleBriefName(row.courier_name)||scheduleBriefName(row.name_without_identifier)||scheduleBriefName(row.name_json);
+      if(name&&!names.has(id))names.set(id,name);
+    }
+  }
+  return names;
+}
+
 async function buildScheduleMonthBrief(month,sources) {
   const start=month+'-01',end=new Date(start+'T00:00:00Z');
   end.setUTCMonth(end.getUTCMonth()+1);
@@ -2246,7 +2273,14 @@ async function buildScheduleMonthBrief(month,sources) {
     read('raw_muszakpro_bookings',{or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
       select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
   ]);
-  const warehouses={};
+  const namesFromBookings=new Map();
+  for(const rows of [hub,bookings]){
+    for(const row of rows){
+      const id=key(row.courier_id),name=scheduleBriefName(row.courier_name);
+      if(id&&name&&!namesFromBookings.has(id))namesFromBookings.set(id,name);
+    }
+  }
+  const warehouses={},unnamed=[];
   for(const warehouse of ['BUD1','BUD2']){
     const warehouseBlocks=blocks.filter(row=>row.warehouse_code===warehouse);
     const {days}=buildScheduleWeek(warehouse,warehouseBlocks,hub.filter(row=>row.warehouse_code===warehouse),
@@ -2254,13 +2288,18 @@ async function buildScheduleMonthBrief(month,sources) {
     const capacity=buildScheduleDaySummary(warehouseBlocks,days,null);
     warehouses[warehouse]=Object.entries(days).sort(([a],[b])=>a.localeCompare(b)).map(([date,shifts])=>({
       date,free:capacity[date].free,
-      differences:shifts.flatMap(shift=>shift.people.filter(person=>Boolean(person.hub)!==Boolean(person.muszakpro)).map(person=>({
-        time:shift.time,name:person.name||(person.id?'#'+person.id:scheduleEmail(person.email))||'Azonosítatlan futár',
-        source:person.hub?'Hub':'MűszakPro',uncertain:Boolean(shift.uncertain||!person.id),
-      }))),
+      differences:shifts.flatMap(shift=>shift.people.filter(person=>Boolean(person.hub)!==Boolean(person.muszakpro)).map(person=>{
+        const name=scheduleBriefName(person.name)||namesFromBookings.get(person.id);
+        const row={time:shift.time,name:name||(person.id?'#'+person.id:scheduleEmail(person.email)||person.name)||'Azonosítatlan futár',
+          source:person.hub?'Hub':'MűszakPro',uncertain:Boolean(shift.uncertain||!person.id)};
+        if(!name&&/^\d{1,12}$/.test(person.id))unnamed.push({id:person.id,row});
+        return row;
+      })),
     })).filter(day=>day.free.length||day.differences.length);
   }
-  return {month,warehouses,generatedAt:new Date().toISOString()};
+  const names=await loadScheduleBriefNames(sources,[...new Set(unnamed.map(person=>person.id))]);
+  for(const {id,row} of unnamed)row.name=names.get(id)||row.name;
+  return {month,warehouses,nameVersion:scheduleBriefNameVersion,generatedAt:new Date().toISOString()};
 }
 
 const scheduleCourierMonthReads=new Map();
