@@ -4,6 +4,7 @@ compatibility_date = "2026-08-13"
 # A Cloudflare dashboardon tárolt változók és titkok deploykor is megmaradnak.
 keep_vars = true
 workers_dev = true
+# A Jobok menü JITT_HUB_GITHUB_TOKEN secretjét a Cloudflare dashboard kezeli.
 secrets = { required = ["SUPABASE_URL", "SUPABASE_READ_KEY"] }
 
 [assets]
