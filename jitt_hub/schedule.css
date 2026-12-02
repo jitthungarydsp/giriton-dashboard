@@ -54,8 +54,11 @@
   #schedule-board td .schedule-shift-select { padding:4px 7px; min-width:55px; text-align:left }
   #schedule-board .schedule-person { border:0; background:transparent; padding:1px 0; text-align:left; color:var(--jitt-accent); font-weight:650 }
   #schedule-board .schedule-person:hover { text-decoration:underline }
+  #schedule-booking-log {
+    width:min(460px, calc(100% - 26px)); max-height:calc(100% - 26px);
+  }
   #schedule-board dialog {
-    width:min(460px, calc(100% - 26px)); max-height:calc(100% - 26px); padding:15px;
+    padding:15px;
     color:var(--jitt-ink); background:var(--jitt-bg); border:1px solid var(--jitt-border); border-radius:10px;
   }
   #schedule-board dialog::backdrop { background:#060610b8 }
