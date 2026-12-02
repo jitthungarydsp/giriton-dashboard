@@ -1992,7 +1992,7 @@ function scheduleLogOrder(value) {
   return Date.UTC(+local[1],+local[2]-1,+local[3],+local[4],+local[5],+(local[6] || 0));
 }
 
-function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [], identity = []) {
+function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [], identity = [], keepEmails = false) {
   const byBlock = new Map(), byTime = new Map(), days = {};
   const dayTime = (day, time) => day + '|' + time;
   function addShift(row, missingBlock = false) {
@@ -2113,7 +2113,7 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
     for (const shift of list) {
       const hubCount = shift.people.filter(person=>person.hub).length;
       if (!shift.sheet) shift.uncertain ||= shift.assigned != null && Number(shift.assigned) > hubCount;
-      shift.people.forEach(person => { delete person.email; });
+      if (!keepEmails) shift.people.forEach(person => { delete person.email; });
     }
   }
   return {warehouse,days};
@@ -2133,9 +2133,9 @@ async function scheduleWeek(request, env) {
   const bounds = column => `(${column}.gte.${start},${column}.lt.${end})`;
   const base = {and:bounds('work_date'), limit:6000};
   const sources = {...env, SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY};
-  const [blocks,hub,bookings,logRows,sheetExport,identity,directLog,capacityRows] = await Promise.all([
+  const [blocks,hub,bookings,logRows,sheetExport,identity,directLog,capacityRows,giriton] = await Promise.all([
     supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_blocks_raw',{...base,warehouse_code:`eq.${warehouse}`,order:'id.asc',
-      select:'id,work_date,dsp_id,block_key,template_name,slot_from,assigned'}),
+      select:'id,work_date,dsp_id,block_key,template_name,slot_from,assigned,free_slots,status,subscribe_locked'}),
     supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_bookings_raw',{...base,warehouse_code:`eq.${warehouse}`,order:'id.asc',
       select:'work_date,dsp_id,block_key,slot_from,shift_text,courier_id,courier_name,email,active,first_seen_at,assigned_at:subscription_json->>assignedAt'}),
     supabaseFetch(sources,PUBLIC_SCHEMA,'raw_muszakpro_bookings',{...base,warehouse:`ilike.${warehouse}*`,order:'id.asc',
@@ -2151,16 +2151,50 @@ async function scheduleWeek(request, env) {
       ...base,warehouse_code:`eq.${warehouse}`,dsp_id:'eq.8',
       select:'work_date,required_slots,booked_slots,free_slots,coverage_percent',limit:7,
     }).catch(()=>[]),
+    supabaseFetch(sources,PUBLIC_SCHEMA,'giriton_shifts_raw',{
+      ...base,warehouse:`eq.${warehouse}`,select:'work_date,start_time,courier_id,email,status,fetched_at',order:'id.asc',
+    }).then(rows=>rows.length<6000?rows:null).catch(()=>null),
   ]);
   if (blocks.length >= 6000 || hub.length >= 6000 || bookings.length >= 6000 || logRows?.length >= 8000) {
     return jsonResponse({error:'A heti adatsor nem tölthető be teljes egészében.'},502);
   }
   const sheetRows = (sheetExport || []).filter(row=>row[0]>=start && row[0]<end);
   const sheetAvailable = Boolean(sheetRows.length && identity?.length && identity.length<6000);
-  return jsonResponse({...buildScheduleWeek(warehouse,blocks,hub,bookings,directLog ?? logRows ?? [],sheetAvailable ? sheetRows : [],identity || []),sheetAvailable,
+  const raw = buildScheduleWeek(warehouse,blocks,hub,bookings,[],[],[],true);
+  return jsonResponse({...buildScheduleWeek(warehouse,blocks,hub,bookings,directLog ?? logRows ?? [],sheetAvailable ? sheetRows : [],identity || []),
+    sheetAvailable,daySummary:buildScheduleDaySummary(blocks,raw.days,giriton),
     capacity:Object.fromEntries(capacityRows.map(row=>[row.work_date,row])),
     logDirect:directLog !== null,logAvailable:directLog !== null || logRows !== null,
     logUpdatedAt: (logRows || []).reduce((last,row)=>key(row.fetched_at)>last?key(row.fetched_at):last,'') || null});
+}
+
+function buildScheduleDaySummary(blocks,days,giriton) {
+  const latest=new Map(),giritonKeys=new Set();
+  for(const row of giriton||[]){
+    if(row.fetched_at&&(latest.get(row.work_date)||'')<row.fetched_at)latest.set(row.work_date,row.fetched_at);
+  }
+  const lookup=(date,time,value)=>JSON.stringify([date,time,value]);
+  for(const row of giriton||[]){
+    if(row.status!=='GIRITON_OK'||!row.fetched_at||row.fetched_at!==latest.get(row.work_date))continue;
+    for(const value of [key(row.courier_id),scheduleEmail(row.email)].filter(Boolean))
+      giritonKeys.add(lookup(row.work_date,scheduleTime(row.start_time),value));
+  }
+  const result={};
+  for(const [date,rows] of Object.entries(days)){
+    const free=blocks.filter(row=>row.work_date===date&&Number(row.free_slots)>0&&row.status==='OPEN'&&!row.subscribe_locked)
+      .map(row=>({id:row.id,time:scheduleTime(row.slot_from),name:row.template_name,slots:Number(row.free_slots)}))
+      .sort((a,b)=>a.time.localeCompare(b.time));
+    const missing=[];
+    for(const shift of rows){
+      for(const person of shift.people){
+        if(!person.muszakpro||person.hub||[person.id,person.email].some(value=>value&&giritonKeys.has(lookup(date,shift.time,value))))continue;
+        const status=shift.uncertain||!person.id||!latest.has(date)?'check':'missing';
+        missing.push({id:shift.id,time:shift.time,name:person.name,courierId:person.id,status});
+      }
+    }
+    result[date]={free,missing,giritonAvailable:latest.has(date),giritonUpdatedAt:latest.get(date)||null};
+  }
+  return result;
 }
 
 export default {

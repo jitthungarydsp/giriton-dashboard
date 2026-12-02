@@ -108,3 +108,11 @@
 #schedule-board .schedule-day[aria-pressed="true"]{outline:2px solid var(--jitt-ink);outline-offset:-3px}
 #schedule-board .schedule-day:focus-visible{outline:2px solid #c5b5ff;outline-offset:2px}
 #schedule-board .schedule-day-diff{position:absolute;top:7px;right:8px;display:grid;place-items:center;width:17px;height:17px;border-radius:50%;background:#ae2438;color:#fff;font-weight:700;font-size:12px}
+
+.schedule-day-summary:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem 1rem;margin-block:.9rem;padding:.75rem;border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:.6rem}
+.schedule-day-summary h3{grid-column:1/-1}
+.schedule-day-summary h3,.schedule-day-summary h4{margin:0 0 .4rem}
+.schedule-day-summary > div{min-width:0}
+.schedule-summary-items{display:flex;gap:.35rem;flex-wrap:wrap;align-items:center}
+.schedule-summary-items button{text-align:left;overflow-wrap:anywhere;max-width:100%}
+@media(max-width:680px){.schedule-day-summary:not([hidden]){grid-template-columns:minmax(0,1fr)}}

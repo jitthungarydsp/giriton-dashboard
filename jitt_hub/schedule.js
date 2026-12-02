@@ -67,6 +67,29 @@ function scheduleFreeTone(capacity) {
   return count===0?'full':count>=5?'high':count>=3?'medium':count>=1?'low':'';
 }
 
+function renderScheduleDaySummary(summary, rows, day) {
+  const target=$('#schedule-day-summary');
+  target.hidden=!summary;
+  if(!summary){target.replaceChildren();return;}
+  const visible=new Set(rows.map(row=>String(row.id)));
+  const chip=(item,label)=>{
+    const text=esc(item.time+' · '+label);
+    return visible.has(String(item.id))
+      ? `<button type="button" class="schedule-shift-select" data-shift="${esc(item.id)}">${text}</button>`
+      : `<span>${text}</span>`;
+  };
+  target.innerHTML=`<h3>${esc(scheduleDayLabel.format(scheduleDate(day)))}</h3>
+    <div><h4>Szabad kezdések a Hubban</h4><div class="schedule-summary-items">
+      ${summary.free.map(item=>chip(item,nf.format(item.slots)+' hely')).join('')||'<span>Nincs szabad kezdés.</span>'}
+    </div></div>
+    <div><h4>MűszakPro-foglalások ellenőrzése</h4>
+    ${summary.giritonUpdatedAt?`<p class="schedule-summary">Giriton mentése · ${esc(c360Date(summary.giritonUpdatedAt))}</p>`:'<p class="schedule-summary">A naphoz nincs elérhető Giriton-mentés.</p>'}
+    <div class="schedule-summary-items">
+      ${summary.missing.map(item=>chip(item,[item.name|| (item.courierId?'#'+item.courierId:'Azonosítatlan futár'),item.status==='missing'?'Hiányzik mindkét rendszerből':'Ellenőrizendő'].join(' · '))).join('')||
+        (summary.giritonAvailable?'<span>Nincs hiányzó foglalás.</span>':'')}
+    </div></div>`;
+}
+
 function renderSchedule() {
   const {day, warehouse, result, loading, error} = scheduleState;
   if (!day) return;
@@ -99,7 +122,8 @@ function renderSchedule() {
       <span class="schedule-day-alert"><span>${hint}</span><sup aria-hidden="true">${hint ? '●' : ''}</sup></span></button>`;
   }).join('');
   const rows = scheduleVisibleShifts(day);
-  const selected = rows.find(row=>row.id === scheduleState.selectedId) || rows.find(row=>row.people.length) || rows[0];
+  renderScheduleDaySummary(result?.daySummary?.[day],rows,day);
+  const selected = rows.find(row=>String(row.id) === String(scheduleState.selectedId)) || rows.find(row=>row.people.length) || rows[0];
   scheduleState.selectedId = selected?.id || null;
   $('#schedule-day-title').textContent = scheduleDayLabel.format(scheduleDate(day))+' · '+warehouse;
   $('#schedule-day-totals').textContent = rows.length ? `${rows.length} műszak · ${rows.filter(row=>scheduleGap(row).kind === 'diff').length} eltérés` : '';
