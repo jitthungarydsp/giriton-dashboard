@@ -21094,15 +21094,15 @@ def render_courier_detail_page() -> None:
                         reopen_courier_monthly_closure(courier_id, period_start, period_end)
                         reopen_target_reserve_month(courier_id, period_start, period_end)
                         reopen_salary_advance_installments(courier_id, period_start, period_end)
-                        upsert_peopleforce_card_status(
+                        backstep_peopleforce_workflow(
                             courier_id=courier_id,
                             courier_name=str(row["Futár"]),
-                            action_key="invoice_payment",
                             document_month=payment_month,
-                            status="open",
-                            status_note=f"Havi kifizetés elutasítva / visszanyitva. {response}".strip(),
+                            target_action="invoice_submit",
+                            note=f"Havi kifizetés elutasítva / visszanyitva. Új számla feltöltése szükséges. {response}".strip(),
                             updated_by=actor,
                         )
+                        clear_settlement_overview_data_cache()
                     send_courier_template_email(
                         courier_id=courier_id,
                         courier_name=str(row["Futár"]),
