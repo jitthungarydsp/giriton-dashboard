@@ -17,12 +17,14 @@ function scheduleMonday(value) {
 
 function scheduleVisibleShifts(day) {
   const rows = scheduleState.result?.days?.[day] || [];
+  const hubId = c360HubId(scheduleState.query);
   const term = rekiText(scheduleState.query).replace(/^#/, '');
   if (!term) return rows;
   const time = /^\d{1,2}[:.]\d{2}$/.test(term) ? term.replace('.',':').padStart(5,'0') : term;
   return rows.flatMap(row => {
-    if (row.time.startsWith(time) || row.time.replace(/^0/,'').startsWith(time)) return [row];
-    const people = row.people.filter(person => String(person.id || '').includes(term) || rekiText(person.giritonId).includes(term) || rekiText(person.name).includes(term));
+    if (!hubId && (row.time.startsWith(time) || row.time.replace(/^0/,'').startsWith(time))) return [row];
+    const people = row.people.filter(person => hubId ? String(person.id)===hubId :
+      String(person.id || '').includes(term) || rekiText(person.giritonId).includes(term) || rekiText(person.name).includes(term));
     return people.length ? [{...row, visiblePeople:people}] : [];
   });
 }
@@ -151,7 +153,7 @@ let scheduleCalendarRefresh=false;
 
 function renderScheduleCourierCalendar() {
   const target=$('#schedule-courier-calendar');
-  const query=scheduleState.query.replace(/^#/,'').trim();
+  const query=c360HubId(scheduleState.query)||scheduleState.query.replace(/^#/,'').trim();
   const month=scheduleState.day?.slice(0,7);
   if(!month||query.length<2||/^\d{1,2}[:.]\d{0,2}$/.test(query)){
     clearTimeout(scheduleCalendarRequest?.timer);

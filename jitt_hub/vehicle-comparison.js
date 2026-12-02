@@ -6,10 +6,11 @@ let car360Rows=[],car360Sequence=0,car360DateAscending=false;
 
 function renderCar360(){
   const query=$('#car360-query').value.trim().toLocaleLowerCase('hu');
+  const hubId=c360HubId(query);
   const plateQuery=query.replace(/[\s-]/g,'');
   const selected=$('#car360-filter').value;
   const rows=car360Rows.filter(row=>
-    (!selected||row.status===selected)&&(!query||
+    (!selected||row.status===selected)&&(hubId?String(row.courierId)===hubId:!query||
       `${row.courierName} ${row.courierId} ${row.warehouse||''}`.toLocaleLowerCase('hu').includes(query)||
       (plateQuery&&[...row.planned,...row.actual].some(item=>item.plate?.toLowerCase().includes(plateQuery)))));
   rows.sort((a,b)=>car360DateAscending?a.date.localeCompare(b.date):b.date.localeCompare(a.date));

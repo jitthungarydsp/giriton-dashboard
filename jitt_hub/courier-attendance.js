@@ -1,5 +1,5 @@
 const attendanceBoard = $('[data-view="attendance"]');
-$('#attendance-courier-search').innerHTML = c360SearchControls('attendance-c360-search', 'Futár, rendszám, túra ID vagy tétel');
+$('#attendance-courier-search').innerHTML = c360SearchControls('attendance-c360-search');
 const attendanceSearch = $('#attendance-c360-search-input');
 const attendanceWarehouse = $('#attendance-warehouse');
 const attendanceRows = $('#attendance-rows');
@@ -19,6 +19,7 @@ let attendanceTimer = null;
 let attendanceFilter = 'all';
 
 function renderAttendance() {
+  const hubId=c360HubId(attendanceSearch.value);
   const query = (c360AdjustmentQuery(attendanceSearch.value)||c360DatedCourierQuery(attendanceSearch.value)) ? '' : c360SearchText(attendanceSearch.value).replace(/^#/,'');
   const liveFilter = c360ActiveQuery(query);
   const liveIds = liveFilter ? new Set(c360SearchState(attendanceSearch.form).liveRows.map(row=>String(row.courierId))) : null;
@@ -26,7 +27,8 @@ function renderAttendance() {
   const couriers = (attendanceData?.couriers || []).filter(row =>
     (!warehouse || row.shifts.some(shift=>shift.warehouse===warehouse)) &&
     (liveIds ? liveIds.has(String(row.courierId)) :
-      c360SearchText([row.courierName,row.courierId,...row.shifts.map(shift=>shift.start)].join(' ')).includes(query)));
+      hubId ? String(row.courierId)===hubId :
+        c360SearchText([row.courierName,row.courierId,...row.shifts.map(shift=>shift.start)].join(' ')).includes(query)));
   const group = row=>['due','overdue'].includes(row.status)?'missing':row.status;
   for (const button of attendanceBoard.querySelectorAll('[data-attendance-filter]')) {
     const filter = button.dataset.attendanceFilter;

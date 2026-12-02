@@ -1265,6 +1265,16 @@ async function courier360RouteDetail(env,courierId,date,routeId) {
   }});
 }
 
+async function courierHubIdentity(env,courierId) {
+  const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+  const [identity]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_hub_courier_identity_raw',{
+    courier_id:'eq.'+courierId,dsp_id:'eq.8',select:'name_without_identifier,name_json,warehouse_code',
+    order:'last_seen_at.desc.nullslast',limit:1,
+  });
+  if(!identity)return null;
+  return {courier_id:courierId,courier_name:key(identity.name_without_identifier||identity.name_json),warehouse_code:identity.warehouse_code};
+}
+
 async function courier360Data(request, env, now = new Date()) {
   const {courierId,date,periodStart}=courier360Identity(request);
   const params = new URL(request.url).searchParams;
@@ -1323,8 +1333,10 @@ async function courier360Data(request, env, now = new Date()) {
     monthly('vw_admin_settlement_dashboard_fast',SETTLEMENT_SCHEMA,{select:'courier_id,dashboard_status_label',period_start:`eq.${periodStart}`,order:'courier_id.asc',limit:10000}),
     monthlyRoutes,adjustments,
   ]);
-  if(!profiles.length&&!masters.length&&!snapshots.length&&!metrics.length&&!monitor.length) return jsonResponse({error:'A futárhoz nem található adat.'},404);
-  const names=new Set([...profiles,...masters,...snapshots].map(row=>courier360Name(row.courier_name)).filter(Boolean));
+  const hubIdentity=!profiles.length&&!masters.length&&!snapshots.length
+    ?await courierHubIdentity(env,courierId).catch(()=>null):null;
+  if(!profiles.length&&!masters.length&&!snapshots.length&&!metrics.length&&!monitor.length&&!hubIdentity) return jsonResponse({error:'A futárhoz nem található adat.'},404);
+  const names=new Set([...profiles,...masters,...snapshots,...(hubIdentity?[hubIdentity]:[])].map(row=>courier360Name(row.courier_name)).filter(Boolean));
   const matchedAttendance=allAttendance.filter(row=>names.has(courier360Name(row.courier_name)));
   const attendanceNames=new Set(matchedAttendance.map(row=>key(row.courier_name)));
   const attendance=attendanceNames.size>1?[]:matchedAttendance;
@@ -1356,7 +1368,7 @@ async function courier360Data(request, env, now = new Date()) {
   const eventLog=[...operational.logs,...publicStates.map(row=>({at:row.updated_at,label:row.action_key+' · '+row.status,detail:row.status_note,actor:row.updated_by,source:'Elszámolási folyamat'})),
     ...acceptances.map(row=>({at:row.accepted_at,label:row.action_key+' elfogadása',detail:`Elfogadott összeg: ${row.payable_huf ?? row.tig_final_total_huf ?? '—'} Ft`,actor:row.accepted_by,source:'Elfogadási mentés'}))]
     .sort((a,b)=>key(b.at).localeCompare(key(a.at)));
-  return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name||masters[0]?.courier_name||financeSnapshot?.courier_name||courierId),warehouse:key(profiles[0]?.warehouse_name||masters[0]?.warehouse_code)},
+  return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name||masters[0]?.courier_name||financeSnapshot?.courier_name||hubIdentity?.courier_name||courierId),warehouse:key(profiles[0]?.warehouse_name||masters[0]?.warehouse_code||hubIdentity?.warehouse_code)},
     date,periodStart,generatedAt:now.toISOString(),operational,performancePeriodStart,monthlyPerformance,performanceAdjustments,finance,financeSnapshot:financeSnapshot?{id:financeSnapshot.id,version:financeSnapshot.version,createdAt:financeSnapshot.created_at,items:financeSnapshot.items}:null,
     complaints:complaints.filter(row=>key(row.status).toLowerCase()!=='deleted'),complaintNote:complaintNotes[0]||null,
     complaintAssignees:assignees,complaintAssignments:Object.fromEntries(assignments.map(row=>{const value=complaintAssignment(row);return [value?.complaintId,value]}).filter(([id,value])=>id&&value)),
@@ -2581,7 +2593,11 @@ export default {
           ...(courier?{courier_id:'eq.'+courier}:{courier_name:'ilike.*'+name.split(/[ .'-]+/).filter(Boolean).join('*')+'*'}),
           select:'courier_id,courier_name',order:'courier_id.asc',limit:20,
         });
-        if(profileOnly)return jsonResponse({couriers:people.map(row=>({courierId:key(row.courier_id),courierName:row.courier_name}))});
+        if(profileOnly){
+          const identity=courier&&!people.length?await courierHubIdentity(env,courier):null;
+          if(identity)people.push(identity);
+          return jsonResponse({couriers:people.map(row=>({courierId:key(row.courier_id),courierName:row.courier_name}))});
+        }
         if(!people.length)return jsonResponse({routes:[]});
         const ids=people.map(row=>key(row.courier_id)).filter(id=>/^\d{1,12}$/.test(id));
         if(!ids.length)return jsonResponse({routes:[]});

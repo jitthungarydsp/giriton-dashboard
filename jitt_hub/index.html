@@ -74,7 +74,7 @@
         <form id="car360-form" class="db-form">
           <label>Kezdőnap <input id="car360-from" type="date" required></label>
           <label>Zárónap <input id="car360-to" type="date" required></label>
-          <label>Keresés <input id="car360-query" type="search" placeholder="Futár, rendszám vagy raktár"></label>
+          <label>Keresés <input id="car360-query" type="search" placeholder="Futár, Courier ID, rendszám vagy raktár"></label>
           <label>Egyezés <select id="car360-filter">
             <option value="">Mind</option><option value="match">Egyezik</option><option value="different">Eltérő autó</option>
             <option value="no-plan">Nincs beosztás</option><option value="no-actual">Nincs rögzített túra</option>
@@ -111,7 +111,7 @@
     <header class="schedule-heading">
       <div><h1>Beosztás</h1><span class="schedule-demo">Kifli és MűszakPro összevetése</span></div>
       <div class="schedule-search" role="search" aria-label="Keresés a kiválasztott hét beosztásában">
-        <input id="schedule-search" type="search" placeholder="Futárnév, ID vagy kezdés (pl. 09:45)" aria-label="Futárnév, azonosító vagy műszakkezdés" autocomplete="off">
+        <input id="schedule-search" type="search" placeholder="Futárnév, Courier ID vagy kezdés (pl. 09:45)" aria-label="Futárnév, Courier ID vagy műszakkezdés" autocomplete="off">
       </div>
       <div class="schedule-warehouse" role="group" aria-label="Raktár">
         <button type="button" class="cursor-interaction" data-warehouse="BUD1" aria-pressed="false">BUD1</button>
@@ -202,7 +202,7 @@
       <article class="panel" aria-labelledby="daily-task-heading">
         <div class="daily-task-panel-head">
           <h2 id="daily-task-heading">Minőségi reklamációk</h2>
-          <input class="search" id="daily-task-search" type="search" aria-label="Keresés futárnév vagy azonosító szerint" placeholder="Futárnév vagy azonosító">
+          <input class="search" id="daily-task-search" type="search" aria-label="Keresés futárnév vagy Courier ID szerint" placeholder="Futárnév vagy Courier ID">
         </div>
         <p class="daily-task-note" id="daily-task-note" hidden></p>
         <ul class="daily-task-rows" id="daily-task-rows"></ul>
@@ -238,7 +238,7 @@
         <div class="panel-head"><div><h3>Futárreklamációk</h3><p id="reki-count" role="status"></p></div><button type="button" id="reki-refresh" class="c360-button">Frissítés</button></div>
         <div class="courier-filters">
           <select id="reki-filter" class="status-filter" aria-label="Reklamációk szűrése"><option value="all">Összes futár</option><option value="open">Nyitott reklamációk</option><option value="in-transit">Menet közben</option><option value="time-window">Címkésés</option><option value="forwarded">Továbbított reklamációk</option></select>
-          <input class="search" id="reki-search" type="search" aria-label="Futár neve, futár ID vagy Route ID" placeholder="Futár neve, futár ID vagy Route ID">
+          <input class="search" id="reki-search" type="search" aria-label="Futár neve, Courier ID vagy Route ID" placeholder="Futár neve, Courier ID vagy Route ID">
         </div>
         <div id="reki-list"></div>
       </article>
@@ -266,13 +266,13 @@
   <script src="/finance-breakdown.js"></script>
   <script src="/status-dialog.js"></script>
   <script src="/trends.js"></script>
-  <script src="/courier360.js?v=finance-cards"></script>
-  <script defer src="/courier-attendance.js?v=20261201-dated-search"></script>
-  <script src="/reki.js"></script>
-  <script src="/daily-tasks.js"></script>
-  <script src="/schedule.js?v=20261202-month-brief-date-rows"></script>
+  <script src="/courier360.js?v=courier-id-search"></script>
+  <script defer src="/courier-attendance.js?v=courier-id-search"></script>
+  <script src="/reki.js?v=courier-id-search"></script>
+  <script src="/daily-tasks.js?v=courier-id-search"></script>
+  <script src="/schedule.js?v=courier-id-search"></script>
   <script src="/database-search.js"></script>
-  <script src="/vehicle-comparison.js" defer></script>
+  <script src="/vehicle-comparison.js?v=courier-id-search" defer></script>
   <script>
     const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],nf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:2}),mf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:0});let data=null,chosen=null;const huf=v=>`${mf.format(Math.round(Number(v||0)))} Ft`,short=v=>{const n=Math.abs(Number(v||0));return n>=1e6?`${(n/1e6).toLocaleString('hu-HU',{maximumFractionDigits:2})} M Ft`:huf(n)},hours=v=>`${nf.format(Number(v||0))} óra`,days=v=>`${nf.format(Number(v||0)/24)} nap`,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c])),monthLabel=c=>new Date(`${c}-01T12:00:00`).toLocaleDateString('hu-HU',{year:'numeric',month:'long'}),metrics=()=>data?.processMetrics||null,stage=k=>metrics()?.[k]||{},mv=k=>Number(metrics()?.[k]||0),tot=()=>data?.totals||{};
     function sync(state,text){const e=$('#sync');e.className=`sync ${state}`;e.querySelector('span').textContent=text}async function api(path,opt={}){const r=await fetch(path,{credentials:'same-origin',headers:{accept:'application/json','content-type':'application/json',...(opt.headers||{})},...opt}),j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||`HTTP ${r.status}`);return j}function showLogin(msg=''){$('#c360-route-dialog')?.close();if(typeof clearCar360==='function')clearCar360();if(typeof clearDatabaseSearch==='function')clearDatabaseSearch();if(typeof closeAttendance==='function')closeAttendance();if(typeof clearSchedule==='function')clearSchedule();if(typeof clearDailyTasks==='function')clearDailyTasks();if(typeof clearReki==='function')clearReki();if(typeof clearTrendCache==='function')clearTrendCache();$('#app').hidden=true;$('#login-screen').hidden=false;$('#login-error').textContent=msg}function showApp(){$('#login-screen').hidden=true;$('#app').hidden=false;if(typeof openAttendance==='function'&&!$('[data-view="attendance"]').hidden)openAttendance();if(typeof loadDailyTasks==='function'&&!$('[data-view="daily"]').hidden)loadDailyTasks();if(typeof openSchedule==='function'&&!$('[data-view="schedule"]').hidden)openSchedule()}
@@ -370,10 +370,11 @@
     function detail(r){if(!r){$('#courier-detail').innerHTML='<div class="empty">Válassz futárt a listából a havi részletek megnyitásához.</div>';return}const list=x=>x.map(([n,field])=>`<div><button type="button" class="finance-breakdown-trigger" data-finance-courier="${esc(r.courierId)}" data-finance-field="${field}" data-finance-label="${esc(n)}" aria-haspopup="dialog"><span>${esc(n)}</span><b>${huf(r[field])}</b></button></div>`).join(''),source=r.snapshotIsPublished?'A PWA-ban publikált pénzügyi snapshot szerint.':'Havi összesítő szerint; publikált PWA snapshot nem érhető el.';const process=renderCourierWorkflow(r);$('#courier-detail').innerHTML=`<div class="c360-card-head"><h3>${esc(r.courierName||'Ismeretlen futár')}</h3><button type="button" class="c360-button" data-open-courier="${esc(r.courierId)}">Megnyitás ↗</button></div><p>#${esc(r.courierId||'–')} · ${esc(r.warehouse||'–')} · ${nf.format(r.routeCount||0)} túra</p><button type="button" class="detail-status status-button ${r.status==='Kifizetve'?'paid':String(r.status||'').startsWith('Reklamáció')?'complaint':''}" data-status-courier="${esc(r.courierId)}" data-status-label="${esc(r.status||'')}" aria-haspopup="dialog">${esc(r.status||'—')}</button><p class="muted">${source}</p><div class="detail-cols"><div class="detail-list">${list([['Alapdíj', 'base'],['Borravaló', 'tip'],['Kifli bónusz', 'importedBonus'],['JITT bónusz', 'jittBonus'],['Korrekció +', 'correctionIncome'],['Hozzáadott fizetési előleg', 'salaryAdvanceAdded'],['Jóváírások összesen', 'income']])}</div><div class="detail-list">${list([['Kifli malusz', 'importedMalus'],['JITT malusz', 'jittMalus'],['Korrekció −', 'correctionDeduction'],['ATM / KP', 'atm'],['Fizetéselőleg', 'salaryAdvance'],['Céltartalék', 'reserve'],['Biztosítás', 'insurance'],['Levonások összesen', 'deductionImpact'],['Kifizetendő', 'payable']])}</div></div>${process}`}
     function filterCourierRows(selectedStatus){
       const query=$('#search').value.trim().toLocaleLowerCase('hu-HU');
+      const hubId=c360HubId(query);
       return (data?.couriers||[]).filter(row=>{
         const status=courierStatusOf(row);
         const statusMatches=!selectedStatus||(selectedStatus==='Reklamáció'?status.startsWith('Reklamáció'):status===selectedStatus);
-        return statusMatches&&`${row.courierName||''} ${row.courierId||''}`.toLocaleLowerCase('hu-HU').includes(query);
+        return statusMatches&&(hubId?String(row.courierId)===hubId:`${row.courierName||''} ${row.courierId||''}`.toLocaleLowerCase('hu-HU').includes(query));
       });
     }
     let courierListOpen=false,courierExactStatus='';

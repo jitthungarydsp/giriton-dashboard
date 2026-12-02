@@ -46,6 +46,7 @@ function renderReki(){
     topic:row.kind==='shift'?'lateShift':row.alert_type==='bag_missing'?'inTransitBagMissing':'inTransitDelay',
     message:row.message||row.shift_name,affected_items:[{routeId:row.route_id}]})));
   const filter=$('#reki-filter').value,query=rekiText($('#reki-search').value.trim());
+  const hubId=c360HubId(query);
   const groups=new Map(couriers.map(row=>[String(row.courier_id),{name:row.courier_name,id:row.courier_id,rows:[],open:0,forwarded:0}]));
   rows.forEach(row=>{
     const id=String(row.courier_id);
@@ -56,9 +57,9 @@ function renderReki(){
     group.forwarded+=Number(rekiForwarded(row));
   });
   const result=[...groups.values()].map(group=>{
-    const matchesCourier=rekiText(group.name+' '+group.id).includes(query);
+    const matchesCourier=hubId?String(group.id)===hubId:rekiText(group.name+' '+group.id).includes(query);
     const visible=group.rows.filter(row=>{
-      if(!matchesCourier&&!rekiRoutes(row).some(route=>route.includes(query)))return false;
+      if(!matchesCourier&&(hubId||!rekiRoutes(row).some(route=>route.includes(query))))return false;
       if(filter==='forwarded')return rekiForwarded(row);
       if(!rekiOpen(row))return false;
       if(filter==='time-window')return ['uncleanedTimeWindowLate','cleanedTimeWindowLate'].includes(row.topic)&&!row.affected_items?.some(item=>item.signalKind==='route');

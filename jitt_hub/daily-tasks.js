@@ -118,9 +118,11 @@ function renderDailyTasks() {
     return;
   }
   const query = rekiText($('#daily-task-search').value.trim());
-  const rows = (section.rows || []).map((row, index) => (
-    rekiText(`${row.courier_name ?? ''} ${row.courier_id ?? ''}`).includes(query) ? dailyTaskRow(row, index) : ''
-  )).join('');
+  const hubId=c360HubId(query);
+  const rows = (section.rows || []).map((row, index) => {
+    const matches=hubId?String(row.courier_id)===hubId:rekiText(`${row.courier_name ?? ''} ${row.courier_id ?? ''}`).includes(query);
+    return matches?dailyTaskRow(row,index):'';
+  }).join('');
   const message = section.error || (section.rows.length ? 'Nincs találat a keresésre.' : section.empty || group.empty);
   list.innerHTML = rows || `<li class="empty">${esc(message)}</li>`;
 }
