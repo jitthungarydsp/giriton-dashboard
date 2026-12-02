@@ -304,6 +304,7 @@ def read_muszakpro_rows(
     limit: int,
     identities_by_email: dict[str, CourierIdentity],
     identities_by_name: dict[str, CourierIdentity],
+    unresolved: list[dict[str, Any]] | None = None,
 ) -> list[MuszakProRow]:
     select_with_optional = (
         "work_date,email,shift_text,warehouse,booking_code,courier_id,courier_name,"
@@ -394,6 +395,11 @@ def read_muszakpro_rows(
         if not courier_id:
             rejected_counts["missing_courier_id"] += 1
             rejected_samples.setdefault("missing_courier_id", json.dumps(row, ensure_ascii=False)[:300])
+            if unresolved is not None and email and warehouse in {"BUD1", "BUD2"}:
+                unresolved.append({
+                    "work_date": work_date, "warehouse": warehouse,
+                    "muszakpro_shift_start": shift_start, "email": email,
+                })
             continue
         if warehouse not in {"BUD1", "BUD2"}:
             rejected_counts["invalid_warehouse"] += 1
@@ -824,7 +830,9 @@ def main() -> int:
     dry_run = bool(args.dry_run or not args.live)
     target_ids = {int(parsed) for value in re.split(r"[\s,;]+", clean_text(args.courier_ids)) if (parsed := int_or_none(value))}
     identities_by_email, identities_by_name = read_courier_identities(args.dsp_id, args.source_limit)
-    rows = read_muszakpro_rows(start_date, end_date, args.source_limit, identities_by_email, identities_by_name)
+    unresolved: list[dict[str, Any]] = []
+    rows = read_muszakpro_rows(start_date, end_date, args.source_limit, identities_by_email, identities_by_name,
+                              unresolved if not target_ids else None)
     if target_ids:
         rows = [row for row in rows if row.courier_id in target_ids]
     blocks = read_hub_blocks(start_date, end_date, args.dsp_id, args.source_limit)
@@ -832,6 +840,7 @@ def main() -> int:
     print(f"HUB_JOB_AUTOBOOKING_START start={start_date} end={end_date} dry_run={dry_run} muszakpro_rows={len(rows)} hub_blocks={len(blocks)} existing_subscriptions={len(existing)} rule=exact_per_row", flush=True)
     result = run_exact_bookings(rows, blocks, existing, args, dry_run)
     write_failure_output(result['failure_records'], args.failure_output)
+    write_failure_output(unresolved, str(Path(args.failure_output).with_name("unresolved-couriers.json")))
     print("HUB_JOB_AUTOBOOKING_DONE " + " ".join(f"{key}={value}" for key, value in result.items() if key != 'failure_records') + f" failure_records={len(result['failure_records'])} failure_output={args.failure_output} dry_run={dry_run}", flush=True)
     return 0
 

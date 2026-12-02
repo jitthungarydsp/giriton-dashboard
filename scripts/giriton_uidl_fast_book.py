@@ -376,6 +376,9 @@ def row_key_matches(row: dict[str, Any], courier_id: str, courier_name: str, ema
     text = " ".join(values)
     folded = fold_text(text)
     normalized_id = normalize_courier_id(courier_id)
+    if not normalized_id:
+        expected = {fold_text(value) for value in (courier_name, email) if clean(value)}
+        return any(fold_text(value) in expected for value in values)
     if normalized_id and re.search(rf"\bD?{re.escape(normalized_id)}\b", text, flags=re.IGNORECASE):
         return True
     if email and fold_text(email) in folded:

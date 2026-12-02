@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,53 @@ from resources.giriton_auto_booking import log_giriton_booking_result
 
 def clean(value: Any) -> str:
     return str(value or "").strip()
+
+
+def sheet_names_by_email(rows, wanted_emails):
+    matches: dict[str, dict[str, str]] = {}
+    for row in rows:
+        if not row:
+            continue
+        name = " ".join(clean(row[0]).split())
+        if not name or "@" in name or not any(char.isalpha() for char in name):
+            continue
+        for cell in row[1:]:
+            email = clean(cell).casefold()
+            if email in wanted_emails:
+                matches.setdefault(email, {})[name.casefold()] = name
+    return {email: next(iter(names.values())) for email, names in matches.items() if len(names) == 1}
+
+
+def read_sheet_fallback_candidates(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    if not rows:
+        return []
+    from google_client import open_spreadsheet
+
+    worksheet = open_spreadsheet("1xtvIH4fbO7C-q_BUdBaTuDnPKAwgq694l2k5TxVBxOg").get_worksheet_by_id(1737201057)
+    names = sheet_names_by_email(worksheet.get_all_values(), {clean(row.get("email")).casefold() for row in rows})
+    candidates = {}
+    for row in rows:
+        email = clean(row.get("email")).casefold()
+        name = names.get(email)
+        date = clean(row.get("work_date"))
+        warehouse = clean(row.get("warehouse"))
+        start = clean(row.get("muszakpro_shift_start"))
+        if not name or warehouse not in {"BUD1", "BUD2"} or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or not re.fullmatch(r"\d{2}:\d{2}(?::\d{2})?", start):
+            continue
+        identifier = re.search(r"\bD?(\d{4,5})\b", name, re.IGNORECASE)
+        courier_id = identifier.group(1) if identifier else ""
+        key = (date, warehouse, start[:5], courier_id or email)
+        candidates[key] = {
+            "date": date, "warehouse": warehouse, "shift_start": start,
+            "courier_id": courier_id, "courier_name": name, "email": email,
+            "serial": f"{date[5:].replace('-', '/')}_{courier_id}_{warehouse}_{start[:5]}",
+            "reason": "missing_hub_identity_resolved_from_sheet",
+        }
+    print(f"GIRITON_SHEET_IDENTITY matched_emails={len(names)} candidates={len(candidates)}", flush=True)
+    return list(candidates.values())
 
 
 def read_candidates(path: Path) -> list[dict[str, Any]]:
@@ -174,6 +222,14 @@ def main() -> int:
             f"GIRITON_OVERLAP_IDENTITY_ENRICH_FAILED {type(exc).__name__}: {exc}",
             flush=True,
         )
+    try:
+        sheet_candidates = read_sheet_fallback_candidates(Path(args.input).with_name("unresolved-couriers.json"))
+    except Exception as exc:
+        print(f"GIRITON_SHEET_IDENTITY_READ_FAILED {type(exc).__name__}", flush=True)
+        sheet_candidates = []
+    known = {(row["date"], row["warehouse"], row["shift_start"][:5], row["courier_id"]) for row in candidates}
+    candidates.extend(row for row in sheet_candidates
+                      if (row["date"], row["warehouse"], row["shift_start"][:5], row["courier_id"]) not in known)
     if args.max_items > 0:
         candidates = candidates[: args.max_items]
 
