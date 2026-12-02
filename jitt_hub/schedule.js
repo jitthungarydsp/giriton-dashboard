@@ -219,15 +219,20 @@ async function openScheduleMonthBrief(month) {
   try{
     const {warehouses,generatedAt}=await api('/api/schedule-month-brief?'+new URLSearchParams({month}));
     if(scheduleMonthBriefRequest!==request||!dialog.open)return;
-    content.innerHTML=(generatedAt?`<p class="schedule-summary" style="grid-column:1/-1">Összesítve · ${esc(c360Date(generatedAt))}</p>`:'')+['BUD1','BUD2'].map(warehouse=>`<section class="schedule-brief-warehouse">
-      <h3>${warehouse}</h3>
-      ${warehouses[warehouse].length?warehouses[warehouse].map(day=>`<section class="schedule-brief-day">
-        <h4>${esc(scheduleDayLabel.format(scheduleDate(day.date)))}</h4>
-        ${day.free.length?`<p><b>Szabad kezdések</b> · ${day.free.map(row=>esc(row.time)+' ('+nf.format(row.slots)+' hely)').join(' · ')}</p>`:''}
-        ${day.differences.length?`<p><b>Hub–MűszakPro eltérések</b></p><ul>${day.differences.map(row=>
-          `<li>${esc(row.time)} · ${esc(row.name)} · csak ${esc(row.source)}${row.uncertain?' · Ellenőrizendő':''}</li>`).join('')}</ul>`:''}
-      </section>`).join(''):'<p>A mentett adatokban nincs szabad kezdés vagy névsoreltérés.</p>'}
-    </section>`).join('');
+    const warehouseNames=['BUD1','BUD2'];
+    const daysByWarehouse=warehouseNames.map(name=>new Map(warehouses[name].map(day=>[day.date,day])));
+    const dates=[...new Set(daysByWarehouse.flatMap(days=>[...days.keys()]))].sort();
+    const renderDay=day=>day?`
+      ${day.free.length?`<p><b>Szabad kezdések</b> · ${day.free.map(row=>esc(row.time)+' ('+nf.format(row.slots)+' hely)').join(' · ')}</p>`:''}
+      ${day.differences.length?`<p><b>Hub–MűszakPro eltérések</b></p><ul>${day.differences.map(row=>
+        `<li>${esc(row.time)} · ${esc(row.name)} · csak ${esc(row.source)}${row.uncertain?' · Ellenőrizendő':''}</li>`).join('')}</ul>`:''}
+    `:'<p class="schedule-brief-empty">Nincs szabad kezdés vagy eltérés.</p>';
+    content.innerHTML=(generatedAt?`<p class="schedule-summary">Összesítve · ${esc(c360Date(generatedAt))}</p>`:'')+
+      (dates.length?`<div class="schedule-brief-columns schedule-brief-head">${warehouseNames.map(name=>`<strong>${name}</strong>`).join('')}</div>
+      ${dates.map(date=>`<div class="schedule-brief-columns schedule-brief-day">
+        <h3>${esc(scheduleDayLabel.format(scheduleDate(date)))}</h3>
+        ${daysByWarehouse.map((days,index)=>`<div role="group" aria-label="${warehouseNames[index]}">${renderDay(days.get(date))}</div>`).join('')}
+      </div>`).join('')}`:'<p>A mentett adatokban nincs szabad kezdés vagy névsoreltérés.</p>');
   }catch(error){
     if(scheduleMonthBriefRequest===request&&dialog.open)content.textContent=error.message||'A havi beosztás nem tölthető be.';
   }
