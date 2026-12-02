@@ -2119,6 +2119,8 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
   return {warehouse,days};
 }
 
+const scheduleCourierMonthReads=new Map();
+
 async function scheduleCourierMonth(request, env) {
   const params=new URL(request.url).searchParams;
   const month=key(params.get('month')),query=normalizedLogin(params.get('q')).replace(/^#/,'').trim();
@@ -2128,21 +2130,34 @@ async function scheduleCourierMonth(request, env) {
   end.setUTCMonth(end.getUTCMonth()+1);
   const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
   const range={and:`(work_date.gte.${start},work_date.lt.${end.toISOString().slice(0,10)})`,order:'id.asc',limit:12000};
-  const [blocks,hub,bookings]=await Promise.all([
-    supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_blocks_raw',{...range,warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
-      select:'id,work_date,dsp_id,warehouse_code,block_key,template_name,slot_from'}),
+  const cacheKey=JSON.stringify([sources.SUPABASE_URL,month]);
+  let cached=scheduleCourierMonthReads.get(cacheKey);
+  if(params.get('refresh')==='1'||!cached||Date.now()-cached.at>30000){
+    if(scheduleCourierMonthReads.size>=8)scheduleCourierMonthReads.delete(scheduleCourierMonthReads.keys().next().value);
+    const pending=Promise.all([
     supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_shift_bookings_raw',{...range,warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
       select:'work_date,dsp_id,warehouse_code,block_key,slot_from,shift_text,courier_id,courier_name,email,active'}),
     supabaseFetch(sources,PUBLIC_SCHEMA,'raw_muszakpro_bookings',{...range,or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
       select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
-  ]);
-  if([blocks,hub,bookings].some(rows=>rows.length>=range.limit))
+    ]);
+    cached={at:Date.now(),pending};
+    scheduleCourierMonthReads.set(cacheKey,cached);
+    const entry=cached;
+    pending.catch(()=>{if(scheduleCourierMonthReads.get(cacheKey)===entry)scheduleCourierMonthReads.delete(cacheKey);});
+  }
+  const [hub,bookings]=await cached.pending;
+  if([hub,bookings].some(rows=>rows.length>=range.limit))
     return jsonResponse({error:'A havi beosztás nem tölthető be teljes egészében.'},502);
   const matches=person=>/^\d+$/.test(query) ? person.id===query : normalizedLogin(person.name).includes(query);
   const shiftsByPerson=[];
   for(const warehouse of ['BUD1','BUD2']){
-    const result=buildScheduleWeek(warehouse,blocks.filter(row=>row.warehouse_code===warehouse),
-      hub.filter(row=>row.warehouse_code===warehouse),
+    const warehouseHub=hub.filter(row=>row.warehouse_code===warehouse);
+    const occupiedBlocks=new Map();
+    for(const row of warehouseHub){
+      const id=JSON.stringify([row.work_date,row.dsp_id,row.block_key]);
+      if(!occupiedBlocks.has(id))occupiedBlocks.set(id,{...row,id});
+    }
+    const result=buildScheduleWeek(warehouse,[...occupiedBlocks.values()],warehouseHub,
       bookings.filter(row=>key(row.warehouse).toUpperCase().startsWith(warehouse)),[],[],[],true);
     for(const [date,shifts] of Object.entries(result.days)){
       for(const shift of shifts){

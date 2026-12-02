@@ -144,6 +144,7 @@ function renderSchedule() {
 
 const scheduleCache=new Map();
 let scheduleCalendarRequest=null;
+let scheduleCalendarRefresh=false;
 
 function renderScheduleCourierCalendar() {
   const target=$('#schedule-courier-calendar');
@@ -165,7 +166,9 @@ function renderScheduleCourierCalendar() {
   target.innerHTML='<p role="status">Futárműszakok betöltése…</p>';
   request.timer=setTimeout(async()=>{
     try {
-      const {entries}=await api('/api/schedule-courier-month?'+params);
+      const refresh=scheduleCalendarRefresh;
+      scheduleCalendarRefresh=false;
+      const {entries}=await api('/api/schedule-courier-month?'+params+(refresh?'&refresh=1':''));
       if(scheduleCalendarRequest!==request)return;
       const start=month+'-01',first=scheduleMonday(start);
       const next=scheduleDate(start);next.setUTCMonth(next.getUTCMonth()+1);
@@ -201,6 +204,7 @@ function renderScheduleCourierCalendar() {
 
 async function openSchedule(force=false) {
   if(force){
+    scheduleCalendarRefresh=true;
     clearTimeout(scheduleCalendarRequest?.timer);
     scheduleCalendarRequest=null;
   }
@@ -240,6 +244,7 @@ async function openSchedule(force=false) {
 }
 
 function clearSchedule() {
+  scheduleCalendarRefresh=false;
   clearTimeout(scheduleCalendarRequest?.timer);
   scheduleCalendarRequest=null;
   scheduleCache.clear();
