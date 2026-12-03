@@ -80,7 +80,8 @@ jobs:
 
   booking:
     needs: prepare
-    name: ${{ inputs.booking_cart != '' && format('PWA_AUTO_BOOKING · {0} · #{1}', matrix.entry.work_date, matrix.entry.courier_id) || 'PWA_AUTO_BOOKING' }}
+    name: >-
+      ${{ inputs.booking_cart != '' && format('PWA_AUTO_BOOKING · {0} · #{1}', matrix.entry.work_date, matrix.entry.courier_id) || 'PWA_AUTO_BOOKING' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.entry.approved_shifts != '' && 120 || 20 }}
     strategy:
