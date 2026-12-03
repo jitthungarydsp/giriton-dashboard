@@ -57,7 +57,7 @@ async function githubRequest(token, path, body) {
     },
     ...(body && { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(12000),
-    redirect: 'error',
+    redirect: 'manual',
   });
   if (!response.ok) {
     const limited = response.status === 429 || response.headers.get('x-ratelimit-remaining') === '0' ||

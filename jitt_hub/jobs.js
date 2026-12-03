@@ -12,10 +12,12 @@ const jobsBoard = () => $('#jobs-board');
 const jobIsActive = run => run && run.status !== 'completed';
 const jobDate = value => value ? c360Date(value) : '—';
 
-function jobBadge(run, error = false) {
+function jobBadge(run, row) {
+  if (!run && (row.error || jobView.readOnly)) {
+    return `<img class="jobs-fallback-badge" src="${esc(row.url)}/badge.svg?branch=main" alt="Legutóbbi GitHub-futás állapota" referrerpolicy="no-referrer">`;
+  }
   const key = run?.conclusion || run?.status || '';
-  const missing = jobView.readOnly ? 'Nincs a listában' : 'Nincs futás';
-  return `<span class="jobs-status" data-status="${esc(key)}">${esc(error ? 'Állapot nem elérhető' : run ? jobStates[key] || 'Befejeződött' : missing)}</span>`;
+  return `<span class="jobs-status" data-status="${esc(key)}">${esc(run ? jobStates[key] || 'Befejeződött' : 'Nincs futás')}</span>`;
 }
 
 function jobField(field) {
@@ -57,7 +59,9 @@ function updateJobCards() {
     if (!row) continue;
     const tracked = jobView.active.get(id);
     const run = tracked?.run || row.latest;
-    card.querySelector('[data-job-badge]').innerHTML = jobBadge(run, !tracked?.run && row.error);
+    const badge = card.querySelector('[data-job-badge]');
+    const markup = jobBadge(run, row);
+    if (badge.innerHTML !== markup) badge.innerHTML = markup;
     card.querySelector('[data-job-times]').innerHTML = `
       <div><dt>Legutóbbi indítás</dt><dd>${esc(jobDate(run?.startedAt))}</dd></div>
       <div><dt>${jobView.readOnly ? 'Legutóbbi látható sikeres futás' : 'Legutóbbi sikeres befejezés'}</dt><dd>${esc(jobDate(row.lastSuccess?.updatedAt))}</dd></div>

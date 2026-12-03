@@ -25,9 +25,12 @@
 .jobs-card[open] summary::before { transform: rotate(90deg); }
 .jobs-card summary strong { flex: 1; min-width: 0; font-size: .9rem; }
 .jobs-status { display: inline-block; font-size: .75rem; padding: .2rem .45rem; border: 1px solid var(--line); border-radius: .35rem; color: var(--muted); }
-.jobs-status[data-status="success"] { color: #a1e2b9; }
-.jobs-status:is([data-status="failure"], [data-status="timed_out"], [data-status="startup_failure"]) { color: #ffafb2; }
+.jobs-status[data-status="success"] { background: #193e31; border-color: #34745b; color: #a1e2b9; }
+.jobs-status:is([data-status="failure"], [data-status="timed_out"], [data-status="startup_failure"]) { background: #46222c; border-color: #914451; color: #ffafb2; }
 .jobs-status:is([data-status="queued"], [data-status="waiting"], [data-status="pending"], [data-status="in_progress"]) { color: var(--blue); }
+.jobs-card summary:has(.jobs-fallback-badge) { flex-wrap: wrap; }
+.jobs-card [data-job-badge]:has(.jobs-fallback-badge) { flex-basis: calc(100% - 1rem); margin-inline-start: 1rem; }
+.jobs-fallback-badge { display: block; max-width: 100%; height: auto; }
 .jobs-card-body { padding: .75rem 1rem 1rem; border-top: 1px solid var(--line); }
 .jobs-card-body p, #jobs-feedback, #jobs-confirm p { color: var(--muted); font-size: .88rem; line-height: 1.45; }
 #jobs-feedback:not(:empty) { margin-top: .65rem; }

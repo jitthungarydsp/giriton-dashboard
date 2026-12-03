@@ -23,6 +23,7 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
     const url = new URL(value);
     calls.push({ path: url.pathname, params: url.searchParams, body: options.body && JSON.parse(options.body) });
     assert.equal(url.host, 'api.github.com');
+    assert.equal(options.redirect, 'manual');
     assert.equal(options.headers.authorization, url.searchParams.get('per_page') === '100' ? undefined : 'Bearer test-token');
     assert.equal(options.headers['x-github-api-version'], '2026-03-10');
     if (url.pathname.endsWith('/dispatches')) return Response.json({ workflow_run_id: 123 });
