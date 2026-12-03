@@ -88,9 +88,13 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   assert.match(calls.at(-1).path, /\/import-complaint-email-responses\.yml\/dispatches$/);
   assert.deepEqual(calls.at(-1).body, { ref: 'main', inputs: gmailInputs });
 
-  const targeted = {work_date:'2026-12-17', courier_id:'1234'};
+  const targeted = {work_date:'2026-12-17', courier_id:'1234', shift_keys:'BUD1@07:30@123,BUD2@12:45@0'};
   const dispatchCount = calls.length;
-  for (const inputs of [{...targeted, courier_id:'1234,5678'}, {...targeted, days:'30'}, {...targeted, work_date:'2026-02-31'}]) {
+  for (const inputs of [
+    {...targeted, courier_id:'1234,5678'}, {...targeted, days:'30'}, {...targeted, work_date:'2026-02-31'},
+    {...targeted, shift_keys:''}, {...targeted, shift_keys:'BUD1@27:30@123'},
+    {...targeted, shift_keys:'BUD1@07:30@123,BUD1@07:30@0'},
+  ]) {
     assert.equal((await post(jobsRequest, 'hub-job-autobooking', inputs, origin, 'courier-day')).status,400);
   }
   assert.equal((await post(jobsRequest, 'giriton-auto-booking', targeted, origin, 'courier-day')).status,400);
@@ -99,6 +103,7 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   assert.match(calls.at(-1).path,/\/hub-job-autobooking\.yml\/dispatches$/);
   assert.deepEqual(calls.at(-1).body, {ref:'main', inputs:{
     start_date:'2026-12-17', days:'1', max_courier_days:'1', courier_ids:'1234', dry_run:'false', targeted:'true',
+    approved_shifts:targeted.shift_keys,
   }});
 });
 

@@ -26,6 +26,8 @@ if str(PROJECT_ROOT) not in sys.path:
 from resources.supabase_raw import get_supabase_config, raise_for_supabase_error  # noqa: E402
 from scripts.courier_hub_api_book_shift import (  # noqa: E402
     build_assign_url,
+    build_shift_blocks_url,
+    hub_headers,
     hub_request,
     HubApiBookingRejected,
     log_result,
@@ -550,7 +552,7 @@ def read_hub_blocks(start_date: date, end_date: date, dsp_id: int, limit: int) -
     return blocks
 
 
-def read_existing_subscriptions(start_date: date, end_date: date, dsp_id: int, limit: int) -> set[tuple[str, int, str, str]]:
+def read_existing_subscriptions(start_date: date, end_date: date, dsp_id: int, limit: int, *, fresh_only=False) -> set[tuple[str, int, str, str]]:
     rows = optional_supabase_get_paginated(
         "courier_hub_shift_bookings_raw",
         [
@@ -562,7 +564,7 @@ def read_existing_subscriptions(start_date: date, end_date: date, dsp_id: int, l
         ],
         limit=limit,
     )
-    if not rows:
+    if not rows and not fresh_only:
         rows = supabase_get_paginated(
             "courier_hub_roster_shift_subscribers_raw",
             [
@@ -668,6 +670,7 @@ def book_one(
     dry_run: bool,
     match_kind: str,
     match_diff: int,
+    verify: bool = False,
 ) -> bool:
     if normalize_db_time(row.shift_start) != normalize_db_time(block.slot_from) or match_kind != "exact" or match_diff != 0:
         raise ValueError("Only exact MuszakPro/Hub start times may be booked")
@@ -697,7 +700,26 @@ def book_one(
         )
         return True
 
-    url = build_assign_url(base_url, normalize_warehouse_id(row.warehouse), int(dsp_id))
+    warehouse_id = normalize_warehouse_id(row.warehouse)
+    if verify:
+        from resources.schedule_direct_actions import execute_hub_assignment
+
+        base = build_shift_blocks_url(base_url, warehouse_id, dsp_id, row.work_date).split("?", 1)[0]
+        item = {
+            "action": "book", "work_date": row.work_date, "slot_from": block.slot_from,
+            "shift_template_id": int(block.shift_template_id), "courier_id": int(row.courier_id),
+        }
+        status, message = execute_hub_assignment(item, base, hub_headers())
+        if status == "failed":
+            log_result(log_args, "HUB_API_REJECTED_CONFIRMED", message, match_log_payload)
+            raise HubApiBookingRejected("confirmed", {})
+        if status != "succeeded":
+            log_result(log_args, "HUB_AUTOBOOK_UNCERTAIN", message, match_log_payload)
+            raise RuntimeError(message)
+        log_result(log_args, "COURIER_ADDED", message, match_log_payload)
+        return True
+
+    url = build_assign_url(base_url, warehouse_id, int(dsp_id))
     request_body = {
         "date": row.work_date,
         "shiftTemplateId": int(block.shift_template_id),
@@ -771,11 +793,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--courier-day", action="store_true")
+    parser.add_argument("--approved-shifts", default="")
     parser.add_argument("--live", action="store_true")
     return parser.parse_args()
 
 
 def run_exact_bookings(rows, blocks, existing_subscriptions, args, dry_run):
+    verify = getattr(args, "courier_day", False)
     planned_by_block = defaultdict(int)
     seen = set()
     selected_days = set()
@@ -810,12 +834,17 @@ def run_exact_bookings(rows, blocks, existing_subscriptions, args, dry_run):
             continue
         selected_days.add(day)
         try:
-            booked = book_one(row, block, base_url=args.base_url, dsp_id=args.dsp_id, dry_run=dry_run, match_kind="exact", match_diff=0)
+            booked = book_one(row, block, base_url=args.base_url, dsp_id=args.dsp_id, dry_run=dry_run, match_kind="exact", match_diff=0, verify=verify)
             if not booked:
                 raise RuntimeError("api_booking_returned_false")
         except Exception as exc:
             failed_rows += 1
-            reason = f"hub_api_rejected_{exc.reason}" if isinstance(exc, HubApiBookingRejected) else f"api_booking_failed {type(exc).__name__}: {str(exc)[:500]}"
+            if isinstance(exc, HubApiBookingRejected):
+                reason = f"hub_api_rejected_{exc.reason}"
+            elif verify:
+                reason = "hub_assignment_uncertain"
+            else:
+                reason = f"api_booking_failed {type(exc).__name__}: {str(exc)[:500]}"
             failures.extend(failure_records_for_group([row], reason, matches))
             print(f"HUB_JOB_AUTOBOOKING_BOOK_FAILED date={row.work_date} courier={row.courier_id} warehouse={row.warehouse} muszakpro_slot={row.shift_start} hub_slot={block.slot_from} reason={reason}", flush=True)
             continue
@@ -828,6 +857,19 @@ def run_exact_bookings(rows, blocks, existing_subscriptions, args, dry_run):
             "failed_booking_rows": failed_rows, "skipped_rows": skipped_rows, "failure_records": failures}
 
 
+def approved_shift_plan(value):
+    shifts = value.split(",")
+    plan = {}
+    if len(shifts) > 100:
+        raise SystemExit("Legfeljebb 100 jóváhagyott műszak küldhető be.")
+    for shift in shifts:
+        match = re.fullmatch(r"(BUD[12])@((?:[01][0-9]|2[0-3]):[0-5][0-9])@(0|[1-9][0-9]{0,14})", shift)
+        if not match or match.group(1, 2) in plan:
+            raise SystemExit("Érvénytelen vagy ismétlődő műszak a jóváhagyott listában.")
+        plan[match.group(1, 2)] = int(match.group(3))
+    return plan
+
+
 def main() -> int:
     args = parse_args()
     start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
@@ -835,14 +877,27 @@ def main() -> int:
     dry_run = bool(args.dry_run or not args.live)
     target_ids = {int(parsed) for value in re.split(r"[\s,;]+", clean_text(args.courier_ids)) if (parsed := int_or_none(value))}
     resolve_sheet_identity = None
+    approved = {}
     if args.courier_day:
         if args.days != 1 or args.max_courier_days != 1 or not re.fullmatch(r"[1-9]\d{0,11}", args.courier_ids):
             raise SystemExit("A célzott foglaláshoz pontosan egy nap és egy futár szükséges.")
         from scripts.run_giriton_overlap_fallback import sheet_courier_id, sheet_courier_name
 
+        if args.approved_shifts:
+            approved = approved_shift_plan(args.approved_shifts)
+        master = optional_supabase_get_paginated(
+            "courier_master",
+            [("select", "courier_id,courier_name,email"), ("courier_id", f"eq.{args.courier_ids}")],
+            limit=1,
+        )
+        master = master[0] if master else {}
+
         def resolve_sheet_identity(email):
             name = sheet_courier_name("", email)
-            return int_or_none(sheet_courier_id(name)) or 0, name
+            courier_id = int_or_none(sheet_courier_id(name))
+            if not courier_id and email and clean_text(master.get("email")).casefold() == email.casefold():
+                return int(args.courier_ids), clean_text(master.get("courier_name"))
+            return courier_id or 0, name
     identities_by_email, identities_by_name = read_courier_identities(args.dsp_id, args.source_limit)
     unresolved: list[dict[str, Any]] = []
     rows = read_muszakpro_rows(start_date, end_date, args.source_limit, identities_by_email, identities_by_name,
@@ -854,7 +909,17 @@ def main() -> int:
         if not rows:
             raise SystemExit("A kiválasztott futárhoz és naphoz nincs azonosítható aktív MűszakPro-foglalás.")
     blocks = read_hub_blocks(start_date, end_date, args.dsp_id, args.source_limit)
-    existing = read_existing_subscriptions(start_date, end_date, args.dsp_id, args.source_limit)
+    existing = read_existing_subscriptions(start_date, end_date, args.dsp_id, args.source_limit, fresh_only=args.courier_day)
+    if approved:
+        rows = [row for row in rows if (row.warehouse, row.shift_start[:5]) in approved]
+        if {(row.warehouse, row.shift_start[:5]) for row in rows} != approved.keys():
+            raise SystemExit("A jóváhagyott MűszakPro-lista megváltozott. Kérj új előnézetet.")
+        for row in rows:
+            if (row.work_date, row.courier_id, row.warehouse, row.shift_start) in existing:
+                continue
+            block = blocks.get((row.work_date, row.warehouse, row.shift_start))
+            if (int(block.shift_template_id) if block else 0) != approved[row.warehouse, row.shift_start[:5]]:
+                raise SystemExit("A jóváhagyott Hub-műszak megváltozott. Kérj új előnézetet.")
     print(f"HUB_JOB_AUTOBOOKING_START start={start_date} end={end_date} dry_run={dry_run} muszakpro_rows={len(rows)} hub_blocks={len(blocks)} existing_subscriptions={len(existing)} rule=exact_per_row", flush=True)
     result = run_exact_bookings(rows, blocks, existing, args, dry_run)
     write_failure_output(result['failure_records'], args.failure_output)

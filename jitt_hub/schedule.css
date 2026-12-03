@@ -240,6 +240,14 @@
 .schedule-target-fields,.schedule-target-actions{display:flex;gap:.6rem;flex-wrap:wrap}
 .schedule-target-fields label{display:grid;flex:1 1 9rem;gap:.25rem;color:var(--jitt-sub)}
 .schedule-target-fields input{min-width:0;padding:.45rem;background:var(--card);color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:.45rem}
+.schedule-target-preview{padding:.65rem .75rem;border:1px solid var(--line);border-radius:.5rem;background:var(--card)}
+.schedule-target-preview h3{margin:0;font-size:.92rem}
+.schedule-target-preview .schedule-target-actions{justify-content:space-between;align-items:center}
+.schedule-target-preview p{color:var(--jitt-sub);margin:.45rem 0 0}
+#schedule-target-preview-list{margin:.5rem 0 0;padding:0;list-style:none}
+#schedule-target-preview-list:empty{display:none}
+#schedule-target-preview-list li{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .6rem;padding:.4rem 0;border-top:1px solid var(--line)}
+#schedule-target-preview-list span{color:var(--jitt-sub)}
 @media(max-width:600px){
   .schedule-brief-head{display:none}
   .schedule-brief-day{grid-template-columns:1fr;gap:.55rem}

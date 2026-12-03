@@ -179,10 +179,16 @@ function dispatchInputs(entry, supplied) {
 }
 
 function courierDayInputs(supplied) {
-  const inputs = dispatchInputs({fields:['work_date','courier_id']}, supplied);
+  if (!supplied || typeof supplied !== 'object' || Array.isArray(supplied)) return null;
+  const {shift_keys: raw, ...fields} = supplied;
+  const inputs = dispatchInputs({fields:['work_date','courier_id']}, fields);
   if (!inputs || !/^20\d{2}-/.test(inputs.work_date) || !/^[1-9]\d{0,11}$/.test(inputs.courier_id)) return null;
+  if (typeof raw !== 'string' || raw.length > 3000) return null;
+  const shifts = raw.split(',');
+  if (shifts.length > 100 || shifts.some(shift => !/^BUD[12]@(?:[01]\d|2[0-3]):[0-5]\d@(?:0|[1-9]\d{0,14})$/.test(shift)) ||
+      new Set(shifts.map(shift => shift.slice(0,10))).size !== shifts.length) return null;
   return {start_date:inputs.work_date, days:'1', max_courier_days:'1', courier_ids:inputs.courier_id,
-    dry_run:'false', targeted:'true'};
+    dry_run:'false', targeted:'true', approved_shifts:raw};
 }
 
 export async function jobsRequest(request, url, env, respond) {

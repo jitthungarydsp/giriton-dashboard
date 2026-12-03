@@ -3,12 +3,69 @@ let scheduleBookingRun = null;
 let scheduleBookingTimer = null;
 let scheduleBookingRequest = 0;
 let scheduleBookingStarting = false;
+let scheduleBookingPreview = null;
+let schedulePreviewController = null;
+let schedulePreviewTimer = null;
+
+const schedulePreviewLabels = {
+  hub:'Hub → Giriton, ha elutasítják',
+  missing:'Nincs pontos Hub-sablon · Giriton tartalék',
+  closed:'A Hub-sablon jelenleg zárt · Giriton tartalék',
+  full:'Jelenleg nincs szabad hely a Hubban · Giriton tartalék',
+  booked:'Már szerepel a Hubban',
+};
 
 function setScheduleBookingBusy(busy) {
   const form = $('#schedule-target-form');
-  form.querySelector('button[type="submit"]').disabled = busy;
+  form.querySelector('button[type="submit"]').disabled = busy || !scheduleBookingPreview?.shifts.length;
   form.elements.work_date.disabled = busy;
   form.elements.courier_id.disabled = busy;
+  $('#schedule-target-preview-refresh').disabled = busy;
+}
+
+function resetScheduleBookingPreview() {
+  clearTimeout(schedulePreviewTimer);
+  schedulePreviewController?.abort();
+  schedulePreviewController = null;
+  scheduleBookingPreview = null;
+  $('#schedule-target-preview-list').replaceChildren();
+  $('#schedule-target-preview-status').textContent = '';
+}
+
+async function loadScheduleBookingPreview() {
+  const form=$('#schedule-target-form'), status=$('#schedule-target-preview-status');
+  if(form.elements.courier_id.disabled)return;
+  resetScheduleBookingPreview();
+  setScheduleBookingBusy(false);
+  const date=form.elements.work_date.value, id=form.elements.courier_id.value.trim();
+  if(!date||!form.elements.courier_id.validity.valid){
+    status.textContent='Válassz napot és adj meg egy Courier ID-t.';
+    return;
+  }
+  const controller=new AbortController();
+  schedulePreviewController=controller;
+  status.textContent='Műszakok ellenőrzése…';
+  try{
+    const data=await api('/api/schedule-booking-preview?'+new URLSearchParams({work_date:date,courier_id:id}),
+      {signal:controller.signal});
+    if(schedulePreviewController!==controller)return;
+    const shifts=data.items.filter(row=>row.state!=='booked').map(row=>row.shiftKey);
+    scheduleBookingPreview={date,id,shifts};
+    $('#schedule-target-courier').textContent=data.name||'';
+    $('#schedule-target-preview-list').innerHTML=data.items.map(row=>
+      `<li><strong>${esc(row.time)} · ${esc(row.warehouse)}</strong>
+        ${row.templateId!=='0'?'<small>Hub-sablon #'+esc(row.templateId)+'</small>':''}
+        <span>${esc(schedulePreviewLabels[row.state])}</span></li>`).join('');
+    status.textContent=shifts.length?`${data.date} · #${data.courierId} · ${shifts.length} beküldendő műszak a mentett adatok alapján.`:
+      'Nincs beküldendő aktív MűszakPro-műszak erre a napra.';
+  }catch(error){
+    if(schedulePreviewController===controller)status.textContent=error.message;
+  }finally{
+    if(schedulePreviewController===controller){
+      schedulePreviewController=null;
+      setScheduleBookingBusy(false);
+    }
+  }
 }
 
 function openScheduleBooking(button) {
@@ -23,6 +80,7 @@ function openScheduleBooking(button) {
     form.elements.work_date.value = date;
     form.elements.courier_id.value = id;
     $('#schedule-target-courier').textContent = button.dataset.bookingName || '';
+    loadScheduleBookingPreview();
   }
   if (!dialog.open) dialog.showModal();
 }
@@ -32,6 +90,7 @@ function clearScheduleBooking() {
   clearTimeout(scheduleBookingTimer);
   scheduleBookingRun = null;
   scheduleBookingStarting = false;
+  resetScheduleBookingPreview();
   $('#schedule-target-booking').close();
   $('#schedule-target-form').reset();
   setScheduleBookingBusy(false);
@@ -51,7 +110,9 @@ async function pollScheduleBooking(sequence) {
       status.textContent = run.conclusion === 'success' ? 'A foglalási folyamat sikeresen befejeződött.' :
         run.conclusion === 'cancelled' ? 'A foglalási futást megszakították.' :
           'A foglalási futás hibával zárult. A részleteket a GitHub-futás mutatja.';
+      resetScheduleBookingPreview();
       setScheduleBookingBusy(false);
+      if(run.conclusion==='success')loadScheduleBookingPreview();
       return;
     }
     status.textContent = run.status === 'in_progress' ? 'A célzott Hub–Giriton foglalás fut.' : 'A foglalási futás várakozik.';
@@ -66,9 +127,13 @@ async function startScheduleBooking(event) {
   event.preventDefault();
   const form = event.target, submit = form.querySelector('button[type="submit"]');
   if (submit.disabled) return;
-  const sequence = ++scheduleBookingRequest;
   const status = $('#schedule-target-status'), link = $('#schedule-target-run');
   const inputs = Object.fromEntries(new FormData(form));
+  if (!scheduleBookingPreview?.shifts.length||scheduleBookingPreview.date!==inputs.work_date||
+      scheduleBookingPreview.id!==inputs.courier_id.trim())return;
+  inputs.courier_id=inputs.courier_id.trim();
+  inputs.shift_keys=scheduleBookingPreview.shifts.join(',');
+  const sequence = ++scheduleBookingRequest;
   scheduleBookingStarting = true;
   scheduleBookingRun = null;
   setScheduleBookingBusy(true);
@@ -101,6 +166,13 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('#schedule-target-close').onclick = () => $('#schedule-target-booking').close();
   const form = $('#schedule-target-form');
-  form.elements.courier_id.addEventListener('input', () => { $('#schedule-target-courier').textContent = ''; });
+  form.elements.courier_id.addEventListener('input', () => {
+    $('#schedule-target-courier').textContent = '';
+    resetScheduleBookingPreview();
+    setScheduleBookingBusy(false);
+    schedulePreviewTimer=setTimeout(loadScheduleBookingPreview,300);
+  });
+  form.elements.work_date.addEventListener('change',loadScheduleBookingPreview);
+  $('#schedule-target-preview-refresh').onclick=loadScheduleBookingPreview;
   form.onsubmit = startScheduleBooking;
 });

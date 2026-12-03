@@ -33,7 +33,7 @@ class ExactRowBookingTest(unittest.TestCase):
     def block(self, start, free=1):
         return SimpleNamespace(slot_from=start, status='OPEN', free_slots=free, block_key=start, shift_template_id=1)
 
-    def run_rows(self, rows, blocks, book=None, dry_run=False, existing=()):
+    def run_rows(self, rows, blocks, book=None, dry_run=False, existing=(), courier_day=False):
         calls = []
         def booking(row, block, **kw):
             calls.append((row.shift_start, block.slot_from, kw))
@@ -47,7 +47,7 @@ class ExactRowBookingTest(unittest.TestCase):
               'HubApiBookingRejected': Rejected, 'failure_records_for_group': failures}
         functions('scripts/hub_job_autobooking.py', {'run_exact_bookings'}, ns)
         keyed = {('2026-11-03', 'BUD1', block.slot_from): block for block in blocks}
-        args = SimpleNamespace(max_courier_days=300, base_url='invalid', dsp_id=8)
+        args = SimpleNamespace(max_courier_days=300, base_url='invalid', dsp_id=8, courier_day=courier_day)
         with redirect_stdout(io.StringIO()):
             result = ns['run_exact_bookings'](rows, keyed, set(existing), args, dry_run)
         return result, calls
@@ -64,6 +64,24 @@ class ExactRowBookingTest(unittest.TestCase):
         result, calls = self.run_rows([self.row('05:00:00')], [self.block('05:15:00')])
         self.assertEqual(calls, [])
         self.assertTrue(result['failure_records'][0]['reason'].startswith('missing_exact_hub_block'))
+
+    def test_targeted_fallback_only_uses_confirmed_failures(self):
+        def book(row, _block):
+            if row.shift_start == '05:00:00':
+                raise TimeoutError()
+            raise Rejected('confirmed')
+
+        starts = ['05:00:00', '09:00:00']
+        result, calls = self.run_rows([self.row(s) for s in starts], [self.block(s) for s in starts],
+                                      book=book, courier_day=True)
+        self.assertTrue(all(call[2]['verify'] for call in calls))
+        ns = {'json': json, 'Path': Path, 're': re}
+        functions('scripts/run_giriton_overlap_fallback.py', {'clean', 'read_candidates'}, ns)
+        with TemporaryDirectory() as directory:
+            p = Path(directory) / 'failures.json'
+            p.write_text(json.dumps(result['failure_records']), encoding='utf-8')
+            candidates = ns['read_candidates'](p, ('2026-11-03', '7440'))
+        self.assertEqual([row['shift_start'] for row in candidates], ['09:00:00'])
 
     def test_one_full_shift_does_not_block_another_shift(self):
         result, calls = self.run_rows([self.row('05:00:00'), self.row('09:00:00')], [self.block('05:00:00', 0), self.block('09:00:00')])

@@ -428,7 +428,17 @@ def main() -> int:
     )
     # Individual booking failures belong in the result list; they should not
     # hide the rest of the batch or prevent artifact upload.
-    return 1 if args.courier_day and summary["failure_count"] else 0
+    if args.courier_day:
+        failures = json.loads(Path(args.input).read_text(encoding="utf-8"))
+        uncertain = sum(
+            row.get("reason") == "hub_assignment_uncertain"
+            and (clean(row.get("work_date")), clean(row.get("courier_id"))) == tuple(args.courier_day)
+            for row in failures
+        )
+        if uncertain:
+            print(f"HUB_JOB_AUTOBOOKING_UNCERTAIN count={uncertain}", flush=True)
+        return int(bool(uncertain or summary["failure_count"]))
+    return 0
 
 
 if __name__ == "__main__":

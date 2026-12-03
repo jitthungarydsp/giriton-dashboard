@@ -24,6 +24,9 @@ on:
         description: "Opcionális célzott courier_id lista vesszővel elválasztva. Üresen: minden futár."
         required: false
         default: ""
+      approved_shifts:
+        description: "Jóváhagyott műszakok a JITT Hub előnézetéből."
+        default: ""
       tolerance_minutes:
         description: "Kompatibilitási mező: csak 0, pontos egyezés engedélyezett."
         required: false
@@ -85,12 +88,14 @@ jobs:
 
       - name: HUB_JOB_AUTOBOOKING validate secrets
         shell: bash
+        env:
+          TARGETED: ${{ inputs.targeted && 'true' || 'false' }}
         run: |
           test -n "$SUPABASE_URL" || (echo "Missing SUPABASE_URL secret" && exit 1)
           test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing SUPABASE_SERVICE_ROLE_KEY secret" && exit 1)
           test -n "$GIRITON_USER" || (echo "Missing GIRITON_USER secret" && exit 1)
           test -n "$GIRITON_PASSWORD" || (echo "Missing GIRITON_PASSWORD secret" && exit 1)
-          if [ -z "$COURIER_HUB_COOKIE" ] && { [ -z "$COURIER_HUB_USERNAME" ] || [ -z "$COURIER_HUB_PASSWORD" ]; }; then
+          if [ "$TARGETED" != "true" ] && [ -z "$COURIER_HUB_COOKIE" ] && { [ -z "$COURIER_HUB_USERNAME" ] || [ -z "$COURIER_HUB_PASSWORD" ]; }; then
             echo "Missing Courier Hub auth. Add COURIER_HUB_USERNAME and COURIER_HUB_PASSWORD secrets, or COURIER_HUB_COOKIE."
             exit 1
           fi
@@ -146,13 +151,30 @@ jobs:
 
       - name: HUB_JOB_AUTOBOOKING refresh Courier Hub auth
         shell: bash
+        env:
+          TARGETED: ${{ inputs.targeted && 'true' || 'false' }}
+          BOOKING_DATE: ${{ steps.window.outputs.start_date }}
         run: |
+          export HUB_PROBE_PATH="/services/courier-hub-service/external/warehouses/1/dsps/8/shift-blocks?dateFrom=$BOOKING_DATE&dateTo=$BOOKING_DATE"
+          if [ "$TARGETED" = "true" ]; then
+            if python - <<'PY'
+          import os
+          from scripts.shared_courier_hub_session import restore
+          raise SystemExit(0 if restore(os.environ["COURIER_HUB_AUTH_CACHE_FILE"], os.environ["HUB_PROBE_PATH"], wait_on_unavailable=False) else 1)
+          PY
+            then
+              echo "Courier Hub session restored from the PWA cache."
+              echo "COURIER_HUB_COOKIE=" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "Refreshing Courier Hub session."
+          fi
           python scripts/refresh_courier_hub_auth.py \
             --cache-file "$COURIER_HUB_AUTH_CACHE_FILE" \
-            --debug-dir results/hub-job-autobooking/auth \
-            --probe-path "/services/courier-hub-service/external/warehouses/1/dsps/8/shift-blocks?dateFrom=${{ steps.window.outputs.start_date }}&dateTo=${{ steps.window.outputs.start_date }}"
+            --probe-path "$HUB_PROBE_PATH" >/dev/null
 
       - name: HUB_JOB_AUTOBOOKING sync MuszakPro bookings
+        if: ${{ !inputs.targeted }}
         shell: bash
         run: |
           if [ -z "$GIRITON_GOOGLE_CREDENTIALS_JSON" ]; then
@@ -182,11 +204,13 @@ jobs:
       - name: HUB_JOB_AUTOBOOKING sync Courier Hub source tables
         shell: bash
         run: |
-          python scripts/sync_courier_hub_master.py \
-            --warehouse-ids "1,2" \
-            --dsp-id 8 \
-            --start-date "${{ steps.window.outputs.start_date }}" \
-            --end-date "${{ steps.window.outputs.end_date }}"
+          if [ "${{ inputs.targeted && 'true' || 'false' }}" != "true" ]; then
+            python scripts/sync_courier_hub_master.py \
+              --warehouse-ids "1,2" \
+              --dsp-id 8 \
+              --start-date "${{ steps.window.outputs.start_date }}" \
+              --end-date "${{ steps.window.outputs.end_date }}"
+          fi
 
           python scripts/sync_courier_hub_shift_blocks.py \
             --warehouse-ids "1,2" \
@@ -198,6 +222,7 @@ jobs:
         shell: bash
         env:
           COURIER_IDS: ${{ steps.window.outputs.courier_ids }}
+          APPROVED_SHIFTS: ${{ inputs.approved_shifts }}
         run: |
           CMD=(
             python scripts/hub_job_autobooking.py
@@ -211,7 +236,9 @@ jobs:
             --failure-output results/hub-job-autobooking/failures.json
           )
 
-          if [ "${{ inputs.targeted && 'true' || 'false' }}" = "true" ]; then CMD+=(--courier-day); fi
+          if [ "${{ inputs.targeted && 'true' || 'false' }}" = "true" ]; then
+            CMD+=(--courier-day --approved-shifts "$APPROVED_SHIFTS")
+          fi
           if [ "${{ steps.window.outputs.dry_run }}" = "true" ]; then
             CMD+=(--dry-run)
           else
@@ -316,4 +343,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hub-job-autobooking-results
-          path: results/hub-job-autobooking
+          path: |
+            results/hub-job-autobooking
+            !results/hub-job-autobooking/auth/**

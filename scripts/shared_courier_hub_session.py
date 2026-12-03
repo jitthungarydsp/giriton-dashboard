@@ -63,20 +63,22 @@ def probe_session(headers, probe_path):
     return "error"
 
 
-def select_session(load_payload, probe_path):
+def select_session(load_payload, probe_path, *, wait_on_unavailable=True):
     payload = load_payload()
     current = session_headers(payload)
     status = probe_session(current, probe_path)
     if status == "accepted":
         return current
-    if status == "error":
+    if status == "error" and wait_on_unavailable:
         return {}
 
-    sleep(60)
-    refreshed = load_payload() or payload
-    latest = session_headers(refreshed)
-    if probe_session(latest, probe_path) == "accepted":
-        return latest
+    refreshed, latest = payload, current
+    if wait_on_unavailable:
+        sleep(60)
+        refreshed = load_payload() or payload
+        latest = session_headers(refreshed)
+        if probe_session(latest, probe_path) == "accepted":
+            return latest
     backup = session_headers({"headers": refreshed.get("backupHeaders")}) if isinstance(refreshed, dict) else {}
     return backup if backup and backup != latest and probe_session(backup, probe_path) == "accepted" else {}
 
@@ -94,7 +96,7 @@ def read_pwa_session(client, warehouse_ids, start, end):
     )
 
 
-def restore(cache_file, probe_path):
+def restore(cache_file, probe_path, *, wait_on_unavailable=True):
     def load_payload():
         try:
             saved = storage_request("GET", authenticated=True)
@@ -103,7 +105,7 @@ def restore(cache_file, probe_path):
             return {}
 
     try:
-        headers = select_session(load_payload, probe_path)
+        headers = select_session(load_payload, probe_path, wait_on_unavailable=wait_on_unavailable)
         if not headers:
             return False
         Path(cache_file).write_text(json.dumps({"headers": headers}), encoding="utf-8")

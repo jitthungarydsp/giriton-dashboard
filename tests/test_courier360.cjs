@@ -32,6 +32,31 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.match(reads.find(([table])=>table==='courier_settlement_adjustment')[1].and,/effective_date.gte.2026-11-01,effective_date.lt.2026-12-01/);
   c.supabaseFetch=productionFetch;
   const worker=vm.runInContext('worker',c);
+  const previewRequest=new Request('https://test/api/schedule-booking-preview?work_date=2026-12-17&courier_id=9996');
+  assert.equal((await worker.fetch(previewRequest,{})).status,401);
+  const originalSheetIndex=c.loadScheduleUserSheetIndex;
+  const courierEmail='courier@example.test';
+  c.loadScheduleUserSheetIndex=async()=>null;
+  c.supabaseFetch=async(_env,schema,table)=>{
+    if(schema==='muszakpro'&&table==='bookings')return [
+      {warehouse:'BUD1',shift_text:'05:30 – 10:00',email:courierEmail},
+      {warehouse:'BUD1',shift_text:'06:00 – 10:30',courier_id:9996},
+      {warehouse:'2.0',shift_text:'11:15 – 15:45',courier_id:9996},
+      {warehouse:'BUD2',shift_text:'13:15 – 17:45',courier_id:9996,status:'cancelled'},
+      {warehouse:'BUD2',shift_text:'15:45 – 20:15',email:courierEmail,courier_id:1234},
+    ];
+    if(table==='courier_master')return [{email:courierEmail,courier_name:'Teszt Futár'}];
+    if(table==='courier_hub_shift_blocks_raw')return [{warehouse_code:'BUD1',slot_from:'05:30:00',shift_template_id:25,status:'OPEN',free_slots:1}];
+    if(table==='courier_hub_shift_bookings_raw')return [{warehouse_code:'BUD1',slot_from:'06:00:00',active:true}];
+    return [];
+  };
+  const preview=await (await c.scheduleBookingPreview(previewRequest,{})).json();
+  assert.equal(preview.name,'Teszt Futár');
+  assert.deepEqual(preview.items.map(({shiftKey,state})=>[shiftKey,state]),[
+    ['BUD1@05:30@25','hub'],['BUD1@06:00@0','booked'],['BUD2@11:15@0','missing'],
+  ]);
+  c.supabaseFetch=productionFetch;
+  c.loadScheduleUserSheetIndex=originalSheetIndex;
   for(const endpoint of ['courier360','courier360-document'])assert.equal((await worker.fetch(new Request('https://test/api/'+endpoint),{})).status,401);
   const portraitUrl='https://test/api/courier360-portrait?courier=6959';
   const portrait=(origin='https://test',bytes=[255,216,255,1,255,217])=>new Request(portraitUrl,{
