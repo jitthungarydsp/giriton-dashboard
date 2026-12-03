@@ -1,4 +1,5 @@
 name: PWA_AUTO_BOOKING
+run-name: ${{ inputs.approved_shifts != '' && 'PWA_AUTO_BOOKING · Napi foglalás' || 'PWA_AUTO_BOOKING' }}
 
 on:
   workflow_dispatch:
@@ -8,19 +9,22 @@ on:
         required: true
       warehouse:
         description: "Raktár: BUD1 vagy BUD2."
-        required: true
+        required: false
       shift_template_id:
         description: "Courier Hub shiftTemplateId."
-        required: true
+        required: false
       slot_from:
         description: "Courier Hub slotFrom, pl. 05:45 vagy 05:45:00."
-        required: true
+        required: false
       courier_id:
         description: "Courier Hub futár ID."
         required: true
       courier_name:
         description: "Futár neve csak loghoz."
         required: false
+        default: ""
+      approved_shifts:
+        description: "Napi foglalásnál a JITT Hubban jóváhagyott műszaklista. Egyetlen műszakhoz hagyd üresen."
         default: ""
       dry_run:
         description: "true = csak ellenőrzés, false = éles foglalás."
@@ -32,8 +36,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  courier_day:
+    name: Egy futár napi foglalása
+    if: inputs.approved_shifts != ''
+    uses: ./.github/workflows/hub-job-autobooking.yml
+    with:
+      targeted: true
+      start_date: ${{ inputs.work_date }}
+      courier_ids: ${{ inputs.courier_id }}
+      approved_shifts: ${{ inputs.approved_shifts }}
+      dry_run: ${{ inputs.dry_run }}
+    secrets: inherit
+
   booking:
     name: PWA_AUTO_BOOKING
+    if: inputs.approved_shifts == ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -49,6 +66,13 @@ jobs:
       KIFLI_COURIER_HUB_PASSWORD: ${{ secrets.COURIER_HUB_PASSWORD }}
       KIFLI_COURIER_HUB_AUTH_CACHE_FILE: /tmp/pwa-auto-booking-auth.json
       KIFLI_COURIER_HUB_AUTH_REFRESH_COMMAND: python scripts/refresh_courier_hub_auth.py --cache-file /tmp/pwa-auto-booking-auth.json --debug-dir results/pwa-auto-booking/auth
+      BOOKING_DATE: ${{ inputs.work_date }}
+      BOOKING_WAREHOUSE: ${{ inputs.warehouse }}
+      BOOKING_TEMPLATE: ${{ inputs.shift_template_id }}
+      BOOKING_SLOT: ${{ inputs.slot_from }}
+      BOOKING_COURIER: ${{ inputs.courier_id }}
+      BOOKING_NAME: ${{ inputs.courier_name }}
+      BOOKING_DRY_RUN: ${{ inputs.dry_run }}
 
     steps:
       - name: Checkout
@@ -81,8 +105,11 @@ jobs:
         id: warehouse
         shell: bash
         run: |
-          WAREHOUSE="${{ inputs.warehouse }}"
-          WAREHOUSE="${WAREHOUSE^^}"
+          if [[ ! "$BOOKING_TEMPLATE" =~ ^[1-9][0-9]*$ || ! "$BOOKING_SLOT" =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$ ]]; then
+            echo "Egyedi műszakhoz sablonazonosító és érvényes kezdési idő szükséges."
+            exit 1
+          fi
+          WAREHOUSE="${BOOKING_WAREHOUSE^^}"
           if [ "$WAREHOUSE" = "BUD1" ] || [ "$WAREHOUSE" = "1" ]; then
             echo "code=BUD1" >> "$GITHUB_OUTPUT"
             echo "id=1" >> "$GITHUB_OUTPUT"
@@ -100,22 +127,22 @@ jobs:
           python scripts/refresh_courier_hub_auth.py \
             --cache-file "$COURIER_HUB_AUTH_CACHE_FILE" \
             --debug-dir results/pwa-auto-booking/auth \
-            --probe-path "/services/courier-hub-service/external/warehouses/${{ steps.warehouse.outputs.id }}/dsps/8/shift-blocks?dateFrom=${{ inputs.work_date }}&dateTo=${{ inputs.work_date }}"
+            --probe-path "/services/courier-hub-service/external/warehouses/${{ steps.warehouse.outputs.id }}/dsps/8/shift-blocks?dateFrom=$BOOKING_DATE&dateTo=$BOOKING_DATE" >/dev/null
 
       - name: PWA_AUTO_BOOKING book one shift
         shell: bash
         run: |
           CMD=(
             python scripts/courier_hub_api_book_shift.py
-            --date "${{ inputs.work_date }}"
+            --date "$BOOKING_DATE"
             --warehouse "${{ steps.warehouse.outputs.code }}"
             --dsp-id 8
-            --shift-template-id "${{ inputs.shift_template_id }}"
-            --slot-from "${{ inputs.slot_from }}"
-            --courier-id "${{ inputs.courier_id }}"
-            --courier-name "${{ inputs.courier_name }}"
+            --shift-template-id "$BOOKING_TEMPLATE"
+            --slot-from "$BOOKING_SLOT"
+            --courier-id "$BOOKING_COURIER"
+            --courier-name "$BOOKING_NAME"
           )
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "$BOOKING_DRY_RUN" = "true" ]; then
             CMD+=(--dry-run)
           else
             CMD+=(--live)
@@ -123,19 +150,19 @@ jobs:
           "${CMD[@]}"
 
       - name: PWA_AUTO_BOOKING refresh selected Hub day
-        if: always()
+        if: ${{ !cancelled() && steps.warehouse.outcome == 'success' }}
         shell: bash
         run: |
           python scripts/sync_courier_hub_shift_blocks.py \
             --warehouse-ids "${{ steps.warehouse.outputs.id }}" \
             --dsp-id 8 \
-            --start-date "${{ inputs.work_date }}" \
-            --end-date "${{ inputs.work_date }}"
+            --start-date "$BOOKING_DATE" \
+            --end-date "$BOOKING_DATE"
 
           python scripts/refresh_pwa_schedule_capacity_calendar.py \
             --warehouse-ids "${{ steps.warehouse.outputs.id }}" \
             --dsp-id 8 \
-            --start-date "${{ inputs.work_date }}" \
+            --start-date "$BOOKING_DATE" \
             --lookahead-days 0 \
             --refresh-source "PWA_AUTO_BOOKING"
 
@@ -146,10 +173,10 @@ jobs:
           {
             echo "## PWA_AUTO_BOOKING"
             echo ""
-            echo "- Date: ${{ inputs.work_date }}"
+            echo "- Date: $BOOKING_DATE"
             echo "- Warehouse: ${{ steps.warehouse.outputs.code }}"
-            echo "- shiftTemplateId: ${{ inputs.shift_template_id }}"
-            echo "- slotFrom: ${{ inputs.slot_from }}"
-            echo "- Courier: ${{ inputs.courier_id }} ${{ inputs.courier_name }}"
-            echo "- Dry run: ${{ inputs.dry_run }}"
+            echo "- shiftTemplateId: $BOOKING_TEMPLATE"
+            echo "- slotFrom: $BOOKING_SLOT"
+            echo "- Courier: $BOOKING_COURIER $BOOKING_NAME"
+            echo "- Dry run: $BOOKING_DRY_RUN"
           } >> "$GITHUB_STEP_SUMMARY"

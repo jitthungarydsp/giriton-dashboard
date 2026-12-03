@@ -2,6 +2,23 @@ name: HUB_JOB_AUTOBOOKING
 run-name: ${{ inputs.targeted && 'Célzott Hub–Giriton foglalás' || 'HUB_JOB_AUTOBOOKING' }}
 
 on:
+  workflow_call:
+    inputs:
+      targeted:
+        type: boolean
+        required: true
+      start_date:
+        type: string
+        required: true
+      courier_ids:
+        type: string
+        required: true
+      approved_shifts:
+        type: string
+        required: true
+      dry_run:
+        type: string
+        default: "false"
   workflow_dispatch:
     inputs:
       targeted:
@@ -44,12 +61,12 @@ on:
     - cron: "17 * * * *"
 
 concurrency:
-  group: hub-job-autobooking-${{ github.event.inputs.start_date || 'auto' }}
+  group: hub-job-autobooking-${{ inputs.start_date || 'auto' }}
   cancel-in-progress: false
 
 jobs:
   HUB_JOB_AUTOBOOKING:
-    name: HUB_JOB_AUTOBOOKING
+    name: ${{ inputs.targeted && 'Célzott Hub–Giriton foglalás' || 'HUB_JOB_AUTOBOOKING' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -150,6 +167,7 @@ jobs:
           echo "HUB_JOB_AUTOBOOKING_DRY_RUN=$DRY_RUN"
 
       - name: HUB_JOB_AUTOBOOKING refresh Courier Hub auth
+        id: hub_auth
         shell: bash
         env:
           TARGETED: ${{ inputs.targeted && 'true' || 'false' }}
@@ -165,13 +183,21 @@ jobs:
             then
               echo "Courier Hub session restored from the PWA cache."
               echo "COURIER_HUB_COOKIE=" >> "$GITHUB_ENV"
+              echo "mode=cached" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             echo "Refreshing Courier Hub session."
           fi
-          python scripts/refresh_courier_hub_auth.py \
+          if python scripts/refresh_courier_hub_auth.py \
             --cache-file "$COURIER_HUB_AUTH_CACHE_FILE" \
-            --probe-path "$HUB_PROBE_PATH" >/dev/null
+            --probe-path "$HUB_PROBE_PATH" >/dev/null; then
+            echo "mode=auto" >> "$GITHUB_OUTPUT"
+          elif [ "$TARGETED" = "true" ]; then
+            echo "mode=unavailable" >> "$GITHUB_OUTPUT"
+            echo "Hub auth unavailable after the automatic attempt. No Hub booking was submitted."
+          else
+            exit 1
+          fi
 
       - name: HUB_JOB_AUTOBOOKING sync MuszakPro bookings
         if: ${{ !inputs.targeted }}
@@ -202,6 +228,9 @@ jobs:
           run_with_retry python scripts/load_muszakpro_bookings.py --replace-source
 
       - name: HUB_JOB_AUTOBOOKING sync Courier Hub source tables
+        id: hub_sync
+        if: steps.hub_auth.outputs.mode != 'unavailable'
+        continue-on-error: ${{ inputs.targeted == true }}
         shell: bash
         run: |
           if [ "${{ inputs.targeted && 'true' || 'false' }}" != "true" ]; then
@@ -223,6 +252,8 @@ jobs:
         env:
           COURIER_IDS: ${{ steps.window.outputs.courier_ids }}
           APPROVED_SHIFTS: ${{ inputs.approved_shifts }}
+          HUB_AUTH_MODE: ${{ steps.hub_auth.outputs.mode }}
+          HUB_SYNC_OUTCOME: ${{ steps.hub_sync.outcome }}
         run: |
           CMD=(
             python scripts/hub_job_autobooking.py
@@ -238,6 +269,9 @@ jobs:
 
           if [ "${{ inputs.targeted && 'true' || 'false' }}" = "true" ]; then
             CMD+=(--courier-day --approved-shifts "$APPROVED_SHIFTS")
+            if [ "$HUB_AUTH_MODE" = "unavailable" ] || [ "$HUB_SYNC_OUTCOME" = "failure" ]; then
+              CMD+=(--hub-unavailable)
+            fi
           fi
           if [ "${{ steps.window.outputs.dry_run }}" = "true" ]; then
             CMD+=(--dry-run)
@@ -262,7 +296,7 @@ jobs:
             --courier-day "$BOOKING_DATE" "$COURIER_ID"
 
       - name: HUB_JOB_AUTOBOOKING refresh PWA schedule capacity calendar
-        if: ${{ steps.window.outputs.dry_run == 'true' }}
+        if: ${{ steps.window.outputs.dry_run == 'true' && steps.hub_sync.outcome == 'success' }}
         shell: bash
         run: |
           python scripts/refresh_pwa_schedule_capacity_calendar.py \
@@ -273,7 +307,7 @@ jobs:
             --refresh-source "HUB_JOB_AUTOBOOKING"
 
       - name: HUB_JOB_AUTOBOOKING refresh DB after live booking
-        if: ${{ !cancelled() && steps.window.outputs.dry_run == 'false' && (success() || steps.targeted_fallback.outcome == 'failure') }}
+        if: ${{ !cancelled() && steps.window.outputs.dry_run == 'false' && steps.hub_sync.outcome == 'success' && (success() || steps.targeted_fallback.outcome == 'failure') }}
         shell: bash
         run: |
           python scripts/sync_courier_hub_shift_blocks.py \

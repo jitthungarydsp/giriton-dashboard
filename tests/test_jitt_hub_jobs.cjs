@@ -33,6 +33,10 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
       id: 123, path: '.github/workflows/hub-job-autobooking-export.yml@main', head_branch: 'main',
       status: 'completed', conclusion: 'success',
     });
+    if (url.pathname.endsWith('/actions/runs/234')) return Response.json({
+      id: 234, path: '.github/workflows/pwa-auto-booking.yml@main', head_branch: 'main',
+      status: 'completed', conclusion: 'success',
+    });
     if (url.searchParams.get('event') === 'schedule') return Response.json({ workflow_runs: [{ id: 456 }] });
     return Response.json({ workflow_runs: [] });
   });
@@ -95,16 +99,17 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
     {...targeted, shift_keys:''}, {...targeted, shift_keys:'BUD1@27:30@123'},
     {...targeted, shift_keys:'BUD1@07:30@123,BUD1@07:30@0'},
   ]) {
-    assert.equal((await post(jobsRequest, 'hub-job-autobooking', inputs, origin, 'courier-day')).status,400);
+    assert.equal((await post(jobsRequest, 'pwa-auto-booking', inputs, origin, 'courier-day')).status,400);
   }
   assert.equal((await post(jobsRequest, 'giriton-auto-booking', targeted, origin, 'courier-day')).status,400);
+  assert.equal((await post(jobsRequest, 'hub-job-autobooking', targeted, origin, 'courier-day')).status,400);
   assert.equal(calls.length, dispatchCount);
-  assert.equal((await post(jobsRequest, 'hub-job-autobooking', targeted, origin, 'courier-day')).status,202);
-  assert.match(calls.at(-1).path,/\/hub-job-autobooking\.yml\/dispatches$/);
+  assert.equal((await post(jobsRequest, 'pwa-auto-booking', targeted, origin, 'courier-day')).status,202);
+  assert.match(calls.at(-1).path,/\/pwa-auto-booking\.yml\/dispatches$/);
   assert.deepEqual(calls.at(-1).body, {ref:'main', inputs:{
-    start_date:'2026-12-17', days:'1', max_courier_days:'1', courier_ids:'1234', dry_run:'false', targeted:'true',
-    approved_shifts:targeted.shift_keys,
+    work_date:'2026-12-17', courier_id:'1234', approved_shifts:targeted.shift_keys, dry_run:'false',
   }});
+  assert.equal((await get(jobsRequest, '?job=pwa-auto-booking&run=234', 'test-token')).status,200);
 });
 
 test('invalid configured token keeps public statuses visible and reports GitHub HTTP 401', async t => {

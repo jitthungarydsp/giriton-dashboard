@@ -117,6 +117,7 @@ def read_candidates(path: Path, courier_day: tuple[str, str] | None = None) -> l
         if courier_day:
             eligible = reason.startswith(("hub_api_rejected_", "api_booking_failed ", "missing_exact_hub_block ",
                                           "hub_block_not_open ", "no_free_slot "))
+            eligible = eligible or reason == "hub_booking_not_started"
         else:
             eligible = reason in {"hub_api_rejected_overlap", "hub_api_rejected_already_assigned"} or reason.startswith("api_booking_failed ")
         if not eligible:

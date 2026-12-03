@@ -247,7 +247,7 @@ async function openScheduleMonthBrief(month, modal=false) {
     const daysByWarehouse=warehouseNames.map(name=>new Map(warehouses[name].map(day=>[day.date,day])));
     const today=scheduleToday();
     const dates=[...new Set(daysByWarehouse.flatMap(days=>[...days.keys()]))].filter(date=>date>today).sort();
-    const renderDay=(day,date,offered)=>day?`
+    const renderDay=(day,date,offered)=>day&&(day.free.length||day.differences.length)?`
       ${day.free.length?`<h4>Szabad kezdések</h4><ul class="schedule-brief-slots">${day.free.map(row=>
         `<li><b>${esc(row.time)}</b> <span>${nf.format(row.slots)} hely</span></li>`).join('')}</ul>`:''}
       ${day.differences.length?`<h4>Hub–MűszakPro eltérések</h4><ul class="schedule-brief-differences">${day.differences.map(row=>{
@@ -267,10 +267,16 @@ async function openScheduleMonthBrief(month, modal=false) {
         const offered=new Set();
         return `<div class="schedule-brief-columns schedule-brief-day">
         <h3>${esc(scheduleDayLabel.format(scheduleDate(date)))}</h3>
-        ${daysByWarehouse.map((days,index)=>`<section class="schedule-brief-warehouse" aria-label="${warehouseNames[index]}">
-          <p class="schedule-brief-warehouse-name">${warehouseNames[index]}</p>${renderDay(days.get(date),date,offered)}</section>`).join('')}
+        ${daysByWarehouse.map((days,index)=>{
+          const warehouse=warehouseNames[index], label=scheduleDayLabel.format(scheduleDate(date));
+          return `<section class="schedule-brief-warehouse" aria-label="${warehouse}">
+            <div class="schedule-brief-warehouse-tools"><p>${warehouse}</p>
+              <button type="button" class="c360-button" data-draft-date="${esc(date)}" data-draft-warehouse="${warehouse}"
+                aria-label="${esc(label)} · ${warehouse} szerkesztése" aria-haspopup="dialog">Szerkesztés</button>
+            </div>${renderDay(days.get(date),date,offered)}</section>`;
+        }).join('')}
       </div>`;
-      }).join('')}`:'<p>A kiválasztott hónap hátralévő napjaira nincs jelzett szabad kezdés vagy névsoreltérés.</p>');
+      }).join('')}`:'<p>A kiválasztott hónap hátralévő részére nincs beosztás.</p>');
   }catch(error){
     if(scheduleMonthBriefRequest===request&&dialog.open)content.textContent=error.message||'A havi beosztás nem tölthető be.';
   }
@@ -330,6 +336,7 @@ function clearSchedule() {
   scheduleMonthBriefRequest=null;
   scheduleBriefMonth=null;
   clearScheduleBooking();
+  $('#schedule-day-draft')?.close();
   clearWorkDock();
   $('#schedule-month-dock').hidden=true;
   scheduleCalendarRefresh=false;

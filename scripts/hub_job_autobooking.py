@@ -12,7 +12,10 @@ import json
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -35,7 +38,7 @@ from scripts.courier_hub_api_book_shift import (  # noqa: E402
     normalize_warehouse_id,
     response_payload,
 )
-from scripts.sync_courier_financial_overview import raise_for_response  # noqa: E402
+from scripts.sync_courier_financial_overview import raise_for_response, refresh_courier_hub_headers  # noqa: E402
 from scripts.sync_courier_hub_master import DEFAULT_BASE_URL, clean_text, int_or_none  # noqa: E402
 
 
@@ -43,6 +46,20 @@ WAREHOUSE_CODE_BY_ID = {
     1: "BUD1",
     2: "BUD2",
 }
+
+
+class HubBookingNotStarted(RuntimeError):
+    pass
+
+
+@lru_cache(maxsize=1)
+def retry_targeted_hub_auth():
+    if os.getenv("HUB_AUTH_MODE") != "cached":
+        return False
+    try:
+        return bool(refresh_courier_hub_headers())
+    except (OSError, TimeoutError, subprocess.TimeoutExpired):
+        return False
 
 
 @dataclass
@@ -710,9 +727,13 @@ def book_one(
             "shift_template_id": int(block.shift_template_id), "courier_id": int(row.courier_id),
         }
         status, message = execute_hub_assignment(item, base, hub_headers())
+        if status == "not_started" and retry_targeted_hub_auth():
+            status, message = execute_hub_assignment(item, base, hub_headers())
         if status == "failed":
             log_result(log_args, "HUB_API_REJECTED_CONFIRMED", message, match_log_payload)
             raise HubApiBookingRejected("confirmed", {})
+        if status == "not_started":
+            raise HubBookingNotStarted(message)
         if status != "succeeded":
             log_result(log_args, "HUB_AUTOBOOK_UNCERTAIN", message, match_log_payload)
             raise RuntimeError(message)
@@ -794,6 +815,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--courier-day", action="store_true")
     parser.add_argument("--approved-shifts", default="")
+    parser.add_argument("--hub-unavailable", action="store_true")
     parser.add_argument("--live", action="store_true")
     return parser.parse_args()
 
@@ -817,7 +839,9 @@ def run_exact_bookings(rows, blocks, existing_subscriptions, args, dry_run):
             skipped_rows += 1
             print(f"HUB_JOB_AUTOBOOKING_SKIP date={row.work_date} courier={row.courier_id} warehouse={row.warehouse} muszakpro_slot={row.shift_start} reason=already_booked", flush=True)
             continue
-        if block is None:
+        if getattr(args, "hub_unavailable", False):
+            reason = "hub_booking_not_started"
+        elif block is None:
             reason = f"missing_exact_hub_block {row.warehouse} {row.shift_start}"
         elif block.status and block.status != "OPEN":
             reason = f"hub_block_not_open {block.block_key} status={block.status}"
@@ -841,6 +865,8 @@ def run_exact_bookings(rows, blocks, existing_subscriptions, args, dry_run):
             failed_rows += 1
             if isinstance(exc, HubApiBookingRejected):
                 reason = f"hub_api_rejected_{exc.reason}"
+            elif verify and isinstance(exc, HubBookingNotStarted):
+                reason = "hub_booking_not_started"
             elif verify:
                 reason = "hub_assignment_uncertain"
             else:
@@ -878,6 +904,8 @@ def main() -> int:
     target_ids = {int(parsed) for value in re.split(r"[\s,;]+", clean_text(args.courier_ids)) if (parsed := int_or_none(value))}
     resolve_sheet_identity = None
     approved = {}
+    if args.hub_unavailable and (not args.courier_day or not args.approved_shifts):
+        raise SystemExit("Hub-kapcsolat nélkül csak jóváhagyott célzott műszakok küldhetők a Giritonba.")
     if args.courier_day:
         if args.days != 1 or args.max_courier_days != 1 or not re.fullmatch(r"[1-9]\d{0,11}", args.courier_ids):
             raise SystemExit("A célzott foglaláshoz pontosan egy nap és egy futár szükséges.")
@@ -908,12 +936,13 @@ def main() -> int:
         rows = [row for row in rows if row.work_date == start_date.isoformat()]
         if not rows:
             raise SystemExit("A kiválasztott futárhoz és naphoz nincs azonosítható aktív MűszakPro-foglalás.")
-    blocks = read_hub_blocks(start_date, end_date, args.dsp_id, args.source_limit)
+    blocks = {} if args.hub_unavailable else read_hub_blocks(start_date, end_date, args.dsp_id, args.source_limit)
     existing = read_existing_subscriptions(start_date, end_date, args.dsp_id, args.source_limit, fresh_only=args.courier_day)
     if approved:
         rows = [row for row in rows if (row.warehouse, row.shift_start[:5]) in approved]
         if {(row.warehouse, row.shift_start[:5]) for row in rows} != approved.keys():
             raise SystemExit("A jóváhagyott MűszakPro-lista megváltozott. Kérj új előnézetet.")
+    if approved and not args.hub_unavailable:
         for row in rows:
             if (row.work_date, row.courier_id, row.warehouse, row.shift_start) in existing:
                 continue

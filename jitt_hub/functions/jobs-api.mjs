@@ -187,8 +187,7 @@ function courierDayInputs(supplied) {
   const shifts = raw.split(',');
   if (shifts.length > 100 || shifts.some(shift => !/^BUD[12]@(?:[01]\d|2[0-3]):[0-5]\d@(?:0|[1-9]\d{0,14})$/.test(shift)) ||
       new Set(shifts.map(shift => shift.slice(0,10))).size !== shifts.length) return null;
-  return {start_date:inputs.work_date, days:'1', max_courier_days:'1', courier_ids:inputs.courier_id,
-    dry_run:'false', targeted:'true', approved_shifts:raw};
+  return {work_date:inputs.work_date, courier_id:inputs.courier_id, approved_shifts:raw, dry_run:'false'};
 }
 
 export async function jobsRequest(request, url, env, respond) {
@@ -223,7 +222,7 @@ export async function jobsRequest(request, url, env, respond) {
   const selected = catalogById.get(payload?.job);
   if (!selected || selected.unavailable) return respond({ error: 'Ez a job innen nem indítható.' }, 400);
   const targeted = payload.scope === 'courier-day';
-  if ((payload.scope !== undefined && !targeted) || (targeted && selected.id !== 'hub-job-autobooking')) {
+  if ((payload.scope !== undefined && !targeted) || (targeted && selected.id !== 'pwa-auto-booking')) {
     return respond({error:'Érvénytelen foglalási hatókör.'},400);
   }
   const inputs = targeted ? courierDayInputs(payload.inputs) : dispatchInputs(selected, payload.inputs);

@@ -1,4 +1,4 @@
-const scheduleBookingJob = 'hub-job-autobooking';
+const scheduleBookingJob = 'pwa-auto-booking';
 let scheduleBookingRun = null;
 let scheduleBookingTimer = null;
 let scheduleBookingRequest = 0;
@@ -144,7 +144,7 @@ async function startScheduleBooking(event) {
       body:JSON.stringify({job:scheduleBookingJob, scope:'courier-day', inputs})});
     if (sequence !== scheduleBookingRequest) return;
     scheduleBookingRun = run;
-    link.href = run?.url || 'https://github.com/jitthungarydsp/giriton-dashboard/actions/workflows/hub-job-autobooking.yml';
+    link.href = run?.url || 'https://github.com/jitthungarydsp/giriton-dashboard/actions/workflows/pwa-auto-booking.yml';
     link.hidden = false;
     status.textContent = run ? 'Indítás elfogadva. A foglalási futás várakozik.' :
       'Indítás elfogadva. A futás a GitHub futáslistájában követhető.';

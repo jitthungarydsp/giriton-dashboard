@@ -33,7 +33,7 @@ class ExactRowBookingTest(unittest.TestCase):
     def block(self, start, free=1):
         return SimpleNamespace(slot_from=start, status='OPEN', free_slots=free, block_key=start, shift_template_id=1)
 
-    def run_rows(self, rows, blocks, book=None, dry_run=False, existing=(), courier_day=False):
+    def run_rows(self, rows, blocks, book=None, dry_run=False, existing=(), courier_day=False, hub_unavailable=False):
         calls = []
         def booking(row, block, **kw):
             calls.append((row.shift_start, block.slot_from, kw))
@@ -44,10 +44,11 @@ class ExactRowBookingTest(unittest.TestCase):
                      'muszakpro_shift_start': rows[0].shift_start,
                      'hub_slot_from': matches[0][1].slot_from if matches else '', 'match_diff_minutes': 0}]
         ns = {'defaultdict': defaultdict, 'parse_timestamp': str, 'book_one': booking,
-              'HubApiBookingRejected': Rejected, 'failure_records_for_group': failures}
+              'HubApiBookingRejected': Rejected, 'HubBookingNotStarted': ValueError, 'failure_records_for_group': failures}
         functions('scripts/hub_job_autobooking.py', {'run_exact_bookings'}, ns)
         keyed = {('2026-11-03', 'BUD1', block.slot_from): block for block in blocks}
-        args = SimpleNamespace(max_courier_days=300, base_url='invalid', dsp_id=8, courier_day=courier_day)
+        args = SimpleNamespace(max_courier_days=300, base_url='invalid', dsp_id=8,
+                               courier_day=courier_day, hub_unavailable=hub_unavailable)
         with redirect_stdout(io.StringIO()):
             result = ns['run_exact_bookings'](rows, keyed, set(existing), args, dry_run)
         return result, calls
@@ -82,6 +83,21 @@ class ExactRowBookingTest(unittest.TestCase):
             p.write_text(json.dumps(result['failure_records']), encoding='utf-8')
             candidates = ns['read_candidates'](p, ('2026-11-03', '7440'))
         self.assertEqual([row['shift_start'] for row in candidates], ['09:00:00'])
+
+    def test_targeted_unavailable_hub_sends_only_unbooked_rows_to_fallback(self):
+        starts = ['05:00:00', '09:00:00']
+        result, calls = self.run_rows([self.row(s) for s in starts], [self.block(s) for s in starts],
+                                      existing=[('2026-11-03', 7440, 'BUD1', starts[0])],
+                                      courier_day=True, hub_unavailable=True)
+        self.assertEqual(calls, [])
+        self.assertEqual([row['reason'] for row in result['failure_records']], ['hub_booking_not_started'])
+        ns = {'json': json, 'Path': Path, 're': re}
+        functions('scripts/run_giriton_overlap_fallback.py', {'clean', 'read_candidates'}, ns)
+        with TemporaryDirectory() as directory:
+            p = Path(directory) / 'failures.json'
+            p.write_text(json.dumps(result['failure_records']), encoding='utf-8')
+            candidates = ns['read_candidates'](p, ('2026-11-03', '7440'))
+        self.assertEqual([row['shift_start'] for row in candidates], [starts[1]])
 
     def test_one_full_shift_does_not_block_another_shift(self):
         result, calls = self.run_rows([self.row('05:00:00'), self.row('09:00:00')], [self.block('05:00:00', 0), self.block('09:00:00')])
