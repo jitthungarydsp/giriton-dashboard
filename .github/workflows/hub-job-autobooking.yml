@@ -2,23 +2,6 @@ name: HUB_JOB_AUTOBOOKING
 run-name: ${{ inputs.targeted && 'Célzott Hub–Giriton foglalás' || 'HUB_JOB_AUTOBOOKING' }}
 
 on:
-  workflow_call:
-    inputs:
-      targeted:
-        type: boolean
-        required: true
-      start_date:
-        type: string
-        required: true
-      courier_ids:
-        type: string
-        required: true
-      approved_shifts:
-        type: string
-        required: true
-      dry_run:
-        type: string
-        default: "false"
   workflow_dispatch:
     inputs:
       targeted:
