@@ -215,15 +215,23 @@ function renderScheduleCourierCalendar() {
 }
 
 let scheduleMonthBriefRequest=null;
+let scheduleBriefMonth=null;
 
-async function openScheduleMonthBrief(month) {
+async function openScheduleMonthBrief(month, modal=false) {
   const dialog=$('#schedule-month-brief'),content=$('#schedule-month-brief-content');
-  if(!dialog||dialog.open)return;
+  if(dialog.open && scheduleBriefMonth===month)return;
+  scheduleBriefMonth=month;
   const request={};
   scheduleMonthBriefRequest=request;
-  $('#schedule-month-brief-title').textContent='Havi beosztás · '+scheduleMonthLabel.format(scheduleDate(month+'-01'));
+  const title='Havi beosztás · '+scheduleMonthLabel.format(scheduleDate(month+'-01'));
+  $('#schedule-month-brief-title').textContent=title;
+  $('#schedule-month-dock-title').textContent=title;
   content.textContent='A havi beosztás betöltése…';
-  dialog.showModal();
+  $('#schedule-month-dock').hidden=true;
+  if (!dialog.open) {
+    if (modal) dialog.showModal();
+    else dialog.show();
+  }
   try{
     const {warehouses,generatedAt}=await api('/api/schedule-month-brief?'+new URLSearchParams({month}));
     if(scheduleMonthBriefRequest!==request||!dialog.open)return;
@@ -248,8 +256,65 @@ async function openScheduleMonthBrief(month) {
 }
 
 function openScheduleView() {
-  openScheduleDailyTasks();
+  if (!scheduleBriefMonth) openSelectedScheduleMonthBrief(true);
   return openSchedule();
+}
+
+function openSelectedScheduleMonthBrief(modal=false) {
+  return openScheduleMonthBrief((scheduleState.day || scheduleToday()).slice(0,7),modal);
+}
+
+function bindScheduleMonthDock() {
+  const dialog=$('#schedule-month-brief'),dock=$('#schedule-month-dock');
+  let drag=null;
+  let moved=false;
+  const placeDock=(left,top)=>{
+    const margin=8;
+    const fit=(value,available)=>Math.max(margin,Math.min(value,available-margin));
+    dock.style.inset=fit(top,document.documentElement.clientHeight-dock.offsetHeight)+'px auto auto '+
+      fit(left,document.documentElement.clientWidth-dock.offsetWidth)+'px';
+  };
+  const collapse=()=>{
+    dialog.close();
+    dock.hidden=false;
+    if (dock.style.inset) {
+      const {left,top}=dock.getBoundingClientRect();
+      placeDock(left,top);
+    }
+    dock.focus({preventScroll:true});
+  };
+  $('#schedule-month-collapse').addEventListener('click',collapse);
+  dialog.addEventListener('cancel',event=>{
+    event.preventDefault();
+    collapse();
+  });
+  dock.addEventListener('pointerdown',event=>{
+    if (!event.isPrimary || event.button!==0) return;
+    const {left,top}=dock.getBoundingClientRect();
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,left,top};
+    moved=false;
+    dock.setPointerCapture(event.pointerId);
+  });
+  dock.addEventListener('pointermove',event=>{
+    if (drag?.id!==event.pointerId) return;
+    const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+    if (!moved && Math.hypot(dx,dy)<5) return;
+    moved=true;
+    dock.dataset.dragging='';
+    placeDock(drag.left+dx,drag.top+dy);
+  });
+  dock.addEventListener('lostpointercapture',()=>{
+    drag=null;
+    delete dock.dataset.dragging;
+  });
+  dock.addEventListener('click',event=>{
+    if (!moved || event.detail===0) openScheduleMonthBrief(scheduleBriefMonth);
+  });
+  window.addEventListener('resize',()=>{
+    if (dock.hidden || !dock.style.inset) return;
+    const {left,top}=dock.getBoundingClientRect();
+    placeDock(left,top);
+  });
 }
 
 async function openSchedule(force=false) {
@@ -295,7 +360,11 @@ async function openSchedule(force=false) {
 
 function clearSchedule() {
   scheduleMonthBriefRequest=null;
+  scheduleBriefMonth=null;
   $('#schedule-month-brief')?.close();
+  const dock=$('#schedule-month-dock');
+  dock.hidden=true;
+  dock.style.removeProperty('inset');
   scheduleCalendarRefresh=false;
   clearTimeout(scheduleCalendarRequest?.timer);
   scheduleCalendarRequest=null;
@@ -357,11 +426,8 @@ async function openScheduleLog(index) {
 }
 
 document.addEventListener('DOMContentLoaded',()=>{
-  $('#schedule-daily-open').addEventListener('click',openScheduleDailyTasks);
-  $('#schedule-daily-month').addEventListener('click',()=>{
-    closeScheduleDailyTasks();
-    openScheduleMonthBrief((scheduleState.day||scheduleToday()).slice(0,7));
-  });
+  bindScheduleMonthDock();
+  $('#schedule-month-open').addEventListener('click',()=>openSelectedScheduleMonthBrief());
   $('#schedule-month').addEventListener('change',event=>{
     const month=event.target.value;
     if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return;

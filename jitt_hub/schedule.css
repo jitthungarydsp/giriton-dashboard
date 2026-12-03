@@ -132,12 +132,31 @@
   .schedule-courier-weekday,.schedule-courier-outside,.schedule-courier-date:not(:has(button)){display:none}
 }
 
-#schedule-month-brief{width:min(1440px,calc(100vw - 2rem));max-width:calc(100vw - 2rem);max-height:calc(100dvh - 2rem);padding:1.15rem;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:.8rem;background:var(--panel,Canvas);color:var(--text,CanvasText);box-sizing:border-box}
+#schedule-month-brief,
+#schedule-month-dock {
+  --card:#151622; --ink:#f0f0fa; --line:#2d2f44; --blue:#c3b4ff; --jitt-sub:#a9aec7;
+  color-scheme:dark; background:#0e0f19; color:var(--ink); border:1px solid var(--line);
+  border-radius:.8rem; box-sizing:border-box; font:13px/1.46 Inter,system-ui,sans-serif;
+}
+#schedule-month-brief{width:min(1440px,calc(100vw - 2rem));max-width:calc(100vw - 2rem);max-height:calc(100dvh - 2rem);padding:1.15rem}
 #schedule-month-brief::backdrop{background:#0009}
 #schedule-month-brief[open]{display:flex;flex-direction:column;gap:.8rem}
+#schedule-month-brief[open]:not(:modal),
+#schedule-month-dock {
+  position:fixed; z-index:40; inset:auto 1rem 1rem auto; margin:0;
+  box-shadow:0 .4rem 1.4rem #0007;
+}
+#schedule-month-brief[open]:not(:modal){width:min(900px,calc(100vw - 2rem));max-height:70dvh}
+#schedule-month-dock:not([hidden]) {
+  display:flex; align-items:center; gap:1rem; min-height:44px; max-width:calc(100vw - 2rem);
+  padding:.55rem .85rem; font-weight:650; cursor:grab; touch-action:none; user-select:none;
+}
+#schedule-month-dock[data-dragging]{cursor:grabbing}
+#schedule-month-brief h2{font-size:15px}
 #schedule-month-brief h2,#schedule-month-brief h3{margin:0}
 #schedule-month-brief-content{overflow:auto;min-height:0}
-#schedule-month-brief form{display:flex;justify-content:flex-end;margin:0}
+#schedule-month-brief footer{display:flex;justify-content:flex-end;margin:0}
+#schedule-month-brief .schedule-summary{color:var(--jitt-sub);margin:0 0 .6rem}
 .schedule-brief-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1rem}
 .schedule-brief-head,.schedule-brief-day{padding-block:.65rem;border-bottom:1px solid color-mix(in srgb,currentColor 18%,transparent)}
 .schedule-brief-day{overflow-wrap:anywhere}
