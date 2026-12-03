@@ -12,6 +12,10 @@ function draftInterval(slot) {
   return [day + start, day + end + (end < start ? 1440 : 0)];
 }
 
+function draftFreePlaces(slot, assignedCount) {
+  return slot.accepts ? Math.max(0, slot.capacity - assignedCount) : 0;
+}
+
 function draftMoveProblem(draft, card, target, gap) {
   if (target === card.slot) return 'A futár már itt van.';
   if (target === 'bench') return '';
@@ -20,7 +24,7 @@ function draftMoveProblem(draft, card, target, gap) {
   if (!slot?.accepts) return 'Ez a műszak nem fogad áthelyezést.';
   const assigned = draft.cards.filter(other => other.slot === target);
   if (assigned.some(other => other.person === card.person)) return 'A futár már ebben a műszakban van.';
-  if (assigned.length >= slot.capacity) return 'A műszak megtelt.';
+  if (!draftFreePlaces(slot, assigned.length)) return 'A műszak megtelt.';
   const range = draftInterval(slot);
   if (!range) return 'A műszak vége nem ismert.';
   const otherSlots = draft.cards.filter(other => other !== card && other.person === card.person && other.slot !== 'bench')
@@ -55,17 +59,37 @@ function renderScheduleDraft() {
   }
   $('#schedule-draft-slots').innerHTML = [...slots.values()].map(slot => {
     const people = bySlot.get(slot.id);
-    return `<section class="schedule-draft-slot" data-draft-zone="${esc(slot.id)}">
+    const free = draftFreePlaces(slot, people.length);
+    return `<section class="schedule-draft-slot" data-draft-zone="${esc(slot.id)}" data-free-places="${free}">
       <button type="button" class="schedule-draft-target" data-draft-target="${esc(slot.id)}">
         <strong>${esc(slot.start || '—')}${slot.end ? '–'+esc(slot.end) : ''}</strong>
         <span>${esc(slot.name)}</span><small>${people.length}${slot.capacity ? ' / '+slot.capacity : ''} futár</small>
+        ${free ? `<b class="schedule-draft-free-label">${free} szabad hely</b>`
+          : `<small class="schedule-draft-slot-state">${slot.accepts && slot.capacity > 0 ? 'Betelt' : 'Nem foglalható'}</small>`}
       </button>
       <div class="schedule-draft-people">${chips(people)}</div>
     </section>`;
-  }).join('') || '<p>Erre a napra nincs műszak.</p>';
+  }).join('') + '<p id="schedule-draft-empty-slots" hidden></p>';
   dialog.querySelector('[data-draft-park]').disabled = bench.length === cards.length;
   dialog.querySelector('[data-draft-reset]').disabled = !cards.some(card => card.slot !== card.original);
+  filterScheduleDraft();
   highlightScheduleDraft();
+}
+
+function filterScheduleDraft() {
+  const slots = $('#schedule-draft-slots');
+  const freeOnly = $('#schedule-draft-free-only').checked;
+  const all = slots.querySelectorAll('[data-free-places]');
+  let free = 0;
+  for (const slot of all) {
+    const hasFree = Number(slot.dataset.freePlaces) > 0;
+    if (hasFree) free++;
+    slot.hidden = freeOnly && !hasFree;
+  }
+  $('#schedule-draft-free-count').textContent = `(${free})`;
+  const empty = $('#schedule-draft-empty-slots');
+  empty.hidden = freeOnly ? free > 0 : all.length > 0;
+  empty.textContent = freeOnly ? 'A tervezetben nincs szabad műszak.' : 'Erre a napra nincs műszak.';
 }
 
 function highlightScheduleDraft() {
@@ -122,6 +146,10 @@ async function openScheduleDraft(button) {
   dialog.querySelector('[data-draft-park]').disabled = true;
   dialog.querySelector('[data-draft-reset]').disabled = true;
   $('#schedule-draft-gap').value = '0';
+  const freeOnly = $('#schedule-draft-free-only');
+  freeOnly.disabled = true;
+  freeOnly.checked = false;
+  $('#schedule-draft-free-count').textContent = '';
   $('#schedule-draft-title').textContent = `${scheduleDayLabel.format(scheduleDate(date))} · ${warehouse} szerkesztése`;
   draftStatus('A napi beosztás betöltése…');
   dialog.showModal();
@@ -136,6 +164,7 @@ async function openScheduleDraft(button) {
     })));
     state.cards.forEach((card,index) => { card.id = String(index); });
     renderScheduleDraft();
+    freeOnly.disabled = false;
     board.hidden = false;
     draftStatus('');
   } catch (error) {
@@ -157,6 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
     board.hidden = true;
   });
   $('#schedule-draft-gap').addEventListener('input', highlightScheduleDraft);
+  $('#schedule-draft-free-only').addEventListener('change', filterScheduleDraft);
   dialog.querySelector('[data-draft-park]').onclick = () => {
     for (const card of scheduleDraft.cards) card.slot = 'bench';
     scheduleDraft.selected = null;

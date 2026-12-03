@@ -13,7 +13,8 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
   const anna = {id:'id:123',name:'Teszt Anna'};
   const slot = (id,start,end,people=[]) => ({id,date,start,end,name:'Műszak',capacity:1,accepts:true,people});
   const slots = [slot('early','06:00','10:00',[anna]),slot('near','10:30','13:30'),
-    slot('late','13:00','16:00',[anna]),slot('evening','18:00','21:00'),slot('night','19:00','23:45')];
+    slot('late','13:00','16:00',[anna]),slot('evening','18:00','21:00'),slot('night','19:00','23:45'),
+    {...slot('closed','20:00','23:00'),accepts:false}];
   try {
     for (const width of [1280,390]) {
       const page = await browser.newPage({viewport:{width,height:800}});
@@ -48,6 +49,14 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
       const target=id=>editor.locator(`[data-draft-target="${id}"]`);
       const person=id=>zone(id).getByRole('button',{name:'Teszt Anna',exact:true});
       await person('late').waitFor();
+      const freeOnly=editor.getByRole('checkbox',{name:/Csak szabad műszakok/});
+      assert.match(await zone('near').textContent(),/1 szabad hely/);
+      assert.match(await zone('closed').textContent(),/Nem foglalható/);
+      await freeOnly.check();
+      assert.equal(await editor.locator('.schedule-draft-slot:visible').count(),3);
+      assert.equal(await zone('early').isVisible(),false);
+      assert.equal(await zone('closed').isVisible(),false);
+      await freeOnly.uncheck();
       await editor.getByLabel('Műszakok közötti pihenő (perc)').fill('60');
       await person('late').click();
       assert.equal(await zone('near').getAttribute('data-draft-valid'),'no');
@@ -60,7 +69,13 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
       if(width>600)await person('late').dragTo(target('evening'));
       else await target('evening').click();
       assert.equal(await person('evening').count(),1);
+      assert.match(await zone('late').textContent(),/1 szabad hely/);
+      assert.match(await zone('evening').textContent(),/Betelt/);
+      await freeOnly.check();
+      assert.equal(await zone('late').isVisible(),true);
+      assert.equal(await zone('evening').isVisible(),false);
       await editor.getByRole('button',{name:'Mindenki a kispadra'}).click();
+      assert.equal(await editor.locator('.schedule-draft-slot:visible').count(),5);
       assert.equal(await target('bench').count(),2);
       assert.deepEqual(await target('bench').allTextContents(),['Kispad · 2','Kispad · 2']);
       await editor.getByRole('button',{name:'Bezárás'}).click();

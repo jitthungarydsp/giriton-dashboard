@@ -61,7 +61,7 @@
     #database-results td,#database-fields{overflow-wrap:anywhere}#database-status{margin:8px 0}#database-fields .c360-pair b{white-space:pre-wrap}
   </style>
   <link rel="stylesheet" href="/courier360-dashboard.css">
-  <link rel="stylesheet" href="/schedule.css?v=day-draft">
+  <link rel="stylesheet" href="/schedule.css?v=day-draft-free">
   <link rel="stylesheet" href="/jobs.css?v=4">
 </head>
 <body>
@@ -321,6 +321,7 @@
         <label>Műszakok közötti pihenő (perc)
           <input id="schedule-draft-gap" type="number" min="0" max="1440" step="1" value="0" required>
         </label>
+        <label><input id="schedule-draft-free-only" type="checkbox" disabled> Csak szabad műszakok <span id="schedule-draft-free-count"></span></label>
         <button type="button" class="c360-button" data-draft-park disabled>Mindenki a kispadra</button>
         <button type="button" class="c360-button" data-draft-reset disabled>Eredeti beosztás</button>
       </div>
@@ -399,7 +400,7 @@
   <script src="/work-dock.js?v=monthly-absences"></script>
   <script src="/daily-tasks.js?v=work-dock"></script>
   <script src="/schedule.js?v=day-draft"></script>
-  <script src="/schedule-day-draft.js?v=1"></script>
+  <script src="/schedule-day-draft.js?v=2"></script>
   <script src="/schedule-booking.js?v=pwa-auto-booking"></script>
   <script src="/database-search.js"></script>
   <script src="/vehicle-comparison.js?v=courier-id-search" defer></script>

@@ -265,7 +265,8 @@
 #schedule-day-draft p{margin:0;color:var(--jitt-sub)}
 #schedule-draft-status:empty{display:none}
 .schedule-draft-toolbar label{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem}
-.schedule-draft-toolbar input{width:5.7rem;padding:.42rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:.4rem;font:inherit}
+.schedule-draft-toolbar input[type="number"]{width:5.7rem;padding:.42rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:.4rem;font:inherit}
+.schedule-draft-toolbar input[type="checkbox"]{accent-color:var(--blue)}
 #schedule-draft-board:not([hidden]){display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:.6rem;min-height:0}
 #schedule-draft-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.5rem;overflow:auto;align-content:start}
 .schedule-draft-slot,.schedule-draft-bench{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:.55rem;padding:.45rem}
@@ -280,5 +281,8 @@
 .schedule-draft-person{display:inline-block;padding:.28rem .4rem;background:#252744;border-color:#393c5d;overflow-wrap:anywhere;cursor:grab}
 .schedule-draft-person small{color:var(--jitt-sub)}
 .schedule-draft-person[aria-pressed="true"]{border-color:var(--blue)}
+.schedule-draft-slot[data-free-places]:not([data-free-places="0"],[data-draft-valid="yes"]){border-color:#47715e}
+.schedule-draft-free-label{flex-basis:max-content;padding:.05rem .35rem;border-radius:.28rem;background:#19352b;color:#ace4c5;font-size:.81rem}
+.schedule-draft-target .schedule-draft-slot-state{margin-left:0}
 [data-draft-valid="yes"]{border-color:#6db28e;background:#17352a}
 [data-draft-valid="no"]>.schedule-draft-target{color:var(--jitt-sub);cursor:not-allowed}
