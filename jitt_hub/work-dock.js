@@ -78,6 +78,7 @@ function openOperationalPanel() {
 
 document.addEventListener('DOMContentLoaded', () => {
   const dock = $('#work-dock');
+  const pinned = $('#c360-pinned');
   const panels = [
     ['#daily-task-dock', openDailyTasksPanel],
     ['#operational-dock', openOperationalPanel],
@@ -88,7 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const placeDock = (left, top) => {
     const margin = 8;
     const fit = (value, available) => Math.max(margin, Math.min(value, available - margin));
-    dock.style.inset = fit(top, document.documentElement.clientHeight - dock.offsetHeight) + 'px auto auto ' +
+    dock.style.inset = fit(top, document.documentElement.clientHeight - dock.offsetHeight - pinned.offsetHeight) + 'px auto auto ' +
       fit(left, document.documentElement.clientWidth - dock.offsetWidth) + 'px';
   };
   const fitDock = () => {
@@ -96,7 +97,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const {left, top} = dock.getBoundingClientRect();
     placeDock(left, top);
   };
-  new ResizeObserver(fitDock).observe(dock);
+  const resizeObserver=new ResizeObserver(fitDock);
+  resizeObserver.observe(dock);
+  resizeObserver.observe(pinned);
   window.addEventListener('resize', fitDock);
   for (const [selector, open] of panels) {
     const button = $(selector);

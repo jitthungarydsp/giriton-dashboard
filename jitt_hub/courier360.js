@@ -1,5 +1,46 @@
 /* Read-only courier detail. Operational day and settlement month are independent. */
 const courier360State={id:null,tab:'live',date:null,month:null,payload:null,sequence:0,previousScroll:0,backLabel:'Vissza a futárlistához'};
+const c360PinnedCouriers = new Map();
+
+function rememberPinnedCourier() {
+  const {id, date, month, tab}=courier360State;
+  const pinned=c360PinnedCouriers.get(id);
+  if(pinned && !$('#courier360-page').hidden) Object.assign(pinned,{date,month,tab});
+}
+
+function updatePinnedCourierSelection() {
+  const active=$('#courier360-page').hidden ? '' : courier360State.id;
+  for(const button of $$('[data-c360-open-pinned]')) {
+    button.setAttribute('aria-current',String(button.dataset.c360OpenPinned===active));
+  }
+}
+
+function renderPinnedCouriers() {
+  const bar=$('#c360-pinned');
+  bar.hidden=c360PinnedCouriers.size===0;
+  bar.innerHTML=[...c360PinnedCouriers].map(([id,courier])=>`
+    <div class="c360-pinned-entry">
+      <button type="button" class="c360-button" data-c360-open-pinned="${esc(id)}" aria-label="${esc(courier.name)} (#${esc(id)}) profiljának megnyitása"><span>${esc(courier.name)}</span> <small>#${esc(id)}</small></button>
+      <button type="button" class="c360-button" data-c360-remove-pinned="${esc(id)}" aria-label="${esc(courier.name)} (#${esc(id)}) profiljának bezárása">×</button>
+    </div>`).join('');
+  updatePinnedCourierSelection();
+}
+
+function clearPinnedCouriers() {
+  c360PinnedCouriers.clear();
+  renderPinnedCouriers();
+}
+
+function pinCurrentCourier() {
+  const {id,payload}=courier360State;
+  if(String(payload?.courier?.id)!==id || $('#courier360-page').hidden)return;
+  c360PinnedCouriers.set(id,{name:payload.courier.name || 'Futár'});
+  closeCourier360();
+  renderPinnedCouriers();
+  const pinnedButton=$(`[data-c360-open-pinned="${CSS.escape(id)}"]`);
+  pinnedButton?.scrollIntoView({block:'nearest',inline:'nearest'});
+  pinnedButton?.focus({preventScroll:true});
+}
 const c360Today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const c360OperationalMonth = () => courier360State.operationalMonth || c360Today().slice(0,7);
 function c360DefaultDayForMonth(month,today=c360Today()) {
@@ -519,10 +560,11 @@ function c360SearchControls(id, placeholder = 'Futár, Courier ID, rendszám, t�
   </div>`;
 }
 
-function c360Header(loading = false) {
+function c360Header(loading = false, profile = false) {
   return `<div class="c360-head" data-c360-search-area>
     <button type="button" class="c360-button" data-c360-close>← ${esc(courier360State.backLabel)}</button>
     ${c360SearchControls('c360-search')}
+    ${profile ? `<button type="button" class="c360-button c360-pin" data-c360-pin>${c360PinnedCouriers.has(courier360State.id) ? 'Összecsukás alulra' : 'Rögzítés alul'}</button>` : ''}
     <button type="button" class="c360-button c360-refresh" data-c360-refresh ${loading ? 'disabled' : ''}>Frissítés</button>
   </div>`;
 }
@@ -987,9 +1029,11 @@ async function c360OpenDay(button) {
 
 async function c360SwitchCourier(id, form, vehicle = false) {
   if (vehicle && form?.id === 'attendance-c360-search') return openAttendanceCourier(id,'cars');
+  if (form?.id !== 'attendance-c360-search') rememberPinnedCourier();
   if (vehicle) courier360State.tab='cars';
   if (form?.id === 'attendance-c360-search') return openAttendanceCourier(id);
   courier360State.id = String(id);
+  updatePinnedCourierSelection();
   await loadCourier360();
   if (!$('#courier360-page').hidden && courier360State.id === String(id) && document.activeElement === document.body) {
     $('#c360-search-input').focus();
@@ -1023,7 +1067,7 @@ function c360SelectTab(tab) {
 function renderCourier360(){
   const p=courier360State.payload;if(!p)return;
   const root=$('#courier360-page');
-  root.innerHTML=`${c360Header()}
+  root.innerHTML=`${c360Header(false,true)}
     <header class="c360-identity"><div><p class="crumb">FUTÁR 360°</p><h2>${esc(p.courier.name)}</h2></div>
       <div class="c360-controls"><label>Operatív nap <input type="date" id="c360-date" value="${esc(courier360State.date)}"></label><button type="button" class="c360-button" data-c360-yesterday>Tegnap</button><label>Operatív hónap <input type="month" id="c360-operational-month" value="${esc(c360OperationalMonth())}"></label><label>Elszámolási hónap <input type="month" id="c360-month" value="${esc(courier360State.month)}"></label></div></header>
     <nav class="c360-tabs" aria-label="Futáradatok">${c360Tabs.map(([key,label])=>`<button type="button" class="c360-tab ${courier360State.tab===key?'active':''}" aria-pressed="${courier360State.tab===key}" data-c360-go="${key}">${label}</button>`).join('')}</nav>
@@ -1102,8 +1146,9 @@ async function c360RefreshPerformance() {
 }
 
 async function openCourier360(id,{date,month,tab,backLabel='Vissza a futárlistához'}={}){
+  rememberPinnedCourier();
   const isNew=courier360State.id!==String(id);
-  courier360State.previousScroll=window.scrollY;
+  if($('#courier360-page').hidden)courier360State.previousScroll=window.scrollY;
   courier360State.id=String(id);if(isNew){courier360State.tab='live';courier360State.date=c360DefaultDayForMonth(c360OperationalMonth())}
   if(date){
     courier360State.date=date;
@@ -1114,6 +1159,7 @@ async function openCourier360(id,{date,month,tab,backLabel='Vissza a futárlist�
   if(tab)courier360State.tab=tab;
   courier360State.backLabel=backLabel;
   $('#courier360-page').hidden=false;$('#app').classList.add('courier360-open');window.scrollTo(0,0);
+  updatePinnedCourierSelection();
   if (!c360LiveTimer) c360LiveTimer=setInterval(()=>{c360RefreshLive();c360RefreshPerformance()},30000);
   await loadCourier360();
 }
@@ -1133,8 +1179,29 @@ async function loadCourier360({search=''}={}){
     }
   }catch(error){if(sequence!==courier360State.sequence)return;$('#courier360-page').innerHTML=`${c360Header()}<div class="notice" role="alert">${esc(error.message)}</div>`}
 }
-function closeCourier360(){courier360State.sequence++;clearInterval(c360LiveTimer);c360LiveTimer=null;c360CalendarShifts=null;c360DayOpener=null;$('#c360-route-dialog')?.close();$('#c360-performance-dialog')?.close();$('#c360-day-dialog')?.close();$('#courier360-page').hidden=true;$('#app').classList.remove('courier360-open');window.scrollTo(0,courier360State.previousScroll)}
+function closeCourier360(){rememberPinnedCourier();courier360State.sequence++;clearInterval(c360LiveTimer);c360LiveTimer=null;c360CalendarShifts=null;c360DayOpener=null;$('#c360-route-dialog')?.close();$('#c360-performance-dialog')?.close();$('#c360-day-dialog')?.close();$('#courier360-page').hidden=true;$('#app').classList.remove('courier360-open');updatePinnedCourierSelection();window.scrollTo(0,courier360State.previousScroll)}
 document.addEventListener('click',event=>{
+  if(event.target.closest('[data-c360-pin]')){pinCurrentCourier();return}
+  const pinned=event.target.closest('[data-c360-open-pinned]');
+  if(pinned){
+    const id=pinned.dataset.c360OpenPinned, courier=c360PinnedCouriers.get(id);
+    if(courier && ($('#courier360-page').hidden || courier360State.id!==id)) {
+      openCourier360(id,{...courier,backLabel:'Vissza az előző nézethez'});
+    }
+    return;
+  }
+  const removePinned=event.target.closest('[data-c360-remove-pinned]');
+  if(removePinned){
+    const id=removePinned.dataset.c360RemovePinned;
+    const ids=[...c360PinnedCouriers.keys()];
+    const next=ids[ids.indexOf(id)+1] ?? ids[ids.indexOf(id)-1];
+    c360PinnedCouriers.delete(id);
+    if(!$('#courier360-page').hidden && courier360State.id===id)closeCourier360();
+    renderPinnedCouriers();
+    const focus=next ? $(`[data-c360-remove-pinned="${CSS.escape(next)}"]`) : $('[data-c360-pin], .nav button.active');
+    focus?.focus({preventScroll:true});
+    return;
+  }
   const open=event.target.closest('[data-open-courier]');if(open){openCourier360(open.dataset.openCourier);return}
   if(event.target.closest('[data-c360-close]')){closeCourier360();return}
   if(event.target.closest('[data-c360-yesterday]')){
