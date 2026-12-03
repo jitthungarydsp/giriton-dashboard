@@ -1,8 +1,13 @@
 name: HUB_JOB_AUTOBOOKING
+run-name: ${{ inputs.targeted && 'Célzott Hub–Giriton foglalás' || 'HUB_JOB_AUTOBOOKING' }}
 
 on:
   workflow_dispatch:
     inputs:
+      targeted:
+        description: "Egyetlen futár egy napi foglalása, Giriton tartalékkal."
+        type: boolean
+        default: false
       start_date:
         description: "Kezdo datum YYYY-MM-DD. Uresen: mai nap Budapest szerint."
         required: false
@@ -93,14 +98,22 @@ jobs:
       - name: HUB_JOB_AUTOBOOKING resolve window
         id: window
         shell: bash
+        env:
+          START_DATE: ${{ inputs.start_date }}
+          DAYS: ${{ inputs.days }}
+          MAX_COURIER_DAYS: ${{ inputs.max_courier_days }}
+          COURIER_IDS: ${{ inputs.courier_ids }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          TARGETED: ${{ inputs.targeted && 'true' || 'false' }}
         run: |
-          START_DATE="${{ inputs.start_date }}"
-          DAYS="${{ inputs.days }}"
-          MAX_COURIER_DAYS="${{ inputs.max_courier_days }}"
-          COURIER_IDS="${{ inputs.courier_ids }}"
           TOLERANCE_MINUTES="0"
           MIN_GAP_MINUTES="0"
-          DRY_RUN="${{ inputs.dry_run || 'false' }}"
+
+          if [ "$TARGETED" = "true" ]; then
+            [[ "$START_DATE" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ && "$COURIER_IDS" =~ ^[1-9][0-9]{0,11}$ ]]
+            DAYS=1
+            MAX_COURIER_DAYS=1
+          fi
 
           START_DATE="${START_DATE:-$(TZ=Europe/Budapest date +%F)}"
           DAYS="${DAYS:-30}"
@@ -183,6 +196,8 @@ jobs:
 
       - name: HUB_JOB_AUTOBOOKING run exact per-row API booking
         shell: bash
+        env:
+          COURIER_IDS: ${{ steps.window.outputs.courier_ids }}
         run: |
           CMD=(
             python scripts/hub_job_autobooking.py
@@ -192,10 +207,11 @@ jobs:
             --max-courier-days "${{ steps.window.outputs.max_courier_days }}"
             --tolerance-minutes "${{ steps.window.outputs.tolerance_minutes }}"
             --min-gap-minutes "${{ steps.window.outputs.min_gap_minutes }}"
-            --courier-ids "${{ steps.window.outputs.courier_ids }}"
+            --courier-ids "$COURIER_IDS"
             --failure-output results/hub-job-autobooking/failures.json
           )
 
+          if [ "${{ inputs.targeted && 'true' || 'false' }}" = "true" ]; then CMD+=(--courier-day); fi
           if [ "${{ steps.window.outputs.dry_run }}" = "true" ]; then
             CMD+=(--dry-run)
           else
@@ -203,6 +219,20 @@ jobs:
           fi
 
           "${CMD[@]}"
+
+      - name: Giriton fallback for the selected courier and day
+        if: inputs.targeted && steps.window.outputs.dry_run != 'true'
+        id: targeted_fallback
+        shell: bash
+        env:
+          BOOKING_DATE: ${{ steps.window.outputs.start_date }}
+          COURIER_ID: ${{ steps.window.outputs.courier_ids }}
+        run: |
+          python scripts/run_giriton_overlap_fallback.py \
+            --input results/hub-job-autobooking/failures.json \
+            --output-dir results/hub-job-autobooking/giriton-fallback \
+            --trace-dir results/hub-job-autobooking/giriton-fallback/uidl-trace \
+            --courier-day "$BOOKING_DATE" "$COURIER_ID"
 
       - name: HUB_JOB_AUTOBOOKING refresh PWA schedule capacity calendar
         if: ${{ steps.window.outputs.dry_run == 'true' }}
@@ -216,7 +246,7 @@ jobs:
             --refresh-source "HUB_JOB_AUTOBOOKING"
 
       - name: HUB_JOB_AUTOBOOKING refresh DB after live booking
-        if: ${{ steps.window.outputs.dry_run != 'true' }}
+        if: ${{ !cancelled() && steps.window.outputs.dry_run == 'false' && (success() || steps.targeted_fallback.outcome == 'failure') }}
         shell: bash
         run: |
           python scripts/sync_courier_hub_shift_blocks.py \
@@ -259,11 +289,20 @@ jobs:
             echo "- Minimum gap rule: disabled; Hub decides business acceptance"
             echo "- Dry run: ${{ steps.window.outputs.dry_run }}"
           } >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          path = Path("results/hub-job-autobooking/giriton-fallback/summary.json")
+          if path.exists():
+              result = json.loads(path.read_text(encoding="utf-8"))
+              print(f"- Giriton-tartalék: {result['candidate_count']} jelölt, {result['success_count']} sikeres, {result['failure_count']} sikertelen")
+          PY
 
       - name: HUB_JOB_AUTOBOOKING write run configuration
         if: always()
         shell: bash
         run: |
+          mkdir -p results/hub-job-autobooking
           cat > results/hub-job-autobooking/run-config.json <<EOF
           {
             "dry_run": "${{ steps.window.outputs.dry_run }}",

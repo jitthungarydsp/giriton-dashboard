@@ -25,12 +25,12 @@ def load_fallback_functions(*names):
 
 
 class CandidatesTest(unittest.TestCase):
-    def read(self, rows):
+    def read(self, rows, courier_day=None):
         scope = load_fallback_functions('clean', 'read_candidates')
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'failures.json'
             path.write_text(json.dumps(rows), encoding='utf-8')
-            return scope['read_candidates'](path)
+            return scope['read_candidates'](path, courier_day)
 
     def row(self, reason, **changes):
         return dict(work_date='2026-11-18', warehouse='BUD1', courier_id=9458,
@@ -57,6 +57,15 @@ class CandidatesTest(unittest.TestCase):
         self.assertEqual(self.read([{**row, 'hub_slot_from': '08:00:00'}]), [])
         self.assertEqual(self.read([{**row, 'match_diff_minutes': 15}]), [])
         self.assertEqual(self.read([{**row, 'courier_id': ''}]), [])
+
+    def test_courier_day_only_routes_exact_failed_shifts_for_the_selected_courier(self):
+        row = self.row('no_free_slot block')
+        missing = {**row, 'muszakpro_shift_start': '08:45:00', 'hub_slot_from': '',
+                   'reason': 'missing_exact_hub_block BUD1 08:45:00'}
+        result = self.read([row, row, missing, {**row, 'work_date': '2026-11-19'},
+                            {**row, 'courier_id': 1234}, {**row, 'reason': 'already_booked'},
+                            {**row, 'hub_slot_from': '07:50:00'}], ('2026-11-18', '9458'))
+        self.assertEqual([item['shift_start'] for item in result], ['07:45:00', '08:45:00'])
 
 
 class SheetRetryTest(unittest.TestCase):

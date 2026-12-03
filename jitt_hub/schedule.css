@@ -143,6 +143,7 @@
 }
 
 #schedule-month-brief,
+#schedule-target-booking,
 .work-dock-panel,
 #work-dock button {
   --card:#151622; --ink:#f0f0fa; --line:#2d2f44; --blue:#c3b4ff; --jitt-sub:#a9aec7;
@@ -202,6 +203,7 @@
 }
 #schedule-month-brief h2{font-size:15px}
 #schedule-month-brief h2,#schedule-month-brief h3{margin:0}
+#schedule-month-brief header,#schedule-target-form header{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
 #schedule-month-brief-content{overflow:auto;min-height:0}
 #schedule-month-brief footer{display:flex;justify-content:flex-end;margin:0}
 #schedule-month-brief .schedule-summary{color:var(--jitt-sub);margin:0 0 .6rem}
@@ -212,3 +214,34 @@
 .schedule-brief-day p,.schedule-brief-day ul{margin:.35rem 0 0}
 .schedule-brief-day ul{padding-inline-start:1.3em}
 .schedule-brief-empty{color:var(--jitt-sub)}
+.schedule-brief-day h3{padding-bottom:.55rem;font-size:1rem}
+.schedule-brief-warehouse{min-width:0;padding:.65rem .75rem;border:1px solid var(--line);border-radius:.6rem;background:var(--card)}
+.schedule-brief-warehouse-name{display:none}
+.schedule-brief-warehouse h4{margin:0 0 .4rem;font-size:.81rem}
+.schedule-brief-warehouse h4:not(:first-child){margin-top:.7rem}
+.schedule-brief-slots,.schedule-brief-differences{list-style:none;padding:0}
+.schedule-brief-slots{display:flex;flex-wrap:wrap;gap:.35rem}
+.schedule-brief-slots li{padding:.2rem .4rem;border-radius:.35rem;background:#19352b;color:#ace4c5;font-variant-numeric:tabular-nums}
+.schedule-brief-slots span{opacity:.85}
+.schedule-brief-differences li{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .55rem;padding:.38rem 0;border-top:1px solid var(--line)}
+.schedule-brief-differences time{color:var(--jitt-sub);font-variant-numeric:tabular-nums}
+.schedule-brief-differences button{padding:.28rem .5rem;font-size:.72rem}
+.schedule-brief-source,.schedule-brief-check{padding:.12rem .35rem;border-radius:.28rem;font-size:.72rem}
+.schedule-brief-source[data-source="Hub"]{background:#1e2e4a;color:#c1d7ff}
+.schedule-brief-source[data-source="MűszakPro"]{background:#342955;color:#ded0ff}
+.schedule-brief-check{background:#45301e;color:#ffd69e}
+.schedule-booking-trigger{background:#252142;color:var(--blue)}
+#schedule-target-booking{width:min(480px,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);padding:1rem}
+#schedule-target-booking::backdrop{background:#0009}
+#schedule-target-booking h2{font-size:1.05rem}
+#schedule-target-form{display:grid;gap:.75rem}
+#schedule-target-form > p{color:var(--jitt-sub);margin:0}
+#schedule-target-form > p:empty{display:none}
+.schedule-target-fields,.schedule-target-actions{display:flex;gap:.6rem;flex-wrap:wrap}
+.schedule-target-fields label{display:grid;flex:1 1 9rem;gap:.25rem;color:var(--jitt-sub)}
+.schedule-target-fields input{min-width:0;padding:.45rem;background:var(--card);color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:.45rem}
+@media(max-width:600px){
+  .schedule-brief-head{display:none}
+  .schedule-brief-day{grid-template-columns:1fr;gap:.55rem}
+  .schedule-brief-warehouse .schedule-brief-warehouse-name{display:block;color:var(--jitt-sub);font-weight:700;margin:0 0 .5rem}
+}

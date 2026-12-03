@@ -106,7 +106,7 @@ def read_sheet_fallback_candidates(path: Path) -> list[dict[str, Any]]:
     return list(candidates.values())
 
 
-def read_candidates(path: Path) -> list[dict[str, Any]]:
+def read_candidates(path: Path, courier_day: tuple[str, str] | None = None) -> list[dict[str, Any]]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, list):
         raise ValueError(f"A failure fajl nem lista: {path}")
@@ -114,12 +114,20 @@ def read_candidates(path: Path) -> list[dict[str, Any]]:
     seen: set[str] = set()
     for row in payload:
         reason = clean(row.get("reason")).lower()
-        if reason not in {"hub_api_rejected_overlap", "hub_api_rejected_already_assigned"} and not reason.startswith("api_booking_failed "):
+        if courier_day:
+            eligible = reason.startswith(("hub_api_rejected_", "api_booking_failed ", "missing_exact_hub_block ",
+                                          "hub_block_not_open ", "no_free_slot "))
+        else:
+            eligible = reason in {"hub_api_rejected_overlap", "hub_api_rejected_already_assigned"} or reason.startswith("api_booking_failed ")
+        if not eligible:
             continue
         date = clean(row.get("work_date"))
         warehouse = clean(row.get("warehouse"))
         start = clean(row.get("muszakpro_shift_start")) or clean(row.get("hub_slot_from"))
         courier_id = clean(row.get("courier_id"))
+        if courier_day and ((date, courier_id) != courier_day or warehouse not in {"BUD1", "BUD2"}
+                            or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", start)):
+            continue
         serial = clean(row.get("serial"))
         if not (date and warehouse and start and courier_id):
             continue
@@ -131,7 +139,8 @@ def read_candidates(path: Path) -> list[dict[str, Any]]:
             continue
         if row.get("match_diff_minutes") not in (None, "", 0, "0"):
             continue
-        key = serial or "|".join((date, warehouse, courier_id, start))
+        shift_key = "|".join((date, warehouse, courier_id, start[:5]))
+        key = shift_key if courier_day else serial or "|".join((date, warehouse, courier_id, start))
         if key in seen:
             continue
         seen.add(key)
@@ -322,13 +331,14 @@ def main() -> int:
     parser.add_argument("--max-items", type=int, default=0)
     parser.add_argument("--courier-search-failed-since", default="")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--courier-day", nargs=2, metavar=("DATE", "COURIER_ID"))
     args = parser.parse_args()
 
     output_dir = Path(args.output_dir)
     trace_dir = Path(args.trace_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     trace_dir.mkdir(parents=True, exist_ok=True)
-    candidates = read_candidates(Path(args.input))
+    candidates = read_candidates(Path(args.input), tuple(args.courier_day)) if args.courier_day else read_candidates(Path(args.input))
     try:
         enrich_candidates_from_hub_identity(candidates)
     except Exception as exc:
@@ -340,7 +350,7 @@ def main() -> int:
         )
     if args.courier_search_failed_since:
         candidates = retry_candidates(candidates, args.courier_search_failed_since)
-    else:
+    elif not args.courier_day:
         try:
             sheet_candidates = read_sheet_fallback_candidates(Path(args.input).with_name("unresolved-couriers.json"))
         except Exception as exc:
@@ -418,7 +428,7 @@ def main() -> int:
     )
     # Individual booking failures belong in the result list; they should not
     # hide the rest of the batch or prevent artifact upload.
-    return 0
+    return 1 if args.courier_day and summary["failure_count"] else 0
 
 
 if __name__ == "__main__":

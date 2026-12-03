@@ -247,17 +247,30 @@ async function openScheduleMonthBrief(month, modal=false) {
     const daysByWarehouse=warehouseNames.map(name=>new Map(warehouses[name].map(day=>[day.date,day])));
     const today=scheduleToday();
     const dates=[...new Set(daysByWarehouse.flatMap(days=>[...days.keys()]))].filter(date=>date>today).sort();
-    const renderDay=day=>day?`
-      ${day.free.length?`<p><b>Szabad kezdések</b> · ${day.free.map(row=>esc(row.time)+' ('+nf.format(row.slots)+' hely)').join(' · ')}</p>`:''}
-      ${day.differences.length?`<p><b>Hub–MűszakPro eltérések</b></p><ul>${day.differences.map(row=>
-        `<li>${esc(row.time)} · ${esc(row.name)} · csak ${esc(row.source)}${row.uncertain?' · Ellenőrizendő':''}</li>`).join('')}</ul>`:''}
+    const renderDay=(day,date,offered)=>day?`
+      ${day.free.length?`<h4>Szabad kezdések</h4><ul class="schedule-brief-slots">${day.free.map(row=>
+        `<li><b>${esc(row.time)}</b> <span>${nf.format(row.slots)} hely</span></li>`).join('')}</ul>`:''}
+      ${day.differences.length?`<h4>Hub–MűszakPro eltérések</h4><ul class="schedule-brief-differences">${day.differences.map(row=>{
+        const canBook=row.source==='MűszakPro' && /^[1-9]\d{0,11}$/.test(row.courierId) && !offered.has(row.courierId);
+        if(canBook)offered.add(row.courierId);
+        return `<li><time>${esc(row.time)}</time><strong>${esc(row.name)}</strong>
+          <span class="schedule-brief-source" data-source="${esc(row.source)}">Csak ${esc(row.source)}</span>
+          ${row.uncertain?'<span class="schedule-brief-check">Ellenőrizendő</span>':''}
+          ${canBook?`<button type="button" class="c360-button" data-courier-day-booking data-booking-date="${esc(date)}"
+            data-booking-courier="${esc(row.courierId)}" data-booking-name="${esc(row.name)}"
+            aria-label="${esc(row.name)} napi foglalása" aria-haspopup="dialog">Napi foglalás</button>`:''}</li>`;
+      }).join('')}</ul>`:''}
     `:'<p class="schedule-brief-empty">Nincs szabad kezdés vagy eltérés.</p>';
     content.innerHTML=(generatedAt?`<p class="schedule-summary">Összesítve · ${esc(c360Date(generatedAt))}</p>`:'')+
       (dates.length?`<div class="schedule-brief-columns schedule-brief-head">${warehouseNames.map(name=>`<strong>${name}</strong>`).join('')}</div>
-      ${dates.map(date=>`<div class="schedule-brief-columns schedule-brief-day">
+      ${dates.map(date=>{
+        const offered=new Set();
+        return `<div class="schedule-brief-columns schedule-brief-day">
         <h3>${esc(scheduleDayLabel.format(scheduleDate(date)))}</h3>
-        ${daysByWarehouse.map((days,index)=>`<div role="group" aria-label="${warehouseNames[index]}">${renderDay(days.get(date))}</div>`).join('')}
-      </div>`).join('')}`:'<p>A kiválasztott hónap hátralévő napjaira nincs jelzett szabad kezdés vagy névsoreltérés.</p>');
+        ${daysByWarehouse.map((days,index)=>`<section class="schedule-brief-warehouse" aria-label="${warehouseNames[index]}">
+          <p class="schedule-brief-warehouse-name">${warehouseNames[index]}</p>${renderDay(days.get(date),date,offered)}</section>`).join('')}
+      </div>`;
+      }).join('')}`:'<p>A kiválasztott hónap hátralévő napjaira nincs jelzett szabad kezdés vagy névsoreltérés.</p>');
   }catch(error){
     if(scheduleMonthBriefRequest===request&&dialog.open)content.textContent=error.message||'A havi beosztás nem tölthető be.';
   }
@@ -316,6 +329,7 @@ async function openSchedule(force=false) {
 function clearSchedule() {
   scheduleMonthBriefRequest=null;
   scheduleBriefMonth=null;
+  clearScheduleBooking();
   clearWorkDock();
   $('#schedule-month-dock').hidden=true;
   scheduleCalendarRefresh=false;

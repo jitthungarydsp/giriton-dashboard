@@ -9,11 +9,11 @@ const get = (jobsRequest, query, token = '') => {
   const url = new URL('/api/jobs' + query, origin);
   return jobsRequest(new Request(url), url, { JITT_HUB_GITHUB_TOKEN: token }, respond);
 };
-const post = (jobsRequest, job, inputs = {}, requestOrigin = origin) => {
+const post = (jobsRequest, job, inputs = {}, requestOrigin = origin, scope) => {
   const url = new URL('/api/jobs', origin);
   const request = new Request(url, {
     method: 'POST', headers: { origin: requestOrigin, 'content-type': 'application/json' },
-    body: JSON.stringify({ job, inputs }),
+    body: JSON.stringify({ job, inputs, scope }),
   });
   return jobsRequest(request, url, { JITT_HUB_GITHUB_TOKEN: 'test-token' }, respond);
 };
@@ -87,6 +87,19 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   assert.equal((await post(jobsRequest, gmailJob.id, gmailInputs)).status, 202);
   assert.match(calls.at(-1).path, /\/import-complaint-email-responses\.yml\/dispatches$/);
   assert.deepEqual(calls.at(-1).body, { ref: 'main', inputs: gmailInputs });
+
+  const targeted = {work_date:'2026-12-17', courier_id:'1234'};
+  const dispatchCount = calls.length;
+  for (const inputs of [{...targeted, courier_id:'1234,5678'}, {...targeted, days:'30'}, {...targeted, work_date:'2026-02-31'}]) {
+    assert.equal((await post(jobsRequest, 'hub-job-autobooking', inputs, origin, 'courier-day')).status,400);
+  }
+  assert.equal((await post(jobsRequest, 'giriton-auto-booking', targeted, origin, 'courier-day')).status,400);
+  assert.equal(calls.length, dispatchCount);
+  assert.equal((await post(jobsRequest, 'hub-job-autobooking', targeted, origin, 'courier-day')).status,202);
+  assert.match(calls.at(-1).path,/\/hub-job-autobooking\.yml\/dispatches$/);
+  assert.deepEqual(calls.at(-1).body, {ref:'main', inputs:{
+    start_date:'2026-12-17', days:'1', max_courier_days:'1', courier_ids:'1234', dry_run:'false', targeted:'true',
+  }});
 });
 
 test('invalid configured token keeps public statuses visible and reports GitHub HTTP 401', async t => {

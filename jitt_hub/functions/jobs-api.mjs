@@ -174,6 +174,13 @@ function dispatchInputs(entry, supplied) {
   return inputs;
 }
 
+function courierDayInputs(supplied) {
+  const inputs = dispatchInputs({fields:['work_date','courier_id']}, supplied);
+  if (!inputs || !/^20\d{2}-/.test(inputs.work_date) || !/^[1-9]\d{0,11}$/.test(inputs.courier_id)) return null;
+  return {start_date:inputs.work_date, days:'1', max_courier_days:'1', courier_ids:inputs.courier_id,
+    dry_run:'false', targeted:'true'};
+}
+
 export async function jobsRequest(request, url, env, respond) {
   const token = String(env.JITT_HUB_GITHUB_TOKEN || '').trim();
   const id = url.searchParams.get('job');
@@ -205,7 +212,11 @@ export async function jobsRequest(request, url, env, respond) {
   const payload = await request.json().catch(() => null);
   const selected = catalogById.get(payload?.job);
   if (!selected || selected.unavailable) return respond({ error: 'Ez a job innen nem indítható.' }, 400);
-  const inputs = dispatchInputs(selected, payload.inputs);
+  const targeted = payload.scope === 'courier-day';
+  if ((payload.scope !== undefined && !targeted) || (targeted && selected.id !== 'hub-job-autobooking')) {
+    return respond({error:'Érvénytelen foglalási hatókör.'},400);
+  }
+  const inputs = targeted ? courierDayInputs(payload.inputs) : dispatchInputs(selected, payload.inputs);
   if (!inputs) return respond({ error: 'Ellenőrizd a job paramétereit.' }, 400);
   if (!token) return respond({ error: 'A GitHub Actions-kapcsolat nincs beállítva.' }, 503);
   if (launchLocks.has(selected.id) || Date.now() < (launchAcknowledged.get(selected.id) || 0)) {

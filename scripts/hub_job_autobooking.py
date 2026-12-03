@@ -305,6 +305,7 @@ def read_muszakpro_rows(
     identities_by_email: dict[str, CourierIdentity],
     identities_by_name: dict[str, CourierIdentity],
     unresolved: list[dict[str, Any]] | None = None,
+    resolve_sheet_identity=None,
 ) -> list[MuszakProRow]:
     select_with_optional = (
         "work_date,email,shift_text,warehouse,booking_code,courier_id,courier_name,"
@@ -377,9 +378,12 @@ def read_muszakpro_rows(
         email = clean_text(row.get("email")).casefold()
         courier_name = clean_text(row.get("courier_name"))
         identity = identities_by_email.get(email) if email else None
-        if identity is None and courier_name:
+        if identity is None and courier_name and resolve_sheet_identity is None:
             identity = identities_by_name.get(normalize_lookup_text(courier_name))
         courier_id = int_or_none(row.get("courier_id")) or (identity.courier_id if identity else 0)
+        if not courier_id and email and resolve_sheet_identity is not None:
+            courier_id, sheet_name = resolve_sheet_identity(email)
+            courier_name = courier_name or sheet_name
         warehouse = normalize_muszakpro_warehouse(row.get("warehouse"))
         if not warehouse and identity:
             warehouse = identity.warehouse
@@ -766,6 +770,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--courier-day", action="store_true")
     parser.add_argument("--live", action="store_true")
     return parser.parse_args()
 
@@ -829,12 +834,25 @@ def main() -> int:
     end_date = start_date + timedelta(days=max(int(args.days), 1) - 1)
     dry_run = bool(args.dry_run or not args.live)
     target_ids = {int(parsed) for value in re.split(r"[\s,;]+", clean_text(args.courier_ids)) if (parsed := int_or_none(value))}
+    resolve_sheet_identity = None
+    if args.courier_day:
+        if args.days != 1 or args.max_courier_days != 1 or not re.fullmatch(r"[1-9]\d{0,11}", args.courier_ids):
+            raise SystemExit("A célzott foglaláshoz pontosan egy nap és egy futár szükséges.")
+        from scripts.run_giriton_overlap_fallback import sheet_courier_id, sheet_courier_name
+
+        def resolve_sheet_identity(email):
+            name = sheet_courier_name("", email)
+            return int_or_none(sheet_courier_id(name)) or 0, name
     identities_by_email, identities_by_name = read_courier_identities(args.dsp_id, args.source_limit)
     unresolved: list[dict[str, Any]] = []
     rows = read_muszakpro_rows(start_date, end_date, args.source_limit, identities_by_email, identities_by_name,
-                              unresolved if not target_ids else None)
+                              unresolved if not target_ids else None, resolve_sheet_identity)
     if target_ids:
         rows = [row for row in rows if row.courier_id in target_ids]
+    if args.courier_day:
+        rows = [row for row in rows if row.work_date == start_date.isoformat()]
+        if not rows:
+            raise SystemExit("A kiválasztott futárhoz és naphoz nincs azonosítható aktív MűszakPro-foglalás.")
     blocks = read_hub_blocks(start_date, end_date, args.dsp_id, args.source_limit)
     existing = read_existing_subscriptions(start_date, end_date, args.dsp_id, args.source_limit)
     print(f"HUB_JOB_AUTOBOOKING_START start={start_date} end={end_date} dry_run={dry_run} muszakpro_rows={len(rows)} hub_blocks={len(blocks)} existing_subscriptions={len(existing)} rule=exact_per_row", flush=True)

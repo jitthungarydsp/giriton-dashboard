@@ -67,10 +67,10 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
     return new Response(sheetRows.map(row=>row.join(',')).join('\n'),{headers:{'content-type':'text/csv'}});
   };
   const users=await c.loadScheduleUserSheetIndex();
-  assert.equal(c.scheduleUserSheetName(users,'10033',''),'Első Futár');
-  assert.equal(c.scheduleUserSheetName(users,'','EMAIL@example.test'.toLowerCase()),'Második Futár');
-  assert.equal(c.scheduleUserSheetName(users,'10033','email@example.test'),'');
-  assert.equal(c.scheduleUserSheetName(users,'','ambiguous@example.test'),'');
+  assert.equal(c.scheduleUserSheetMatch(users,'10033','').name,'Első Futár');
+  assert.equal(c.scheduleUserSheetMatch(users,'','email@example.test').id,'9996');
+  assert.equal(c.scheduleUserSheetMatch(users,'10033','email@example.test'),null);
+  assert.equal(c.scheduleUserSheetMatch(users,'','ambiguous@example.test'),null);
   const bookingDate='2026-12-17';
   const slot={work_date:bookingDate,dsp_id:8,warehouse_code:'BUD1',block_key:'a',slot_from:'06:30'};
   c.supabaseFetch=async(_env,_schema,table,params)=>{

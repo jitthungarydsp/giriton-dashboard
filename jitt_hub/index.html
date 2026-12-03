@@ -61,7 +61,7 @@
     #database-results td,#database-fields{overflow-wrap:anywhere}#database-status{margin:8px 0}#database-fields .c360-pair b{white-space:pre-wrap}
   </style>
   <link rel="stylesheet" href="/courier360-dashboard.css">
-  <link rel="stylesheet" href="/schedule.css?v=match-filter">
+  <link rel="stylesheet" href="/schedule.css?v=targeted-booking">
   <link rel="stylesheet" href="/jobs.css?v=4">
 </head>
 <body>
@@ -306,9 +306,29 @@
       </div>
     </div>
     <dialog id="schedule-month-brief" aria-labelledby="schedule-month-brief-title">
-      <header><h2 id="schedule-month-brief-title">Havi beosztás</h2></header>
+      <header><h2 id="schedule-month-brief-title">Havi beosztás</h2>
+        <button type="button" class="c360-button schedule-booking-trigger" data-courier-day-booking aria-haspopup="dialog">Egyedi foglalás</button>
+      </header>
       <div id="schedule-month-brief-content" aria-live="polite"></div>
       <footer><button type="button" class="c360-button" data-work-collapse autofocus>Megértettem</button></footer>
+    </dialog>
+    <dialog id="schedule-target-booking" aria-labelledby="schedule-target-title">
+      <form id="schedule-target-form">
+        <header><h2 id="schedule-target-title">Egy futár napi foglalása</h2>
+          <button type="button" class="c360-button" id="schedule-target-close">Bezárás</button>
+        </header>
+        <p id="schedule-target-courier"></p>
+        <div class="schedule-target-fields">
+          <label>Nap<input name="work_date" type="date" required></label>
+          <label>Courier ID<input name="courier_id" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,11}" required></label>
+        </div>
+        <p>A kiválasztott futár aktív MűszakPro-foglalásait először a Kifli Hubban próbálja rögzíteni. A sikertelen műszakoknál ugyanazzal a kezdéssel a Giriton következik.</p>
+        <div class="schedule-target-actions">
+          <button type="submit" class="c360-button schedule-booking-trigger">Foglalás indítása</button>
+          <a class="c360-button" id="schedule-target-run" target="_blank" rel="noopener" hidden>GitHub-futás ↗</a>
+        </div>
+        <p id="schedule-target-status" role="status"></p>
+      </form>
     </dialog>
     <dialog id="daily-task-float" class="work-dock-panel" aria-labelledby="daily-task-float-title">
       <header><h2 id="daily-task-float-title">Napi teendők</h2><button type="button" class="c360-button" data-work-collapse>Összecsukás</button></header>
@@ -351,7 +371,8 @@
   <script src="/reki.js?v=case-types"></script>
   <script src="/work-dock.js?v=monthly-absences"></script>
   <script src="/daily-tasks.js?v=work-dock"></script>
-  <script src="/schedule.js?v=match-filter"></script>
+  <script src="/schedule.js?v=targeted-booking"></script>
+  <script src="/schedule-booking.js?v=1"></script>
   <script src="/database-search.js"></script>
   <script src="/vehicle-comparison.js?v=courier-id-search" defer></script>
   <script src="/jobs.js?v=5" defer></script>
