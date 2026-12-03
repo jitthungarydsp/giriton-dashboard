@@ -2,6 +2,7 @@ const repo = 'jitthungarydsp/giriton-dashboard';
 const github = 'https://github.com/' + repo;
 const workflowApi = '/actions/workflows/';
 const booking = 'Foglalás', schedules = 'MűszakPro', settlement = 'Elszámolás';
+const gmail = 'Gmail-szinkronok';
 const fields = {
   work_date: { label: 'Műszak napja', type: 'date' },
   warehouse: { label: 'Raktár', options: ['BUD1', 'BUD2'] },
@@ -9,6 +10,16 @@ const fields = {
   slot_from: { label: 'Kezdés', type: 'time' },
   courier_id: { label: 'Courier ID', type: 'text', pattern: '\\d{1,12}' },
   shift_template_id: { label: 'Hub műszaksablon ID', type: 'text', pattern: '\\d{1,12}' },
+  mailbox: {
+    label: 'Postaláda',
+    options: ['all', 'balazs.gurzo@jitt.hu', 'system@jitt.hu'],
+    optionLabels: { all: 'Mindkét postaláda' },
+  },
+  dry_run: {
+    label: 'Futtatás módja',
+    options: ['false', 'true'],
+    optionLabels: { false: 'Import mentéssel', true: 'Ellenőrzés mentés nélkül' },
+  },
 };
 const oneShift = ['work_date', 'warehouse', 'shift_start', 'courier_id'];
 const hubShift = ['work_date', 'warehouse', 'shift_template_id', 'slot_from', 'courier_id'];
@@ -39,6 +50,9 @@ const catalog = [
   job(settlement, 'daily-dsp-data-refresh', "Daily DSP Data Refresh", 'DSP túra- és futáradatok frissítése', 'Frissíti a napi DSP-túrák és futárok adatait, az autó-hozzárendeléseket, a távolságokat, valamint a jelenléti ellenőrzés adatait.'),
   job(settlement, 'refresh-settlement-process-metrics', "Refresh settlement process metrics", 'Elszámolási folyamatmutatók', 'Újraszámolja és ellenőrzi az aktuális és az előző két hónap elszámolási folyamatmutatóit.'),
   job(settlement, 'morning-invoice-notifications', "Morning invoice notifications", 'Számlaértesítések és reggeli összesítő', 'Feldolgozza a számla-státuszváltozásokból függőben lévő értesítéseket és az esedékes összesítőt.', { effect: 'Értesítéseket küldhet' }),
+  job(gmail, 'import-complaint-email-responses', 'Import complaint email responses', 'Gmail-import: panaszok és koordinátori értesítések',
+    'A kiválasztott postaládából beolvassa a panaszok elbírálásáról szóló döntéseket és a koordinátori késés- és távolmaradási értesítéseket. Az import a Supabase-be menti a találatokat. Az ellenőrző futás csak beolvassa és feldolgozza a leveleket.',
+    { fields: ['mailbox', 'dry_run'], effect: 'Gmail-levelek feldolgozása' }),
 ];
 const catalogById = new Map(catalog.map(entry => [entry.id, entry]));
 const launchLocks = new Set();

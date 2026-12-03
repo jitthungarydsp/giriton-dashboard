@@ -11,13 +11,41 @@ const advanceStatuses = {plan: 'Aktív törlesztési terv', approved: 'Jóváhag
 let dailyTasksPayload = null;
 let dailyTaskGroup = 'quality';
 let dailyTasksSequence = 0;
+let dailyTaskHomeSelection = null;
+
+function openScheduleDailyTasks() {
+  const dialog = $('#schedule-daily-tasks');
+  if (dialog.open) return;
+  const search = $('#daily-task-search');
+  dailyTaskHomeSelection ??= { group: dailyTaskGroup, query: search.value };
+  dailyTaskGroup = 'shifts';
+  search.value = '';
+  $('#schedule-daily-body').append($('#daily-task-content'));
+  dialog.showModal();
+  renderDailyTasks();
+  loadDailyTasks();
+}
+
+function closeScheduleDailyTasks() {
+  const dialog = $('#schedule-daily-tasks');
+  if (dialog.open) dialog.close();
+  if (!dailyTaskHomeSelection) return;
+  $('#daily-task-home').append($('#daily-task-content'));
+  dailyTaskGroup = dailyTaskHomeSelection.group;
+  $('#daily-task-search').value = dailyTaskHomeSelection.query;
+  dailyTaskHomeSelection = null;
+  renderDailyTasks();
+}
 
 function clearDailyTasks() {
+  closeScheduleDailyTasks();
   dailyTasksSequence++;
   dailyTasksPayload = null;
   dailyTaskGroup = 'quality';
   const list = $('#daily-task-rows');
   list.replaceChildren();
+  list.setAttribute('aria-busy', 'false');
+  $('#daily-task-refresh').disabled = false;
   $('#daily-task-search').value = '';
   $('#daily-task-status').textContent = '';
   $('#daily-task-note').hidden = true;
@@ -128,6 +156,10 @@ function renderDailyTasks() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  const scheduleDialog = $('#schedule-daily-tasks');
+  scheduleDialog.addEventListener('close', () => {
+    if (!scheduleDialog.open) closeScheduleDailyTasks();
+  });
   $('#daily-task-refresh').onclick = loadDailyTasks;
   $('#daily-task-search').oninput = renderDailyTasks;
   $$('[data-daily-group]').forEach(button => {
@@ -141,15 +173,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!button) return;
     const row = dailyTasksPayload?.[dailyTaskGroup]?.rows?.[Number(button.dataset.dailyRow)];
     if (!row) return;
-    if (dailyTaskGroup === 'settlement') {
+    const group = dailyTaskGroup;
+    const fromSchedule = scheduleDialog.open;
+    if (fromSchedule) closeScheduleDailyTasks();
+    if (group === 'settlement') {
       openStatusDialog(row.courier_id, 'Reklamáció', row.id, row.document_month.slice(0, 7));
-    } else if (dailyTaskGroup === 'payments') {
+    } else if (group === 'payments') {
       openStatusDialog(row.courier_id, 'Kifizetésre vár', null, row.period_start.slice(0, 7));
     } else {
       const date = dailyTasksPayload.date;
-      const advance = dailyTaskGroup === 'advances';
+      const advance = group === 'advances';
       const month = (advance ? row.nextPeriod || row.start_date : date).slice(0, 7);
-      openCourier360(row.courier_id, {date, month, tab: advance ? 'finance' : 'shifts', backLabel: 'Nap feladatok'});
+      openCourier360(row.courier_id, {date, month, tab: advance ? 'finance' : 'shifts', backLabel: fromSchedule ? 'Vissza a beosztáshoz' : 'Nap feladatok'});
     }
   };
   $('#courier-status-dialog').addEventListener('close', () => {

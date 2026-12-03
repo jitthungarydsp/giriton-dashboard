@@ -205,10 +205,6 @@ jobs:
             --start-date "$START_DATE" \
             --end-date "$END_DATE"
 
-          python scripts/export_booking_diagnostics_sheet.py \
-            --start-date "$START_DATE" \
-            --end-date "$END_DATE"
-
       - name: Upload Hub refresh artifacts
         if: always()
         uses: actions/upload-artifact@v4

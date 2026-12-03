@@ -251,6 +251,7 @@ def export_failures_for_window(
     *,
     dry_run: bool = False,
     save_db: bool = True,
+    save_sheet: bool = True,
 ) -> dict[str, Any]:
     raw_records = load_records(input_path)
     comparison_rows: list[dict[str, Any]] = []
@@ -273,6 +274,14 @@ def export_failures_for_window(
         }
 
     exported_at = datetime.now(LOCAL_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
+    if not save_sheet:
+        return {
+            "records": len(records), "raw_records": len(raw_records),
+            "comparison_rows": len(comparison_rows),
+            "db_written": upsert_failure_records(records, exported_at) if save_db else 0,
+            "written_rows": 0, "worksheet_title": "", "worksheet_id": WORKSHEET_GID,
+        }
+
     if records:
         values = [
             HEADER,
@@ -322,6 +331,7 @@ def main() -> int:
     parser.add_argument("--end-date", default="")
     parser.add_argument("--lookahead-days", type=int, default=0)
     parser.add_argument("--skip-db-save", action="store_true")
+    parser.add_argument("--db-only", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -338,6 +348,7 @@ def main() -> int:
         end_date,
         dry_run=args.dry_run,
         save_db=not args.skip_db_save,
+        save_sheet=not args.db_only,
     )
     print(
         "HUB_JOB_AUTOBOOKING_FAILURES_SHEET "

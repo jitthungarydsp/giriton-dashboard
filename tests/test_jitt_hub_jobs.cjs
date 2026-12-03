@@ -39,7 +39,7 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
 
   const catalog = await (await get(jobsRequest, '')).json();
   assert.equal(catalog.connected, false);
-  assert.deepEqual([...new Set(catalog.jobs.map(job => job.group))], ['Foglalás', 'MűszakPro', 'Elszámolás']);
+  assert.deepEqual([...new Set(catalog.jobs.map(job => job.group))], ['Foglalás', 'MűszakPro', 'Elszámolás', 'Gmail-szinkronok']);
   assert.equal(new Set(catalog.jobs.map(job => job.id)).size, catalog.jobs.length);
   assert.ok(catalog.jobs.every(job => job.description.length > 30));
   for (const job of catalog.jobs) {
@@ -57,6 +57,11 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   assert.equal((await post(jobsRequest, 'giriton-auto-booking', {
     work_date: '2026-02-31', shift_start: '14:30', warehouse: 'BUD1', courier_id: '1234',
   })).status, 400);
+  const gmailJob = catalog.jobs.find(job => job.id === 'import-complaint-email-responses');
+  assert.deepEqual(gmailJob.fields.map(field => field.options), [
+    ['all', 'balazs.gurzo@jitt.hu', 'system@jitt.hu'], ['false', 'true'],
+  ]);
+  assert.equal((await post(jobsRequest, gmailJob.id, { mailbox: 'other@jitt.hu', dry_run: 'true' })).status, 400);
   assert.equal(calls.length, 1);
 
   const receipt = await post(jobsRequest, 'hub-job-autobooking-export');
@@ -77,6 +82,11 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   const status = await (await get(jobsRequest, '?job=hub-job-autobooking-export&run=123', 'test-token')).json();
   assert.equal(status.run.conclusion, 'success');
   assert.match(status.run.url, /github\.com\/jitthungarydsp\/giriton-dashboard\/actions\/runs\/123$/);
+
+  const gmailInputs = { mailbox: 'system@jitt.hu', dry_run: 'true' };
+  assert.equal((await post(jobsRequest, gmailJob.id, gmailInputs)).status, 202);
+  assert.match(calls.at(-1).path, /\/import-complaint-email-responses\.yml\/dispatches$/);
+  assert.deepEqual(calls.at(-1).body, { ref: 'main', inputs: gmailInputs });
 });
 
 test('invalid configured token keeps public statuses visible and reports GitHub HTTP 401', async t => {

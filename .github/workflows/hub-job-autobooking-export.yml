@@ -155,9 +155,3 @@ jobs:
             --input results/hub-job-autobooking/failures.json \
             --start-date "$START_DATE" \
             --end-date "$END_DATE"
-
-          sheet_pause
-
-          run_with_retry python scripts/export_booking_diagnostics_sheet.py \
-            --start-date "$START_DATE" \
-            --end-date "$END_DATE"

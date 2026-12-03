@@ -22,7 +22,8 @@ function jobBadge(run, row) {
 
 function jobField(field) {
   const input = field.options ?
-    `<select name="${esc(field.name)}" required>${field.options.map(option => `<option>${esc(option)}</option>`).join('')}</select>` :
+    `<select name="${esc(field.name)}" required>${field.options.map(option =>
+      `<option value="${esc(option)}">${esc(field.optionLabels?.[option] ?? option)}</option>`).join('')}</select>` :
     `<input name="${esc(field.name)}" type="${esc(field.type)}" ${field.pattern ? `pattern="${esc(field.pattern)}" inputmode="numeric"` : ''} required>`;
   return `<label><span>${esc(field.label)}</span>${input}</label>`;
 }
@@ -208,7 +209,10 @@ document.addEventListener('DOMContentLoaded', () => {
     jobView.confirmation = { id, inputs: Object.fromEntries(new FormData(event.target)) };
     $('#jobs-confirm-title').textContent = job.label;
     $('#jobs-confirm-text').textContent = job.effect || 'Adatfrissítés';
-    const fields = Object.values(jobView.confirmation.inputs);
+    const fields = job.fields.map(field => {
+      const value = jobView.confirmation.inputs[field.name];
+      return field.optionLabels?.[value] ?? value;
+    });
     $('#jobs-confirm-fields').textContent = fields.join(' · ');
     $('#jobs-confirm-fields').hidden = !fields.length;
     $('#jobs-confirm').showModal();

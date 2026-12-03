@@ -60,7 +60,8 @@ function scheduleRoster(selected) {
     selected.uncertain ? '<small>Ellenőrizendő</small>' : '<small>Nincs felvezetve</small>';
   body.innerHTML = people.map((person,index) => `<tr><td>
     <button type="button" class="schedule-person" data-person="${index}" aria-haspopup="dialog">${esc(person.name || 'Ismeretlen futár')}</button>
-    ${person.id ? `<small>#${esc(person.id)}</small>` : person.giritonId ? `<small>Giriton · ${esc(person.giritonId)}</small>` : ''}</td><td>${status(person.hub)}</td><td>${status(person.muszakpro)}</td></tr>`).join('');
+    ${person.id ? `<small>#${esc(person.id)}</small>` : person.giritonId ? `<small>Giriton · ${esc(person.giritonId)}</small>` : ''}</td><td>${status(person.hub)}${person.id&&person.hub!==person.muszakpro
+      ? `<br><button type="button" class="schedule-person" data-person="${index}" aria-haspopup="dialog">Foglalási napló ↗</button>` : ''}</td><td>${status(person.muszakpro)}</td></tr>`).join('');
 }
 
 function scheduleFreeTone(capacity) {
@@ -74,6 +75,7 @@ function renderScheduleDaySummary(summary, rows, day) {
   target.hidden=!summary;
   if(!summary){target.replaceChildren();return;}
   const visible=new Set(rows.map(row=>String(row.id)));
+  const differences=(scheduleState.result?.days?.[day]||[]).filter(row=>scheduleGap(row).kind==='diff');
   const chip=(item,label)=>{
     const text=esc(item.time+' · '+label);
     return visible.has(String(item.id))
@@ -92,7 +94,13 @@ function renderScheduleDaySummary(summary, rows, day) {
         item.status==='missing'?'MűszakProban megvan, Hub/Giriton pár nem látható':'Ellenőrizendő',
       ].join(' · '))).join('')||
         (summary.giritonAvailable?'<span>Nincs hiányzó foglalás.</span>':'')}
-    </div></div>`;
+    </div></div>
+    ${differences.length?`<div class="schedule-day-differences"><h4>Hub–MűszakPro eltérések · ${differences.length}</h4>
+      <div class="schedule-summary-items">${differences.map(row=>{
+        const people=row.people.filter(person=>Boolean(person.hub)!==Boolean(person.muszakpro))
+          .map(person=>`${person.name|| (person.id?'#'+person.id:'Azonosítatlan futár')} (${person.hub?'csak Hub':'csak MűszakPro'})`);
+        return chip(row,[scheduleGap(row).label,...people].join(' · '));
+      }).join('')}</div></div>`:''}`;
 }
 
 function renderSchedule() {
@@ -101,7 +109,6 @@ function renderSchedule() {
   const first = scheduleMonday(day);
   renderScheduleCourierCalendar();
   $('#schedule-month').value = day.slice(0,7);
-  $('#schedule-manage').href = 'https://futar.jitt.hu/?' + new URLSearchParams({'hub-schedule':'day',day,warehouse});
   const capacity=result?.capacity?.[day];
   $('#schedule-capacity').textContent = capacity?.required_slots>0
     ? `Töltöttség ${nf.format(capacity.coverage_percent)}% · ${nf.format(capacity.booked_slots)} / ${nf.format(capacity.required_slots)} hely · ${nf.format(capacity.free_slots)} szabad`
@@ -210,9 +217,8 @@ function renderScheduleCourierCalendar() {
 let scheduleMonthBriefRequest=null;
 
 async function openScheduleMonthBrief(month) {
-  if(scheduleMonthBriefRequest)return;
   const dialog=$('#schedule-month-brief'),content=$('#schedule-month-brief-content');
-  if(!dialog)return;
+  if(!dialog||dialog.open)return;
   const request={};
   scheduleMonthBriefRequest=request;
   $('#schedule-month-brief-title').textContent='Havi beosztás · '+scheduleMonthLabel.format(scheduleDate(month+'-01'));
@@ -223,7 +229,8 @@ async function openScheduleMonthBrief(month) {
     if(scheduleMonthBriefRequest!==request||!dialog.open)return;
     const warehouseNames=['BUD1','BUD2'];
     const daysByWarehouse=warehouseNames.map(name=>new Map(warehouses[name].map(day=>[day.date,day])));
-    const dates=[...new Set(daysByWarehouse.flatMap(days=>[...days.keys()]))].sort();
+    const today=scheduleToday();
+    const dates=[...new Set(daysByWarehouse.flatMap(days=>[...days.keys()]))].filter(date=>date>today).sort();
     const renderDay=day=>day?`
       ${day.free.length?`<p><b>Szabad kezdések</b> · ${day.free.map(row=>esc(row.time)+' ('+nf.format(row.slots)+' hely)').join(' · ')}</p>`:''}
       ${day.differences.length?`<p><b>Hub–MűszakPro eltérések</b></p><ul>${day.differences.map(row=>
@@ -234,10 +241,15 @@ async function openScheduleMonthBrief(month) {
       ${dates.map(date=>`<div class="schedule-brief-columns schedule-brief-day">
         <h3>${esc(scheduleDayLabel.format(scheduleDate(date)))}</h3>
         ${daysByWarehouse.map((days,index)=>`<div role="group" aria-label="${warehouseNames[index]}">${renderDay(days.get(date))}</div>`).join('')}
-      </div>`).join('')}`:'<p>A mentett adatokban nincs szabad kezdés vagy névsoreltérés.</p>');
+      </div>`).join('')}`:'<p>A kiválasztott hónap hátralévő napjaira nincs jelzett szabad kezdés vagy névsoreltérés.</p>');
   }catch(error){
     if(scheduleMonthBriefRequest===request&&dialog.open)content.textContent=error.message||'A havi beosztás nem tölthető be.';
   }
+}
+
+function openScheduleView() {
+  openScheduleDailyTasks();
+  return openSchedule();
 }
 
 async function openSchedule(force=false) {
@@ -247,7 +259,6 @@ async function openSchedule(force=false) {
     scheduleCalendarRequest=null;
   }
   scheduleState.day ||= scheduleToday();
-  openScheduleMonthBrief(scheduleState.day.slice(0,7));
   const week = scheduleMonday(scheduleState.day);
   const sequence = ++scheduleState.sequence;
   const params=new URLSearchParams({week,warehouse:scheduleState.warehouse});
@@ -308,7 +319,9 @@ function scheduleSelectFirstMatch() {
   if (match) scheduleState.day = match;
 }
 
-function openScheduleLog(index) {
+let scheduleAttemptSequence=0;
+
+async function openScheduleLog(index) {
   const row = scheduleVisibleShifts(scheduleState.day).find(row=>row.id === scheduleState.selectedId);
   const person = (row?.visiblePeople || row?.people)?.[index];
   if (!person) return;
@@ -323,10 +336,32 @@ function openScheduleLog(index) {
   set('actor',person.log?.actor || 'Nincs rögzítve');
   set('booked-at',person.log?.at ? timestamp(person.log.at) : scheduleState.result.logAvailable === false ?
     'A napló nem elérhető' : person.muszakpro ? 'Nincs egyező naplóbejegyzés' : row.uncertain ? 'Ellenőrizendő' : 'Nincs foglalás');
-  $('#schedule-booking-log').showModal();
+  const dialog=$('#schedule-booking-log');
+  const section=$('#schedule-attempts'),body=$('#schedule-attempts-data');
+  const sequence=++scheduleAttemptSequence;
+  section.hidden=!person.id||person.hub===person.muszakpro;
+  body.textContent=section.hidden?'':'Foglalási napló betöltése…';
+  dialog.showModal();
+  if(section.hidden)return;
+  try{
+    const params=new URLSearchParams({date:scheduleState.day,warehouse:scheduleState.warehouse,courier:person.id,time:row.time});
+    const {attempts,partial}=await api('/api/schedule-booking-attempts?'+params);
+    if(sequence!==scheduleAttemptSequence||!dialog.open)return;
+    body.innerHTML=(attempts.length?c360Table(['Rendszer','Próbálkozás ideje','Eredmény'],attempts.map(attempt=>[
+      esc(attempt.source),timestamp(attempt.at),esc(attempt.message),
+    ])):'<p>Ehhez a műszakhoz nincs mentett robotpróbálkozás.</p>')+
+      (partial?'<p>A napló egyik forrása átmenetileg nem elérhető.</p>':'');
+  }catch(error){
+    if(sequence===scheduleAttemptSequence&&dialog.open)body.textContent=error.message;
+  }
 }
 
 document.addEventListener('DOMContentLoaded',()=>{
+  $('#schedule-daily-open').addEventListener('click',openScheduleDailyTasks);
+  $('#schedule-daily-month').addEventListener('click',()=>{
+    closeScheduleDailyTasks();
+    openScheduleMonthBrief((scheduleState.day||scheduleToday()).slice(0,7));
+  });
   $('#schedule-month').addEventListener('change',event=>{
     const month=event.target.value;
     if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return;

@@ -2745,6 +2745,42 @@ export default {
       }
     }
 
+    if(url.pathname==='/api/schedule-booking-attempts'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      const {date,warehouse,courier,time}=Object.fromEntries(url.searchParams);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date||'')||new Date(date).toJSON()?.slice(0,10)!==date||
+        !['BUD1','BUD2'].includes(warehouse)||!/^\d{1,12}$/.test(courier||'')||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time||''))
+        return jsonResponse({error:'Érvénytelen műszakadatok.'},400);
+      const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+      const filters={work_date:'eq.'+date,warehouse:'ilike.'+warehouse,courier_id:'eq.'+courier,limit:500};
+      const [hub,giriton]=await Promise.allSettled([
+        supabaseFetch(source,PUBLIC_SCHEMA,'hub_autobooking_failures',{...filters,select:'muszakpro_shift_start,hub_slot_from,reason,run_at,last_seen_at',order:'run_at.desc.nullslast,last_seen_at.desc'}),
+        supabaseFetch(source,PUBLIC_SCHEMA,'ops_giriton_auto_booking_log',{...filters,select:'shift_start,shift_text,status,message,created_at',order:'created_at.desc'}),
+      ]);
+      if(hub.status==='rejected'&&giriton.status==='rejected')
+        return jsonResponse({error:'A foglalási naplók jelenleg nem érhetők el.'},502);
+      const reason=value=>{
+        const text=key(value).toLowerCase();
+        if(text.includes('overlap'))return 'A foglalást műszakátfedés miatt elutasították.';
+        if(text.includes('already_assigned'))return 'A rendszer szerint a futár már be volt osztva.';
+        if(text.includes('invalid_shift_staffing_request')||text.includes('invalid shift staffing'))return 'A Kifli API érvénytelennek minősítette a beosztási kérést.';
+        if(text.includes('no_exact')||text.includes('no_matching'))return 'Nem talált azonos kezdésű foglalható műszakot.';
+        if(text.includes('api_booking_failed'))return 'A Kifli API hibát adott a foglalásnál.';
+        return /^[a-z0-9_]{3,80}$/.test(text)?text:'A foglalás sikertelen, részletes ok nincs megjeleníthető formában.';
+      };
+      const attempts=[
+        ...(hub.value||[]).filter(row=>[row.muszakpro_shift_start,row.hub_slot_from].some(v=>scheduleTime(v)===time))
+          .map(row=>({source:'Kifli Hub',at:row.run_at||row.last_seen_at,message:reason(row.reason)})),
+        ...(giriton.value||[]).filter(row=>[row.shift_start,row.shift_text].some(v=>scheduleTime(v)===time))
+          .map(row=>({source:'Giriton',at:row.created_at,message:row.status==='GIRITON_COMPLETED'
+            ?'A Giriton-foglalási lépés lefutott.':reason(row.message||row.status)})),
+      ];
+      return jsonResponse({attempts:attempts.sort((a,b)=>key(b.at).localeCompare(key(a.at))).slice(0,10),
+        partial:hub.status==='rejected'||giriton.status==='rejected'});
+    }
+
     if (['/api/schedule-week','/api/schedule-courier-month','/api/schedule-month-brief'].includes(url.pathname)) {
       if (request.method !== 'GET') return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access = await requireDashboardUser(request,env);

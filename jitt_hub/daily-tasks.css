@@ -84,6 +84,35 @@
   font-size: 12px;
 }
 
+#schedule-board #schedule-daily-tasks {
+  width: min(1050px, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  padding: clamp(.85rem, 2vw, 1.4rem);
+}
+
+#schedule-daily-tasks[open] {
+  display: flex;
+  flex-direction: column;
+  gap: .85rem;
+}
+
+#schedule-daily-tasks header,
+.schedule-daily-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+
+#schedule-daily-tasks header h2 { font-size: 1.2rem; }
+.schedule-daily-actions form { margin: 0; }
+#schedule-daily-body { min-height: 0; overflow: auto; }
+#schedule-daily-body .panel,
+#schedule-daily-body .search { background: var(--card); color: var(--ink); border-color: var(--line); }
+#schedule-daily-body .search { display: block; }
+#schedule-daily-body .daily-task-groups { gap: .65rem; }
+
 @media (max-width: 960px) {
   .daily-task-groups {
     grid-template-columns: repeat(2, minmax(0, 1fr));
