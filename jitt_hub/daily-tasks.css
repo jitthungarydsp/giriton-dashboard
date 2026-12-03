@@ -11,6 +11,12 @@
   background: var(--bg);
 }
 
+.work-dock-panel {
+  --muted: #a9aec7;
+  --blue-soft: #252142;
+  --shadow: none;
+}
+
 .daily-tasks-active .sidebar {
   background: #12131e;
   border-right: 1px solid var(--line);
@@ -69,19 +75,19 @@
   line-height: 1;
 }
 
-[data-view="daily"] .panel,
-[data-view="daily"] .search {
+:is([data-view="daily"], #daily-task-float) .panel,
+:is([data-view="daily"], #daily-task-float) .search {
   background: var(--card);
   color: var(--ink);
 }
 
-[data-view="daily"] .search {
+:is([data-view="daily"], #daily-task-float) .search {
   display: block;
   max-width: 100%;
 }
 
-[data-view="daily"] .search::placeholder { color: var(--muted); }
-[data-view="daily"] .tag { color: var(--blue); }
+:is([data-view="daily"], #daily-task-float) .search::placeholder { color: var(--muted); }
+:is([data-view="daily"], #daily-task-float) .tag { color: var(--blue); }
 
 .daily-task-note {
   margin-top: 12px;

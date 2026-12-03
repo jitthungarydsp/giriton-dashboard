@@ -11,6 +11,19 @@ const advanceStatuses = {plan: 'Aktív törlesztési terv', approved: 'Jóváhag
 let dailyTasksPayload = null;
 let dailyTaskGroup = 'quality';
 let dailyTasksSequence = 0;
+
+function openDailyTasksView() {
+  closeWorkPanel($('#daily-task-float'));
+  loadDailyTasks();
+}
+
+function openDailyTasksPanel() {
+  const panel = $('#daily-task-float');
+  $('#daily-task-float-body').append($('#daily-task-content'));
+  openWorkPanel(panel);
+  loadDailyTasks();
+}
+
 function clearDailyTasks() {
   dailyTasksSequence++;
   dailyTasksPayload = null;
@@ -129,6 +142,10 @@ function renderDailyTasks() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  const panel = $('#daily-task-float');
+  panel.addEventListener('work-panel-closed', () => {
+    $('[data-view="daily"]').append($('#daily-task-content'));
+  });
   $('#daily-task-refresh').onclick = loadDailyTasks;
   $('#daily-task-search').oninput = renderDailyTasks;
   $$('[data-daily-group]').forEach(button => {
@@ -150,10 +167,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const date = dailyTasksPayload.date;
       const advance = dailyTaskGroup === 'advances';
       const month = (advance ? row.nextPeriod || row.start_date : date).slice(0, 7);
-      openCourier360(row.courier_id, {date, month, tab: advance ? 'finance' : 'shifts', backLabel: 'Vissza a napi feladatokhoz'});
+      const backLabel = panel.open && $('[data-view="daily"]').hidden ? 'Vissza az előző nézethez' : 'Vissza a napi feladatokhoz';
+      closeWorkPanel(panel);
+      openCourier360(row.courier_id, {date, month, tab: advance ? 'finance' : 'shifts', backLabel});
     }
   };
   $('#courier-status-dialog').addEventListener('close', () => {
-    if (!$('#app').hidden && !$('[data-view="daily"]').hidden) loadDailyTasks();
+    if (!$('#app').hidden && (panel.open || !$('[data-view="daily"]').hidden)) loadDailyTasks();
   });
 });

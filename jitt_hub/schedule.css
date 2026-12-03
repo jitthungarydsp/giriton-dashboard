@@ -133,7 +133,8 @@
 }
 
 #schedule-month-brief,
-#schedule-month-dock {
+.work-dock-panel,
+#work-dock button {
   --card:#151622; --ink:#f0f0fa; --line:#2d2f44; --blue:#c3b4ff; --jitt-sub:#a9aec7;
   color-scheme:dark; background:#0e0f19; color:var(--ink); border:1px solid var(--line);
   border-radius:.8rem; box-sizing:border-box; font:13px/1.46 Inter,system-ui,sans-serif;
@@ -142,16 +143,36 @@
 #schedule-month-brief::backdrop{background:#0009}
 #schedule-month-brief[open]{display:flex;flex-direction:column;gap:.8rem}
 #schedule-month-brief[open]:not(:modal),
-#schedule-month-dock {
+.work-dock-panel[open],
+#work-dock {
   position:fixed; z-index:40; inset:auto 1rem 1rem auto; margin:0;
+}
+#schedule-month-brief[open]:not(:modal),
+.work-dock-panel[open] {
+  bottom:4.65rem; width:min(900px,calc(100vw - 2rem)); max-height:calc(100dvh - 6rem);
   box-shadow:0 .4rem 1.4rem #0007;
 }
-#schedule-month-brief[open]:not(:modal){width:min(900px,calc(100vw - 2rem));max-height:70dvh}
-#schedule-month-dock:not([hidden]) {
-  display:flex; align-items:center; gap:1rem; min-height:44px; max-width:calc(100vw - 2rem);
-  padding:.55rem .85rem; font-weight:650; cursor:grab; touch-action:none; user-select:none;
+.work-dock-panel[open]{display:flex;flex-direction:column;gap:.8rem;padding:1.15rem}
+.work-dock-panel header{display:flex;align-items:center;justify-content:space-between;gap:.65rem;flex-wrap:wrap}
+.work-dock-panel h2{margin:0;font-size:15px}
+.work-dock-panel-body{min-height:0;overflow:auto}
+#operational-float[open]{width:min(520px,calc(100vw - 2rem))}
+#operational-status{color:var(--muted)}
+#work-dock {
+  z-index:41; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.4rem;
+  width:max-content; max-width:calc(100vw - 2rem);
 }
-#schedule-month-dock[data-dragging]{cursor:grabbing}
+#work-dock button:not([hidden]) {
+  display:flex; align-items:center; gap:.65rem; min-height:44px; max-width:100%;
+  padding:.55rem .85rem; font-weight:650; cursor:grab; touch-action:none; user-select:none;
+  box-shadow:0 .4rem 1.4rem #0007;
+}
+#work-dock button[aria-expanded="true"] { border-color:var(--blue); color:var(--blue); }
+#work-dock[data-dragging] button { cursor:grabbing; }
+@media(max-width:600px){
+  #work-dock,#schedule-month-brief[open]:not(:modal),.work-dock-panel[open]{right:.5rem}
+  #schedule-month-brief[open]:not(:modal),.work-dock-panel[open]{bottom:6.7rem;max-height:50dvh}
+}
 #schedule-month-brief h2{font-size:15px}
 #schedule-month-brief h2,#schedule-month-brief h3{margin:0}
 #schedule-month-brief-content{overflow:auto;min-height:0}
