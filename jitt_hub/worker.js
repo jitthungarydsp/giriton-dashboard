@@ -2181,10 +2181,10 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
     const time = scheduleTime(row.shift_text);
     if (!time) continue;
     const identity = scheduleEmail(row.email) || key(row.courier_id);
-    const key = JSON.stringify([row.work_date,time,identity || row.id,normalizedLogin(row.shift_text)]);
-    const current = latest.get(key);
+    const bookingKey = JSON.stringify([row.work_date,time,identity || row.id,normalizedLogin(row.shift_text)]);
+    const current = latest.get(bookingKey);
     const version = row.cancelled_at || row.updated_at || row.created_at || '';
-    if (!current || Date.parse(version) >= Date.parse(current.version)) latest.set(key,{row,time,version});
+    if (!current || Date.parse(version) >= Date.parse(current.version)) latest.set(bookingKey,{row,time,version});
   }
   for (const {row,time} of latest.values()) {
     if (scheduleIsCancelled(row)) continue;
@@ -2257,7 +2257,7 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
 }
 
 const scheduleBriefRefreshes=new Map();
-const scheduleBriefNameVersion=1;
+const scheduleBriefNameVersion=2;
 
 async function scheduleMonthBrief(request,env,executionContext) {
   const month=key(new URL(request.url).searchParams.get('month'));
@@ -2296,6 +2296,63 @@ async function scheduleMonthBrief(request,env,executionContext) {
 function scheduleBriefName(value) {
   const name=key(value);
   return /\p{L}/u.test(name)&&!name.includes('@')?name:'';
+}
+
+function scheduleUserSheetIndex(rows) {
+  const byId = new Map(), byEmail = new Map();
+  const add = (index, key, candidate) => {
+    if (!key) return;
+    if (!index.has(key)) index.set(key, new Map());
+    index.get(key).set(candidate.id + '|' + candidate.name.toLowerCase(), candidate);
+  };
+  // Felhasználók lists the name and email pairs in A/D, G/H and K/L.
+  for (const row of rows) {
+    for (const [nameColumn, emailColumn] of [[0,3],[6,7],[10,11]]) {
+      const rawName = scheduleBriefName(row[nameColumn]);
+      const email = scheduleEmail(row[emailColumn]);
+      const embeddedId = rawName.match(/\bD?(\d{4,5})\b/i);
+      const id = embeddedId?.[1] || '';
+      const displayName = embeddedId ? rawName.replace(embeddedId[0], '') : rawName;
+      const name = scheduleBriefName(displayName.replace(/\s+/g,' '));
+      if (!name) continue;
+      const candidate = {id, name};
+      add(byId, id, candidate);
+      if (email.includes('@')) add(byEmail, email, candidate);
+    }
+  }
+  return {byId, byEmail};
+}
+
+let scheduleUserDirectoryCache;
+async function loadScheduleUserSheetIndex() {
+  if (scheduleUserDirectoryCache?.until > Date.now()) return scheduleUserDirectoryCache.promise;
+  const promise = (async () => {
+    const response = await fetch('https://docs.google.com/spreadsheets/d/1xtvIH4fbO7C-q_BUdBaTuDnPKAwgq694l2k5TxVBxOg/export?format=csv&gid=1737201057',
+      {signal: AbortSignal.timeout(6000)});
+    if (!response.ok || !response.headers.get('content-type')?.includes('text/csv')) throw new Error('Felhasználók export unavailable');
+    return scheduleUserSheetIndex(scheduleCsv(await response.text()));
+  })();
+  scheduleUserDirectoryCache = {until: Date.now() + 300000, promise};
+  try { return await promise; }
+  catch (error) {
+    if (scheduleUserDirectoryCache?.promise === promise) scheduleUserDirectoryCache = null;
+    throw error;
+  }
+}
+
+function scheduleUserSheetName(index, id, email) {
+  const byId = index?.byId.get(id);
+  const byEmail = index?.byEmail.get(email);
+  const candidates = byEmail || byId;
+  if (!candidates) return '';
+  const idNames = byId && new Set([...byId.values()].map(entry => entry.name.toLowerCase()));
+  const names = new Map();
+  for (const candidate of candidates.values()) {
+    const nameKey = candidate.name.toLowerCase();
+    if (id && candidate.id && candidate.id !== id || idNames && !idNames.has(nameKey)) continue;
+    names.set(nameKey, candidate.name);
+  }
+  return names.size === 1 ? names.values().next().value : '';
 }
 
 async function loadScheduleBriefNames(sources,ids) {
@@ -2357,15 +2414,25 @@ async function buildScheduleMonthBrief(month,sources) {
       date,free:capacity[date].free,
       differences:shifts.flatMap(shift=>shift.people.filter(person=>Boolean(person.hub)!==Boolean(person.muszakpro)).map(person=>{
         const name=scheduleBriefName(person.name)||namesFromBookings.get(person.id);
-        const row={time:shift.time,name:name||(person.id?'#'+person.id:scheduleEmail(person.email)||person.name)||'Azonosítatlan futár',
+        const id=/^\d{1,12}$/.test(person.id)?person.id:'';
+        const email=scheduleEmail(person.email || (person.name?.includes('@') ? person.name : ''));
+        const row={time:shift.time,name:name||(person.id?'#'+person.id:email||person.name)||'Azonosítatlan futár',
           source:person.hub?'Hub':'MűszakPro',uncertain:Boolean(shift.uncertain||!person.id)};
-        if(!name&&/^\d{1,12}$/.test(person.id))unnamed.push({id:person.id,row});
+        if(!name&&(id||email))unnamed.push({id,email,row});
         return row;
       })),
     })).filter(day=>day.free.length||day.differences.length);
   }
-  const names=await loadScheduleBriefNames(sources,[...new Set(unnamed.map(person=>person.id))]);
-  for(const {id,row} of unnamed)row.name=names.get(id)||row.name;
+  const names=await loadScheduleBriefNames(sources,[...new Set(unnamed.map(person=>person.id).filter(Boolean))]);
+  const unresolved=unnamed.filter(({id,row})=>{
+    if(!names.has(id))return true;
+    row.name=names.get(id);
+    return false;
+  });
+  if(unresolved.length){
+    const users=await loadScheduleUserSheetIndex().catch(()=>null);
+    for(const {id,email,row} of unresolved)row.name=scheduleUserSheetName(users,id,email)||row.name;
+  }
   return {month,warehouses,nameVersion:scheduleBriefNameVersion,generatedAt:new Date().toISOString()};
 }
 

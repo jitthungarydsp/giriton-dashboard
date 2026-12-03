@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
-const c={URL,Request,Response,fetch,TextEncoder,TextDecoder,Intl,Date,atob,console};vm.createContext(c);
+const c={URL,Request,Response,fetch,TextEncoder,TextDecoder,Intl,Date,AbortSignal,atob,console};vm.createContext(c);
 vm.runInContext(fs.readFileSync(path.join(root,'jitt_hub/worker.js'),'utf8').replace('export default','const worker ='),c);
 const now=new Date('2026-11-16T10:00:00Z'),date='2026-11-16';
 const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-11-16T09:59:00Z',courier_json:{plannedStartAt:'2026-11-16T05:00:00Z'}}],detail:[{route_id:'42',fetched_at:'2026-11-16T09:59:00Z',response_json:{routeId:'42',stops:[{sequence:1,state:'COMPLETED',address:'First'},{sequence:2,state:'PENDING',address:'Next'}]}}],bookings:[{work_date:date,slot_from:'12:00',active:false},{work_date:'2026-11-17',slot_from:'05:00',active:true}],attendance:[]};
@@ -57,6 +57,36 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.deepEqual(absenceMonth.rows[1].giriton,['07:00 BUD1']);
   assert.deepEqual(monthReads.filter(([table])=>table==='raw_jitt_invoice_perf_couriers_daily').map(([,params])=>params.offset),[0,500]);
   assert.ok(monthReads.slice(0,3).every(([,params])=>params.and==='(work_date.gte.2026-12-01,work_date.lt.2027-01-01)'));
+  const savedFetch=c.fetch;
+  const sheetRows=[
+    ['Első 10033 Futár','','','id@example.test','','','Második D9996 Futár','email@example.test'],
+    ['Eltérő 1234 Név','','','ambiguous@example.test','','','Másik 2345 Név','ambiguous@example.test'],
+  ];
+  c.fetch=async value=>{
+    assert.equal(new URL(value).searchParams.get('gid'),'1737201057');
+    return new Response(sheetRows.map(row=>row.join(',')).join('\n'),{headers:{'content-type':'text/csv'}});
+  };
+  const users=await c.loadScheduleUserSheetIndex();
+  assert.equal(c.scheduleUserSheetName(users,'10033',''),'Első Futár');
+  assert.equal(c.scheduleUserSheetName(users,'','EMAIL@example.test'.toLowerCase()),'Második Futár');
+  assert.equal(c.scheduleUserSheetName(users,'10033','email@example.test'),'');
+  assert.equal(c.scheduleUserSheetName(users,'','ambiguous@example.test'),'');
+  const bookingDate='2026-12-17';
+  const slot={work_date:bookingDate,dsp_id:8,warehouse_code:'BUD1',block_key:'a',slot_from:'06:30'};
+  c.supabaseFetch=async(_env,_schema,table,params)=>{
+    if(!params.and?.includes('work_date.gte.2026-12-15'))return [];
+    if(table==='courier_hub_shift_blocks_raw')return [{...slot,id:'block-one',assigned:1}];
+    if(table==='courier_hub_shift_bookings_raw')return [{...slot,courier_id:10033,active:true}];
+    if(table==='raw_muszakpro_bookings')return [
+      {id:'email-only',work_date:bookingDate,warehouse:'BUD1',shift_text:'10:30',email:'email@example.test'},
+      {id:'id-only',work_date:bookingDate,warehouse:'BUD1',shift_text:'12:00',courier_id:9996},
+    ];
+    return [];
+  };
+  const brief=await c.buildScheduleMonthBrief('2026-12',{});
+  assert.equal(JSON.stringify(brief.warehouses.BUD1[0].differences.map(row=>[row.time,row.name,row.source])),
+    JSON.stringify([['06:30','Első Futár','Hub'],['10:30','Második Futár','MűszakPro'],['12:00','Második Futár','MűszakPro']]));
+  c.fetch=savedFetch;
   c.supabaseFetch=productionFetch;
   const actualFetch=c.supabaseFetch,documentId='00000000-0000-0000-0000-000000000001';
   c.supabaseFetch=async(env,schema,table,params)=>{assert.equal(table,'peopleforce_documents');assert.equal(params.id,'eq.'+documentId);assert.equal(params.courier_id,'eq.6959');return [{file_name:'invoice.pdf',mime_type:'application/pdf',file_size:5,file_content_base64:'JVBERi0='}]};
