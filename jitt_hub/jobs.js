@@ -1,5 +1,5 @@
 const jobView = {
-  epoch: 0, rows: [], group: '', nextRead: 0, timer: null, reading: false, connected: false,
+  epoch: 0, rows: [], group: '', nextRead: 0, timer: null, reading: false, connected: false, readOnly: false,
   active: new Map(), messages: new Map(), starting: new Set(), confirmation: null,
 };
 const jobStates = {
@@ -14,7 +14,8 @@ const jobDate = value => value ? c360Date(value) : '—';
 
 function jobBadge(run, error = false) {
   const key = run?.conclusion || run?.status || '';
-  return `<span class="jobs-status" data-status="${esc(key)}">${esc(error ? 'Állapot nem elérhető' : run ? jobStates[key] || 'Befejeződött' : 'Nincs futás')}</span>`;
+  const missing = jobView.readOnly ? 'Nincs a listában' : 'Nincs futás';
+  return `<span class="jobs-status" data-status="${esc(key)}">${esc(error ? 'Állapot nem elérhető' : run ? jobStates[key] || 'Befejeződött' : missing)}</span>`;
 }
 
 function jobField(field) {
@@ -59,10 +60,10 @@ function updateJobCards() {
     card.querySelector('[data-job-badge]').innerHTML = jobBadge(run, !tracked?.run && row.error);
     card.querySelector('[data-job-times]').innerHTML = `
       <div><dt>Legutóbbi indítás</dt><dd>${esc(jobDate(run?.startedAt))}</dd></div>
-      <div><dt>Legutóbbi sikeres befejezés</dt><dd>${esc(jobDate(row.lastSuccess?.updatedAt))}</dd></div>
+      <div><dt>${jobView.readOnly ? 'Legutóbbi látható sikeres futás' : 'Legutóbbi sikeres befejezés'}</dt><dd>${esc(jobDate(row.lastSuccess?.updatedAt))}</dd></div>
       ${run?.url ? `<div><dt>Futás</dt><dd><a target="_blank" rel="noopener" href="${esc(run.url)}">#${esc(run.id)} ↗</a></dd></div>` : ''}`;
     const button = card.querySelector('.jobs-start');
-    if (button) button.disabled = !jobView.connected || jobIsActive(run) || jobView.starting.has(id) || Date.now() < (tracked?.unknownUntil || 0);
+    if (button) button.disabled = !jobView.connected || row.error || jobIsActive(run) || jobView.starting.has(id) || Date.now() < (tracked?.unknownUntil || 0);
     const message = card.querySelector('[data-job-message]');
     const value = jobView.messages.get(id) || '';
     if (message.textContent !== value) message.textContent = value;
@@ -114,9 +115,12 @@ async function openJobs() {
     const initial = !jobView.rows.length;
     jobView.rows = data.jobs;
     jobView.connected = data.connected;
+    jobView.readOnly = data.readOnly;
     const count = jobView.rows.filter(job => job.error).length;
-    $('#jobs-feedback').textContent = !data.connected ? 'A GitHub Actions-kapcsolat még nincs beállítva.' :
+    const connection = data.connectionError || (!data.connected ? 'Az indításhoz be kell állítani a GitHub-tokent a Cloudflare-ben.' : '');
+    const coverage = data.readOnly ? 'A GitHub legutóbbi 100 nyilvános futása látható.' :
       count ? `Ennyi job állapota nem olvasható: ${count}. A futáslista megnyitható a GitHubon.` : '';
+    $('#jobs-feedback').textContent = [connection, coverage].filter(Boolean).join(' ');
     if (initial) renderJobs();
     else updateJobCards();
   } catch (error) {
@@ -138,6 +142,7 @@ function clearJobs() {
   jobView.group = '';
   jobView.reading = false;
   jobView.connected = false;
+  jobView.readOnly = false;
   jobView.active.clear();
   jobView.messages.clear();
   jobView.starting.clear();

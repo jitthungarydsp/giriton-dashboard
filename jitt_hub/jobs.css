@@ -18,7 +18,7 @@
 .jobs-group { margin-top: 1.15rem; }
 .jobs-group h2 { font-size: 1rem; margin-bottom: .55rem; color: var(--muted); }
 .jobs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: .65rem; align-items: start; }
-.jobs-card { padding: 0; }
+.jobs-card.panel { padding: 0; background: var(--card); color: var(--ink); }
 .jobs-card summary { display: flex; align-items: center; gap: .65rem; padding: .8rem 1rem; min-height: 3.25rem; cursor: pointer; list-style: none; }
 .jobs-card summary::-webkit-details-marker { display: none; }
 .jobs-card summary::before { content: '›'; color: var(--blue); }

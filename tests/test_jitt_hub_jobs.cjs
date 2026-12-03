@@ -23,7 +23,7 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
     const url = new URL(value);
     calls.push({ path: url.pathname, params: url.searchParams, body: options.body && JSON.parse(options.body) });
     assert.equal(url.host, 'api.github.com');
-    assert.equal(options.headers.authorization, 'Bearer test-token');
+    assert.equal(options.headers.authorization, url.searchParams.get('per_page') === '100' ? undefined : 'Bearer test-token');
     assert.equal(options.headers['x-github-api-version'], '2026-03-10');
     if (url.pathname.endsWith('/dispatches')) return Response.json({ workflow_run_id: 123 });
     if (url.pathname.endsWith('/actions/runs/123')) return Response.json({
@@ -39,7 +39,8 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   assert.deepEqual([...new Set(catalog.jobs.map(job => job.group))], ['Foglalás', 'MűszakPro', 'Elszámolás']);
   assert.equal(new Set(catalog.jobs.map(job => job.id)).size, catalog.jobs.length);
   assert.ok(catalog.jobs.every(job => job.description.length > 30));
-  assert.equal(calls.length, 0);
+  assert.equal(catalog.readOnly, true);
+  assert.equal(calls.length, 1);
 
   assert.equal((await post(jobsRequest, '../../../arbitrary')).status, 400);
   assert.equal((await post(jobsRequest, 'pwa-schedule-bulk')).status, 400);
@@ -48,7 +49,7 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   assert.equal((await post(jobsRequest, 'giriton-auto-booking', {
     work_date: '2026-02-31', shift_start: '14:30', warehouse: 'BUD1', courier_id: '1234',
   })).status, 400);
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 1);
 
   const receipt = await post(jobsRequest, 'hub-job-autobooking-export');
   assert.equal(receipt.status, 202);
@@ -68,4 +69,27 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   const status = await (await get(jobsRequest, '?job=hub-job-autobooking-export&run=123', 'test-token')).json();
   assert.equal(status.run.conclusion, 'success');
   assert.match(status.run.url, /github\.com\/jitthungarydsp\/giriton-dashboard\/actions\/runs\/123$/);
+});
+
+test('invalid configured token keeps public statuses visible and reports GitHub HTTP 401', async t => {
+  const { jobsRequest } = await import('../jitt_hub/functions/jobs-api.mjs');
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (value, options) => {
+    calls.push({ value, options });
+    if (options.headers.authorization) return Response.json({ message: 'Bad credentials' }, { status: 401 });
+    return Response.json({ workflow_runs: [{
+      id: 875, path: '.github/workflows/hub-job-courier-hub-shift-sync.yml', status: 'completed', conclusion: 'success',
+    }] });
+  });
+  const response = await (await get(jobsRequest, '', 'invalid-token')).json();
+  assert.equal(response.connected, false);
+  assert.equal(response.readOnly, true);
+  assert.match(response.connectionError, /HTTP 401/);
+  assert.equal(response.jobs.find(job => job.id === 'hub-job-courier-hub-shift-sync').latest.id, '875');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].options.headers.authorization, undefined);
+  const rejected = await post(jobsRequest, 'hub-job-courier-hub-shift-sync');
+  assert.equal(rejected.status, 502);
+  assert.match((await rejected.json()).error, /HTTP 401/);
+  assert.ok(calls.every(call => call.options.method === 'GET'));
 });

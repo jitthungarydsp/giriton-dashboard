@@ -50,7 +50,7 @@ async function githubRequest(token, path, body) {
     method: body ? 'POST' : 'GET',
     headers: {
       accept: 'application/vnd.github+json',
-      authorization: 'Bearer ' + token,
+      ...(token && { authorization: 'Bearer ' + token }),
       'x-github-api-version': '2026-03-10',
       'user-agent': 'JITT-Hub',
       ...(body && { 'content-type': 'application/json' }),
@@ -59,7 +59,12 @@ async function githubRequest(token, path, body) {
     signal: AbortSignal.timeout(12000),
     redirect: 'error',
   });
-  if (!response.ok) throw Object.assign(new Error('GitHub API'), { status: response.status });
+  if (!response.ok) {
+    const limited = response.status === 429 || response.headers.get('x-ratelimit-remaining') === '0' ||
+      Boolean(response.headers.get('retry-after'));
+    await response.body?.cancel();
+    throw Object.assign(new Error('GitHub API'), { status: response.status, limited });
+  }
   return response.status === 204 ? {} : response.json();
 }
 
@@ -71,28 +76,67 @@ const projectRun = run => runId(run?.id) ? {
   startedAt: run.run_started_at || run.created_at, updatedAt: run.updated_at,
 } : null;
 
+function githubError(error, { write = false, dispatchSent = false } = {}) {
+  if (error.limited) return 'A GitHub átmenetileg korlátozza a kéréseket. Próbáld újra később (HTTP ' + error.status + ').';
+  if (error.status === 401) return 'A GitHub elutasította a Cloudflare-ben beállított tokent (HTTP 401). Ellenőrizd a secret értékét és a token érvényességét.';
+  if (error.status === 403 || error.status === 404) {
+    const access = write ? 'írási' : 'olvasási';
+    return `A GitHub nem adott Actions ${access} hozzáférést (HTTP ${error.status}). Ellenőrizd a giriton-dashboard repót és az Actions jogosultságát a tokenen.`;
+  }
+  if (error.status === 422 && dispatchSent) return 'A GitHub elutasította az indítás paramétereit (HTTP 422).';
+  const reason = error.status ? `HTTP ${error.status}` : 'nincs HTTP-válasz';
+  return dispatchSent ? `A GitHub nem igazolta vissza az indítást (${reason}). Ismétlés előtt ellenőrizd a futáslistát.` :
+    `A GitHub Actions futásai most nem olvashatók (${reason}).`;
+}
+
+async function workflowSummary(token, entry, runs) {
+  const lastSuccess = runs.find(run => run.conclusion === 'success') ||
+    (runs.length && (await githubRequest(token, workflowPath(entry) +
+      '/runs?branch=main&status=success&per_page=1').catch(() => null))?.workflow_runs?.[0]);
+  return { latest: projectRun(runs[0]), lastSuccess: projectRun(lastSuccess), error: false };
+}
+
 async function overview(token) {
-  if (overviewCache?.token === token && Date.now() - overviewCache.at < 45000) return overviewCache.result;
-  const current = { token, at: Date.now() };
-  overviewCache = current;
-  current.result = (async () => {
-    const result = {};
-    for (let i = 0; i < catalog.length; i += 5) {
-      await Promise.all(catalog.slice(i, i + 5).map(async entry => {
+  if (overviewCache?.token === token && Date.now() - overviewCache.at < overviewCache.ttl) return overviewCache.result;
+  const states = {};
+  const [first, ...others] = catalog;
+  let connectionError = '';
+  if (token) {
+    try {
+      const { workflow_runs: runs = [] } = await githubRequest(token, workflowPath(first) + '/runs?branch=main&per_page=6');
+      states[first.id] = await workflowSummary(token, first, runs);
+    } catch (error) {
+      connectionError = githubError(error);
+    }
+  }
+  const connected = Boolean(token) && !connectionError;
+  let readOnly = false;
+  if (connected) {
+    for (let i = 0; i < others.length; i += 5) {
+      await Promise.all(others.slice(i, i + 5).map(async entry => {
         try {
-          const path = workflowPath(entry) + '/runs?branch=main';
-          const { workflow_runs: runs = [] } = await githubRequest(token, path + '&per_page=6');
-          const lastSuccess = runs.find(run => run.conclusion === 'success') ||
-            (runs.length && (await githubRequest(token, path + '&status=success&per_page=1')).workflow_runs?.[0]);
-          result[entry.id] = { latest: projectRun(runs[0]), lastSuccess: projectRun(lastSuccess), error: false };
+          const { workflow_runs: runs = [] } = await githubRequest(token, workflowPath(entry) + '/runs?branch=main&per_page=6');
+          states[entry.id] = await workflowSummary(token, entry, runs);
         } catch {
-          result[entry.id] = { latest: null, lastSuccess: null, error: true };
+          states[entry.id] = { error: true };
         }
       }));
     }
-    return result;
-  })();
-  return current.result;
+  } else {
+    try {
+      const { workflow_runs: runs = [] } = await githubRequest('', '/actions/runs?branch=main&per_page=100');
+      for (const entry of catalog) {
+        const matching = runs.filter(run => run.path?.split('@')[0] === '.github/workflows/' + entry.id + '.yml');
+        states[entry.id] = { latest: projectRun(matching[0]), lastSuccess: projectRun(matching.find(run => run.conclusion === 'success')) };
+      }
+      readOnly = true;
+    } catch {
+      for (const entry of catalog) states[entry.id] = { error: true };
+    }
+  }
+  const result = { states, connected, connectionError, readOnly };
+  overviewCache = { token, at: Date.now(), ttl: connected ? 45000 : 90000, result };
+  return result;
 }
 
 function dispatchInputs(entry, supplied) {
@@ -131,12 +175,12 @@ export async function jobsRequest(request, url, env, respond) {
           return respond({ error: 'A futás nem ehhez a jobhoz tartozik.' }, 404);
         }
         return respond({ run: projectRun(run) });
-      } catch {
-        return respond({ error: 'A futás állapota most nem olvasható.' }, 502);
+      } catch (error) {
+        return respond({ error: githubError(error) }, 502);
       }
     }
-    const states = token ? await overview(token) : {};
-    return respond({ connected: Boolean(token), jobs: catalog.map(({ source, singleGiriton, ...item }) => ({
+    const { states, ...connection } = await overview(token);
+    return respond({ ...connection, jobs: catalog.map(({ source, singleGiriton, ...item }) => ({
       ...item, url: github + '/actions/workflows/' + item.id + '.yml',
       fields: (item.fields || []).map(name => ({ name, ...fields[name] })), ...states[item.id],
     })) });
@@ -155,6 +199,7 @@ export async function jobsRequest(request, url, env, respond) {
   }
 
   launchLocks.add(selected.id);
+  let dispatchSent = false;
   try {
     const path = workflowPath(selected);
     const { workflow_runs: recent = [] } = await githubRequest(token, path + '/runs?branch=main&per_page=6');
@@ -168,16 +213,14 @@ export async function jobsRequest(request, url, env, respond) {
       inputs.source_run_id = runId(source[0].id);
       if (selected.id === 'giriton-overlap-fallback') inputs.dry_run = 'false';
     }
+    dispatchSent = true;
     const receipt = await githubRequest(token, path + '/dispatches', { ref: 'main', inputs });
     launchAcknowledged.set(selected.id, Date.now() + 30000);
     overviewCache = undefined;
     const id = runId(receipt.workflow_run_id);
     return respond({ accepted: true, run: id ? { id, url: runUrl(id), status: 'queued' } : null }, 202);
   } catch (error) {
-    const message = error.status === 403 ?
-      'A GitHub nem engedte az indítást. Ellenőrizd az Actions írási jogosultságát.' :
-      'A GitHub nem igazolta vissza az indítást. Ellenőrizd a futáslistát az ismétlés előtt.';
-    return respond({ error: message }, 502);
+    return respond({ error: githubError(error, { write: dispatchSent, dispatchSent }) }, 502);
   } finally {
     launchLocks.delete(selected.id);
   }
