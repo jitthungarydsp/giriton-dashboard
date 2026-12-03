@@ -40,6 +40,15 @@
   #schedule-board .schedule-day-alert sup { display:none }
   #schedule-board .schedule-selected { margin-top:20px;padding-bottom:9px;border-bottom:1px solid var(--jitt-border) }
   #schedule-board .schedule-selected p { color:var(--jitt-sub); font-size:11px }
+  #schedule-board .schedule-day-controls {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.3rem .8rem;
+    padding-block:.4rem;
+  }
+  #schedule-board .schedule-match-control { display:flex; align-items:center; gap:.45rem; max-width:100% }
+  #schedule-match-filter {
+    min-width:0; max-width:100%; padding:.4rem .55rem; font:inherit; color:inherit;
+    background:var(--jitt-side); border:1px solid var(--jitt-border); border-radius:7px;
+  }
   #schedule-board table { width:100%; border-collapse:collapse; text-align:left; font-variant-numeric:tabular-nums }
   #schedule-board :is(th,td) { padding:8px 6px;border-bottom:1px solid var(--jitt-border);vertical-align:top }
   #schedule-board th { color:var(--jitt-sub);font-size:11px;font-weight:550 }
@@ -48,6 +57,7 @@
   #schedule-board td .shift-ok { color:var(--jitt-positive) }
   #schedule-board td .shift-diff { color:var(--jitt-warning) }
   #schedule-board td .shift-unknown { color:var(--jitt-quiet) }
+  #schedule-board td .shift-empty { color:var(--jitt-sub) }
   #schedule-board .schedule-empty { padding:15px 0;color:var(--jitt-sub) }
   #schedule-board .schedule-roster { margin-top:17px }
   #schedule-board .schedule-roster p { color:var(--jitt-sub); font-size:11px; margin-top:4px }

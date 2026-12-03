@@ -3,7 +3,7 @@ const scheduleToday = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/B
 const scheduleDayLabel = new Intl.DateTimeFormat('hu-HU', {dateStyle:'full',timeZone:'UTC'});
 const scheduleMonthLabel = new Intl.DateTimeFormat('hu-HU', {year:'numeric',month:'long',timeZone:'UTC'});
 const scheduleWeekdays = ['H','K','Sze','Cs','P','Szo','V'];
-const scheduleState = {day:null, warehouse:'BUD2', query:'', selectedId:null, result:null, loading:false, error:'', sequence:0};
+const scheduleState = {day:null, warehouse:'BUD2', query:'', match:'all', selectedId:null, result:null, loading:false, error:'', sequence:0};
 
 function scheduleShiftDay(value, by) {
   const date = scheduleDate(value);
@@ -33,10 +33,18 @@ function scheduleGap(row) {
   if (row.uncertain) return {kind:'unknown', label:'Ellenőrizendő'};
   const hub = row.people.some(person => !person.hub);
   const muszakpro = row.people.some(person => !person.muszakpro);
-  if (hub && muszakpro) return {kind:'diff', label:'Eltérő névsor'};
-  if (hub) return {kind:'diff', label:'Hiányzik a Hubban'};
-  if (muszakpro) return {kind:'diff', label:'Hiányzik a MűszakProban'};
-  return {kind:'ok', label:row.people.length ? 'Egyezik' : 'Nincs foglalás'};
+  if (hub && muszakpro) return {kind:'diff', code:'different-roster', label:'Eltérő névsor'};
+  if (hub) return {kind:'diff', code:'missing-hub', label:'Hiányzik a Hubban'};
+  if (muszakpro) return {kind:'diff', code:'missing-muszakpro', label:'Hiányzik a MűszakProban'};
+  return row.people.length ? {kind:'ok', label:'Egyezik'} : {kind:'empty', label:'Nincs foglalás'};
+}
+
+function scheduleMatchingShifts(rows) {
+  const {match} = scheduleState;
+  return match === 'all' ? rows : rows.filter(row => {
+    const {kind, code} = scheduleGap(row);
+    return match === kind || match === code;
+  });
 }
 
 function scheduleWeekLabel(first,last) {
@@ -134,15 +142,18 @@ function renderSchedule() {
       ${capacity?.required_slots>0 ? `<span class="schedule-day-small">${nf.format(capacity.free_slots)} szabad hely</span>` : ''}
       <span class="schedule-day-alert"><span>${hint}</span><sup aria-hidden="true">${hint ? '●' : ''}</sup></span></button>`;
   }).join('');
-  const rows = scheduleVisibleShifts(day);
+  const searchable = scheduleVisibleShifts(day);
+  const rows = scheduleMatchingShifts(searchable);
   renderScheduleDaySummary(result?.daySummary?.[day],rows,day);
   const selected = rows.find(row=>String(row.id) === String(scheduleState.selectedId)) || rows.find(row=>row.people.length) || rows[0];
   scheduleState.selectedId = selected?.id || null;
   $('#schedule-day-title').textContent = scheduleDayLabel.format(scheduleDate(day))+' · '+warehouse;
-  $('#schedule-day-totals').textContent = rows.length ? `${rows.length} műszak · ${rows.filter(row=>scheduleGap(row).kind === 'diff').length} eltérés` : '';
+  const count = scheduleState.match === 'all' ? rows.length : `${rows.length} / ${searchable.length}`;
+  $('#schedule-day-totals').textContent = result ? `${count} műszak · ${rows.filter(row=>scheduleGap(row).kind === 'diff').length} eltérés` : '';
   $('#schedule-shifts').hidden = !rows.length;
   $('.schedule-empty').hidden = Boolean(rows.length) || loading || Boolean(error) || !result;
-  $('.schedule-empty').textContent = scheduleState.query ? 'Erre a napra nincs találat.' : 'Erre a napra nincs műszak.';
+  $('.schedule-empty').textContent = scheduleState.query || scheduleState.match !== 'all'
+    ? 'Erre a napra nincs találat a megadott szűréssel.' : 'Erre a napra nincs műszak.';
   $('#schedule-shifts tbody').innerHTML = rows.map(row => {
     const gap = scheduleGap(row);
     const hubCount = row.people.filter(person=>person.hub).length;
@@ -312,7 +323,7 @@ function clearSchedule() {
   scheduleCalendarRequest=null;
   scheduleCache.clear();
   scheduleState.sequence++;
-  Object.assign(scheduleState,{day:null,result:null,selectedId:null,query:'',error:'',loading:false});
+  Object.assign(scheduleState,{day:null,result:null,selectedId:null,query:'',match:'all',error:'',loading:false});
   const root = $('#schedule-board');
   if (!root) return;
   const dialog = $('#schedule-booking-log');
@@ -320,13 +331,15 @@ function clearSchedule() {
   ['#schedule-shifts tbody','#schedule-roster-table tbody','#schedule-log-title','#schedule-log-context',
     '#schedule-log-hub-time','#schedule-log-actor','#schedule-log-booked-at'].forEach(selector=>$(selector).replaceChildren());
   $('#schedule-search').value = '';
+  $('#schedule-match-filter').value = 'all';
 }
 
 function scheduleSelectFirstMatch() {
   const {day,query} = scheduleState;
-  if (!query || scheduleVisibleShifts(day).length) return;
+  const hasMatch = date => scheduleMatchingShifts(scheduleVisibleShifts(date)).length > 0;
+  if (!query || hasMatch(day)) return;
   const first = scheduleMonday(day);
-  const match = Array.from({length:7},(_,index)=>scheduleShiftDay(first,index)).find(value=>scheduleVisibleShifts(value).length);
+  const match = Array.from({length:7},(_,index)=>scheduleShiftDay(first,index)).find(hasMatch);
   if (match) scheduleState.day = match;
 }
 
@@ -379,6 +392,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('#schedule-search').addEventListener('input',event=>{
     scheduleState.query = event.target.value.trim();
     scheduleSelectFirstMatch();
+    renderSchedule();
+  });
+  $('#schedule-match-filter').addEventListener('change',event=>{
+    scheduleState.match = event.target.value;
     renderSchedule();
   });
   $('#schedule-board').addEventListener('click',event=>{
