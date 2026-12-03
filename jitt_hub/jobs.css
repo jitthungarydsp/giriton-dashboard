@@ -23,7 +23,9 @@
 .jobs-card summary::-webkit-details-marker { display: none; }
 .jobs-card summary::before { content: '›'; color: var(--blue); }
 .jobs-card[open] summary::before { transform: rotate(90deg); }
-.jobs-card summary strong { flex: 1; min-width: 0; font-size: .9rem; }
+.jobs-title { display: grid; flex: 1; min-width: 0; gap: .22rem; overflow-wrap: anywhere; }
+.jobs-title strong { font-size: .9rem; }
+.jobs-title small { font-size: .72rem; color: var(--muted); line-height: 1.25; }
 .jobs-status { display: inline-block; font-size: .75rem; padding: .2rem .45rem; border: 1px solid var(--line); border-radius: .35rem; color: var(--muted); }
 .jobs-status[data-status="success"] { background: #193e31; border-color: #34745b; color: #a1e2b9; }
 .jobs-status:is([data-status="failure"], [data-status="timed_out"], [data-status="startup_failure"]) { background: #46222c; border-color: #914451; color: #ffafb2; }

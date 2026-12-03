@@ -36,7 +36,10 @@ function renderJobs() {
     <h2>${esc(group)}</h2>
     <div class="jobs-grid">${jobView.rows.filter(job => job.group === group).map(job => `
       <details class="panel jobs-card" data-job-card="${esc(job.id)}" ${open.has(job.id) ? 'open' : ''}>
-        <summary><strong>${esc(job.label)}</strong><span data-job-badge></span></summary>
+        <summary>
+          <span class="jobs-title"><strong>${esc(job.label)}</strong><small>(${esc(job.workflowName || job.id)})</small></span>
+          <span data-job-badge></span>
+        </summary>
         <div class="jobs-card-body">
           <p>${esc(job.description)}</p>
           <dl data-job-times></dl>

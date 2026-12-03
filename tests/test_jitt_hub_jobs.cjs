@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const origin = 'https://hub.example.test';
 const respond = (payload, status = 200) => Response.json(payload, { status });
@@ -40,6 +42,11 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   assert.deepEqual([...new Set(catalog.jobs.map(job => job.group))], ['Foglalás', 'MűszakPro', 'Elszámolás']);
   assert.equal(new Set(catalog.jobs.map(job => job.id)).size, catalog.jobs.length);
   assert.ok(catalog.jobs.every(job => job.description.length > 30));
+  for (const job of catalog.jobs) {
+    const yaml = fs.readFileSync(path.join(__dirname, '../.github/workflows', job.id + '.yml'), 'utf8');
+    const workflowName = yaml.match(/^name:\s*(.+)$/m)[1].trim().replace(/^['"]|['"]$/g, '');
+    assert.equal(job.workflowName, workflowName, job.id);
+  }
   assert.equal(catalog.readOnly, true);
   assert.equal(calls.length, 1);
 
