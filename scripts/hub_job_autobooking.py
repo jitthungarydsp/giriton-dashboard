@@ -27,6 +27,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from resources.supabase_raw import get_supabase_config, raise_for_supabase_error  # noqa: E402
+from scripts.courier_day_booking_plan import approved_shift_plan  # noqa: E402
 from scripts.courier_hub_api_book_shift import (  # noqa: E402
     build_assign_url,
     build_shift_blocks_url,
@@ -881,19 +882,6 @@ def run_exact_bookings(rows, blocks, existing_subscriptions, args, dry_run):
             booked_rows += 1
     return {"selected_groups": len(selected_days), "booked_rows": booked_rows, "simulated_rows": simulated_rows,
             "failed_booking_rows": failed_rows, "skipped_rows": skipped_rows, "failure_records": failures}
-
-
-def approved_shift_plan(value):
-    shifts = value.split(",")
-    plan = {}
-    if len(shifts) > 100:
-        raise SystemExit("Legfeljebb 100 jóváhagyott műszak küldhető be.")
-    for shift in shifts:
-        match = re.fullmatch(r"(BUD[12])@((?:[01][0-9]|2[0-3]):[0-5][0-9])@(0|[1-9][0-9]{0,14})", shift)
-        if not match or match.group(1, 2) in plan:
-            raise SystemExit("Érvénytelen vagy ismétlődő műszak a jóváhagyott listában.")
-        plan[match.group(1, 2)] = int(match.group(3))
-    return plan
 
 
 def main() -> int:

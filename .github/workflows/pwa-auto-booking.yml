@@ -186,7 +186,7 @@ jobs:
           import re
           from datetime import date
           from pathlib import Path
-          from scripts.hub_job_autobooking import approved_shift_plan
+          from scripts.courier_day_booking_plan import approved_shift_plan
           from scripts.shared_courier_hub_session import restore
 
           day = os.environ["BOOKING_DATE"]
