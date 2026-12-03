@@ -68,7 +68,9 @@ dialog.c360-finance-dialog{margin:0 0 0 auto;inset:0 0 0 auto;width:min(760px,10
 #app:has(#c360-pinned:not([hidden])) { --c360-pinned-space: 3.75rem; }
 #app:has(#c360-pinned:not([hidden])) .content { padding-bottom: calc(var(--c360-pinned-space) + 1rem); }
 
-#c360-pinned:not([hidden]) {
+#hub-bottom-bar { display: contents; }
+
+#hub-bottom-bar:has(#c360-pinned:not([hidden])) {
   position: fixed;
   z-index: 42;
   inset: auto 0 0;
@@ -78,10 +80,23 @@ dialog.c360-finance-dialog{margin:0 0 0 auto;inset:0 0 0 auto;width:min(760px,10
   box-sizing: border-box;
   height: var(--c360-pinned-space);
   padding: .35rem .85rem;
-  overflow: auto hidden;
   background: #0e0f19;
   border-top: 1px solid #2d2f44;
   color-scheme: dark;
+}
+
+#c360-pinned:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-width: 0;
+  overflow: auto hidden;
+  padding-block: .2rem;
+}
+
+@media (max-width: 600px) {
+  #hub-bottom-bar:has(#c360-pinned:not([hidden])) { overflow: auto hidden; }
+  #hub-bottom-bar #c360-pinned:not([hidden]) { flex: none; overflow: visible; }
 }
 
 .c360-pinned-entry {

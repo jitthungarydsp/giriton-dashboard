@@ -89,11 +89,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const placeDock = (left, top) => {
     const margin = 8;
     const fit = (value, available) => Math.max(margin, Math.min(value, available - margin));
-    dock.style.inset = fit(top, document.documentElement.clientHeight - dock.offsetHeight - pinned.offsetHeight) + 'px auto auto ' +
+    dock.style.inset = fit(top, document.documentElement.clientHeight - dock.offsetHeight) + 'px auto auto ' +
       fit(left, document.documentElement.clientWidth - dock.offsetWidth) + 'px';
   };
   const fitDock = () => {
-    if (!dock.style.inset || !dock.offsetWidth) return;
+    if (!pinned.hidden || !dock.style.inset || !dock.offsetWidth) return;
     const {left, top} = dock.getBoundingClientRect();
     placeDock(left, top);
   };
@@ -119,9 +119,10 @@ document.addEventListener('DOMContentLoaded', () => {
   dock.addEventListener('pointerdown', event => {
     const button = event.target.closest('button');
     if (!button || !event.isPrimary || event.button !== 0) return;
+    moved = false;
+    if (!pinned.hidden) return;
     const {left, top} = dock.getBoundingClientRect();
     drag = {id:event.pointerId, x:event.clientX, y:event.clientY, left, top};
-    moved = false;
     button.setPointerCapture(event.pointerId);
   });
   dock.addEventListener('pointermove', event => {
