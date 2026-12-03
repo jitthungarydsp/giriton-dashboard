@@ -3,6 +3,7 @@ const github = 'https://github.com/' + repo;
 const workflowApi = '/actions/workflows/';
 const booking = 'Foglalás', schedules = 'MűszakPro', settlement = 'Elszámolás';
 const gmail = 'Gmail-szinkronok';
+const directory = 'Futártörzs';
 const fields = {
   work_date: { label: 'Műszak napja', type: 'date' },
   warehouse: { label: 'Raktár', options: ['BUD1', 'BUD2'] },
@@ -53,6 +54,9 @@ const catalog = [
   job(gmail, 'import-complaint-email-responses', 'Import complaint email responses', 'Gmail-import: panaszok és koordinátori értesítések',
     'A kiválasztott postaládából beolvassa a panaszok elbírálásáról szóló döntéseket és a koordinátori késés- és távolmaradási értesítéseket. Az import a Supabase-be menti a találatokat. Az ellenőrző futás csak beolvassa és feldolgozza a leveleket.',
     { fields: ['mailbox', 'dry_run'], effect: 'Gmail-levelek feldolgozása' }),
+  job(directory, 'daily-courier-directory', 'Daily courier directory reconciliation', 'Futártörzs napi ellenőrzése',
+    'Összeveti a Kifli Hub nyilvántartását és foglalásait, az aktív PWA-fiókokat és a MűszakPro Felhasználók lapját. Pótolja az egyértelműen igazolt hiányzó e-mail-címeket, és összesíti az eltéréseket és a hiányzó profilképeket.',
+    { effect: 'Hiányzó kapcsolattartási e-mail-címek mentése' }),
 ];
 const catalogById = new Map(catalog.map(entry => [entry.id, entry]));
 const launchLocks = new Set();

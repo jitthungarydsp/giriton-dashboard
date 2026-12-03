@@ -39,7 +39,7 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
 
   const catalog = await (await get(jobsRequest, '')).json();
   assert.equal(catalog.connected, false);
-  assert.deepEqual([...new Set(catalog.jobs.map(job => job.group))], ['Foglalás', 'MűszakPro', 'Elszámolás', 'Gmail-szinkronok']);
+  assert.deepEqual([...new Set(catalog.jobs.map(job => job.group))], ['Foglalás', 'MűszakPro', 'Elszámolás', 'Gmail-szinkronok', 'Futártörzs']);
   assert.equal(new Set(catalog.jobs.map(job => job.id)).size, catalog.jobs.length);
   assert.ok(catalog.jobs.every(job => job.description.length > 30));
   for (const job of catalog.jobs) {

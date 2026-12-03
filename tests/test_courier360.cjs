@@ -33,6 +33,26 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   c.supabaseFetch=productionFetch;
   const worker=vm.runInContext('worker',c);
   for(const endpoint of ['courier360','courier360-document'])assert.equal((await worker.fetch(new Request('https://test/api/'+endpoint),{})).status,401);
+  const portraitUrl='https://test/api/courier360-portrait?courier=6959';
+  const portrait=(origin='https://test',bytes=[255,216,255,1,255,217])=>new Request(portraitUrl,{
+    method:'PUT',headers:{origin,'content-type':'image/jpeg'},body:new Uint8Array(bytes),
+  });
+  const storageEnv={SUPABASE_URL:'https://storage.example.test',SUPABASE_SERVICE_ROLE_KEY:'test'};
+  assert.equal((await c.courier360Portrait(portrait(),storageEnv,{role:'coordinator'})).status,403);
+  assert.equal((await c.courier360Portrait(portrait('https://other.example.test'),storageEnv,{role:'admin'})).status,403);
+  assert.equal((await c.courier360Portrait(portrait('https://test',[1,2]),storageEnv,{role:'admin'})).status,400);
+  const originalPortraitFetch=c.fetch;
+  c.supabaseFetch=async(_env,_schema,table)=>{assert.equal(table,'courier_master');return [{courier_id:6959,email:'example@example.test'}]};
+  c.fetch=async(url,options)=>{
+    assert.match(url,/\/pwa-attachments\/hub-courier-portraits\/6959\.jpg$/);
+    assert.equal(options.headers['x-upsert'],'true');
+    return new Response(null,{status:200});
+  };
+  assert.equal((await c.courier360Portrait(portrait(),storageEnv,{role:'admin'})).status,200);
+  const contact=await (await c.courier360Profile(new Request('https://test/api/courier360-profile?courier=6959'),storageEnv,{role:'admin'})).json();
+  assert.equal(contact.profile.email,'example@example.test');
+  assert.equal(contact.canUploadPortrait,true);
+  c.fetch=originalPortraitFetch;
   assert.equal((await worker.fetch(new Request('https://test/api/courier-attendance/absences?month=2026-12'),{})).status,401);
   const monthReads=[];
   c.supabaseFetch=async(_env,_schema,table,params)=>{

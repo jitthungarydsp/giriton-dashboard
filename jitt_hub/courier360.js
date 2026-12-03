@@ -269,9 +269,10 @@ function c360Profile(p) {
   return `      <section class="c360-profile-section" aria-labelledby="c360-profile-title">
         <h3 id="c360-profile-title">Futárprofil</h3>
         <button type="button" class="c360-profile-person" data-c360-profile aria-haspopup="dialog" aria-label="${esc(name)} adatlapja">
-          <span class="c360-initials" aria-hidden="true">${esc(initials)}<img alt="" decoding="async" data-c360-portrait data-src="/api/courier360-portrait?courier=${encodeURIComponent(p.courier.id)}"></span><strong>${esc(name)}</strong>
+          ${c360Portrait(p.courier.id,initials)}<strong>${esc(name)}</strong>
           <small>#${esc(p.courier.id)} · ${esc(p.courier.warehouse || '—')}</small><span class="c360-profile-action">Adatlap megnyitása ↗</span>
         </button>
+        ${c360Pair('E-mail',esc(p.courier.email || 'Nincs megadva'))}
         <div class="c360-presence" data-active="${op.currentWorking === true}"><i></i>${esc(presence)}</div>
         ${c360Pair('Jelenlét', esc(op.attendance?.activity_status || 'Nincs egyező adat'))}
         ${c360Pair('Belépés / kilépés', `${c360Time(op.attendance?.checkin_start)} / ${c360Time(op.attendance?.checkin_end)}`)}
@@ -282,6 +283,17 @@ function c360Profile(p) {
         <h3 id="c360-progress-title">Teljesítés</h3>
         <div id="c360-performance-data">${c360Performance(c360PerformancePayload(p))}</div><p id="c360-performance-update" class="c360-source" role="status">${esc(c360PerformanceMessage())}</p>
       </section>`;
+}
+
+function c360Portrait(id, initials) {
+  return `<span class="c360-initials" aria-hidden="true">${esc(initials)}<img alt="" decoding="async" data-c360-portrait data-src="/api/courier360-portrait?courier=${encodeURIComponent(id)}"></span>`;
+}
+
+function c360LoadPortrait(root, refresh = false) {
+  const portrait = root?.querySelector('[data-c360-portrait]');
+  if (!portrait) return;
+  portrait.addEventListener('load', () => portrait.classList.add('is-loaded'), {once:true});
+  portrait.src = portrait.dataset.src + (refresh ? '&v='+Date.now() : '');
 }
 
 function c360Cars(){
@@ -570,10 +582,40 @@ function c360Header(loading = false, profile = false) {
 }
 
 const c360ProfileGroups = [
-  ['Futár adatai', [['Futár ID', 'courier_id'], ['Futár neve', 'courier_name'], ['Telefonszám', 'phone_number'], ['Preferált raktár', 'warehouse_name']]],
+  ['Futár adatai', [['Futár ID', 'courier_id'], ['Futár neve', 'courier_name'], ['E-mail', 'email'], ['Telefonszám', 'phone_number'], ['Preferált raktár', 'warehouse_name']]],
   ['Számlázási adatok', [['Vállalkozás neve', 'company_name'], ['Vállalkozás székhelye', 'company_address'], ['Adószám', 'tax_number'], ['Bankszámlaszám', 'bank_account_number'], ['Számlázási e-mail', 'billing_email']]],
 ];
 let c360ProfileSequence = 0;
+
+async function c360UploadPortrait(form, courierId, dialog) {
+  const status=form.querySelector('p'), button=form.querySelector('button');
+  const file=form.elements.portrait.files[0];
+  if (!file) return;
+  button.disabled=true;
+  status.textContent='Profilkép feltöltése…';
+  try {
+    if (file.size>12*1024*1024) throw Error('A kiválasztott fájl legfeljebb 12 MB lehet.');
+    const bitmap=await createImageBitmap(file);
+    const canvas=document.createElement('canvas');
+    const size=Math.min(bitmap.width,bitmap.height);
+    canvas.width=canvas.height=Math.min(512,size);
+    canvas.getContext('2d').drawImage(bitmap,(bitmap.width-size)/2,(bitmap.height-size)/2,size,size,0,0,canvas.width,canvas.height);
+    bitmap.close();
+    const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.9));
+    if (!jpeg) throw Error('A képet nem sikerült JPEG formátumba alakítani.');
+    await api('/api/courier360-portrait?courier='+encodeURIComponent(courierId),{
+      method:'PUT',headers:{'content-type':'image/jpeg'},body:jpeg,
+    });
+    form.reset();
+    status.textContent='A profilkép mentve.';
+    c360LoadPortrait(dialog,true);
+    if (courier360State.id===String(courierId)) c360LoadPortrait($('#c360-profile-rail'),true);
+  } catch (error) {
+    status.textContent=error.message;
+  } finally {
+    button.disabled=false;
+  }
+}
 
 async function openCourierProfile() {
   const courier = courier360State.payload?.courier;
@@ -588,12 +630,21 @@ async function openCourierProfile() {
   }, {once: true});
   dialog.showModal();
   try {
-    const {profile} = await api('/api/courier360-profile?courier=' + encodeURIComponent(courier.id));
+    const {profile,canUploadPortrait} = await api('/api/courier360-profile?courier=' + encodeURIComponent(courier.id));
     if (sequence !== c360ProfileSequence || !dialog.open || !dialog.isConnected) return;
     if (String(profile?.courier_id) !== String(courier.id)) throw new Error('A kapott adatlap másik futárhoz tartozik.');
-    body.innerHTML = c360ProfileGroups.map(([title, fields]) => `<section><h3>${title}</h3><dl>${fields.map(([label, field]) =>
+    const initials=courier.name?.trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toLocaleUpperCase('hu')||'';
+    body.innerHTML = `<div class="c360-profile-photo">${c360Portrait(courier.id,initials)}${canUploadPortrait?
+      '<form><label>Profilkép <input type="file" name="portrait" accept="image/jpeg,image/png,image/webp" required></label><button type="submit" class="c360-button">Kép mentése</button><p role="status"></p></form>':''}</div>` +
+      c360ProfileGroups.map(([title, fields]) => `<section><h3>${title}</h3><dl>${fields.map(([label, field]) =>
       `<div><dt>${label}</dt><dd>${esc(profile[field] || 'Nincs megadva')}</dd></div>`).join('')}</dl></section>`).join('') +
       (profile.billing_data_updated_at ? `<p class="c360-source">Számlázási adatok frissítve · ${c360Date(profile.billing_data_updated_at)}</p>` : '');
+    c360LoadPortrait(body);
+    const upload=body.querySelector('form');
+    if(upload)upload.addEventListener('submit',event=>{
+      event.preventDefault();
+      c360UploadPortrait(upload,courier.id,dialog);
+    });
   } catch (error) {
     if (sequence === c360ProfileSequence && dialog.open && dialog.isConnected) {
       body.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
@@ -603,6 +654,11 @@ async function openCourierProfile() {
 
 const c360SearchText = text => String(text ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 const c360HubId = value => String(value ?? '').trim().match(/^(?:(?:kifli\s+)?hub(?:[ -]?id)?|courier[ -]?id)[\s:#-]*(\d{1,12})$/i)?.[1];
+const c360EmbeddedCourierId = value => /\p{L}/u.test(value) ? value.match(/(?:^|\s)D?(\d{4,5})(?=\s|$)/i)?.[1] : '';
+function c360CourierNameKey(value, id) {
+  return c360SearchText(value).split(/\s+/).filter(word => word !== id && word !== 'd'+id).join(' ');
+}
+
 function c360ActiveQuery(value) {
   const query = c360SearchText(value).replace(/\s+/g,' ');
   if (/^(turan|turan van|dolgozik|muszakban)$/.test(query)) return 'active';
@@ -843,8 +899,10 @@ async function c360RenderSearch(input, {expand = true} = {}) {
     }catch(error){if(sequence===state.sequence&&state.expanded&&input.isConnected)status.textContent=error.message;}
     return;
   }
-  const matches = c360SearchMatches(input.value,form);
-  const hubId=c360HubId(input.value)||input.value.trim().match(/^#?(\d{1,12})$/)?.[1];
+  const searchValue = input.value.trim();
+  const matches = c360SearchMatches(searchValue,form);
+  const embeddedId=c360EmbeddedCourierId(searchValue);
+  const hubId=c360HubId(searchValue)||searchValue.match(/^#?(\d{1,12})$/)?.[1]||embeddedId;
   const needsCourier=hubId&&!matches.some(row=>String(row.courierId)===hubId);
   const routeId=c360RouteQuery(input.value);
   if(routeId||needsCourier){
@@ -856,7 +914,9 @@ async function c360RenderSearch(input, {expand = true} = {}) {
     ]);
     if(sequence!==state.sequence||!state.expanded||!input.isConnected)return;
     const routes=routeResult.value?.routes||[];
-    const couriers=[...(courierResult.value?.couriers||[]),...matches];
+    const fromDirectory=(courierResult.value?.couriers||[]).filter(row => !embeddedId ||
+      c360CourierNameKey(row.courierName,embeddedId)===c360CourierNameKey(searchValue,embeddedId));
+    const couriers=[...new Map([...matches,...fromDirectory].map(row=>[String(row.courierId),row])).values()];
     c360SearchRows(results,couriers.slice(0,8));
     results.insertAdjacentHTML('afterbegin',c360RouteSearchButtons(routes));
     results.hidden=!routes.length&&!couriers.length;
@@ -881,7 +941,23 @@ async function c360RenderSearch(input, {expand = true} = {}) {
   c360SearchRows(results, matches.slice(0, 8));
   status.textContent = !input.value.trim() ? '' : matches.length
     ? `${matches.length} találat${matches.length > 8 ? ', az első 8 látható' : ''}.`
-    : /^#?\d{1,12}$/.test(input.value.trim()) ? 'Enter a futárazonosító megnyitásához.' : 'Nincs találat a betöltött futárlistában.';
+    : '';
+  if (searchValue.length < 2 || searchValue.length > 80 || !/^\p{L}[\p{L} .'-]*$/u.test(searchValue)) return;
+  if (!matches.length) status.textContent = 'Keresés a futártörzsben…';
+  await new Promise(resolve => setTimeout(resolve, 220));
+  if (sequence !== state.sequence || !state.expanded || !input.isConnected) return;
+  try {
+    const {couriers} = await api('/api/courier360-courier-routes?' + new URLSearchParams({name:searchValue,profile:'1'}));
+    if (sequence !== state.sequence || !state.expanded || !input.isConnected) return;
+    const combined = [...new Map([...matches,...couriers].map(row=>[String(row.courierId),row])).values()];
+    c360SearchRows(results,combined.slice(0,8));
+    status.textContent = combined.length ? `${combined.length} találat${combined.length>8?', az első 8 látható':''}.` :
+      'Nincs ilyen nevű futár a futártörzsben.';
+  } catch {
+    if (sequence === state.sequence && state.expanded && input.isConnected && !matches.length) {
+      status.textContent = 'A futártörzs keresése most nem érhető el.';
+    }
+  }
 }
 
 async function c360RefreshLive() {
@@ -1097,8 +1173,7 @@ function renderCourier360(){
     </dialog>`;
   c360LoadMonthlyTab(p,courier360State.tab);
   c360LoadFinanceDetails(p);
-  const portrait=root.querySelector('[data-c360-portrait]');
-  if(portrait){portrait.addEventListener('load',()=>portrait.classList.add('is-loaded'),{once:true});portrait.src=portrait.dataset.src;}
+  c360LoadPortrait(root);
   if (courier360State.tab === 'live') c360LoadCalendar();
 }
 let c360PerformanceRefreshPending=null;
@@ -1320,6 +1395,8 @@ document.addEventListener('submit', event => {
     return;
   }
   const id = c360HubId(input.value)||input.value.trim().replace(/^#/, '');
+  const visible = form.querySelectorAll('.c360-search-results:not([hidden]) [data-c360-switch]');
+  if (visible.length === 1) { visible[0].click(); return; }
   const matches = c360SearchMatches(input.value,form);
   if (/^\d{1,12}$/.test(id) || matches.length === 1) {
     c360DismissSearch(form);

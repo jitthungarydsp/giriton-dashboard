@@ -125,3 +125,7 @@ dialog.c360-finance-dialog{margin:0 0 0 auto;inset:0 0 0 auto;width:min(760px,10
 .c360-pinned-entry button[aria-current="true"] { background: #252142; color: var(--blue); }
 .c360-pinned-entry button[data-c360-remove-pinned] { border-radius: 0 .45rem .45rem 0; border-left: 1px solid var(--line); font-size: 1rem; }
 .c360-pinned-entry button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.c360-profile-photo { display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1rem; }
+.c360-profile-photo form { display:flex;align-items:center;gap:.45rem;flex-wrap:wrap; }
+.c360-profile-photo label { display:grid;gap:.3rem; }
+.c360-profile-photo input { max-width:100%; }

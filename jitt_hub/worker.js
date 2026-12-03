@@ -1306,7 +1306,7 @@ async function courier360Data(request, env, now = new Date()) {
   const monthlyRoutes=dayOnly ? null : loadCourier360MonthlyRoutes(env,courierId,performancePeriodStart,now).catch(()=>null);
   const adjustments=dayOnly ? null : loadCourier360JittAdjustments(env,courierId,performancePeriodStart).catch(()=>null);
   const [profiles,masters,monitor,detail,map,storedStops,statistics,routeHistory,checkins,allAttendance,bookings,giritonShifts,complaints,documents,states,acceptances,metrics,closures,snapshots,advanceAdditions,dashboardRows,monthlyPerformance,performanceAdjustments] = await Promise.all([
-    safe('courier_master',PUBLIC_SCHEMA,{...sameId,select:dayOnly?'courier_id,courier_name':'courier_id,courier_name,warehouse_name,company_name,bank_account_number',order:'courier_id.asc',limit:1}),
+    safe('courier_master',PUBLIC_SCHEMA,{...sameId,select:dayOnly?'courier_id,courier_name':'courier_id,courier_name,warehouse_name,company_name,bank_account_number,email',order:'courier_id.asc',limit:1}),
     safe('courier_hub_master',PUBLIC_SCHEMA,{...sameId,select:'courier_id,courier_name,user_number,giriton_person_id,warehouse_code,vehicle_registration_number,fetched_at',order:'fetched_at.desc',limit:4}),
     safe('courier_hub_live_monitoring_courier_snapshot_latest',PUBLIC_SCHEMA,{...sameId,select:'courier_id,route_id,status,shift_status,warehouse_code,deliveries_completed,stops_total,vehicle_plate,departed_at,courier_json,fetched_at',order:'fetched_at.desc',limit:4}),
     safe('courier_hub_live_monitoring_courier_latest',PUBLIC_SCHEMA,{...sameId,select:'courier_id,route_id,warehouse_code,response_json,fetched_at',status_code:'eq.200',order:'fetched_at.desc',limit:4}),
@@ -1368,7 +1368,7 @@ async function courier360Data(request, env, now = new Date()) {
   const eventLog=[...operational.logs,...publicStates.map(row=>({at:row.updated_at,label:row.action_key+' · '+row.status,detail:row.status_note,actor:row.updated_by,source:'Elszámolási folyamat'})),
     ...acceptances.map(row=>({at:row.accepted_at,label:row.action_key+' elfogadása',detail:`Elfogadott összeg: ${row.payable_huf ?? row.tig_final_total_huf ?? '—'} Ft`,actor:row.accepted_by,source:'Elfogadási mentés'}))]
     .sort((a,b)=>key(b.at).localeCompare(key(a.at)));
-  return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name||masters[0]?.courier_name||financeSnapshot?.courier_name||hubIdentity?.courier_name||courierId),warehouse:key(profiles[0]?.warehouse_name||masters[0]?.warehouse_code||hubIdentity?.warehouse_code)},
+  return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name||masters[0]?.courier_name||financeSnapshot?.courier_name||hubIdentity?.courier_name||courierId),warehouse:key(profiles[0]?.warehouse_name||masters[0]?.warehouse_code||hubIdentity?.warehouse_code),email:key(profiles[0]?.email)},
     date,periodStart,generatedAt:now.toISOString(),operational,performancePeriodStart,monthlyPerformance,performanceAdjustments,finance,financeSnapshot:financeSnapshot?{id:financeSnapshot.id,version:financeSnapshot.version,createdAt:financeSnapshot.created_at,items:financeSnapshot.items}:null,
     complaints:complaints.filter(row=>key(row.status).toLowerCase()!=='deleted'),complaintNote:complaintNotes[0]||null,
     complaintAssignees:assignees,complaintAssignments:Object.fromEntries(assignments.map(row=>{const value=complaintAssignment(row);return [value?.complaintId,value]}).filter(([id,value])=>id&&value)),
@@ -1826,22 +1826,53 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
     directWarehouses:[...directWarehouses]});
 }
 
-async function courier360Profile(request, env) {
+const canUploadCourierPortrait = user => ['admin','superadmin'].includes(key(user?.role).toLowerCase());
+
+async function courier360Profile(request, env, user) {
   const courierId = key(new URL(request.url).searchParams.get('courier'));
   if (!/^\d{1,12}$/.test(courierId)) return jsonResponse({error: 'Érvényes futárazonosító szükséges.'}, 400);
   const [profile] = await supabaseFetch(env, PUBLIC_SCHEMA, 'courier_master', {
-    select: 'courier_id,courier_name,phone_number,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at',
+    select: 'courier_id,courier_name,phone_number,email,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at',
     courier_id: `eq.${courierId}`, limit: 1,
   });
   if (!profile) return jsonResponse({error: 'Ehhez a futárhoz nincs rögzített adatlap.'}, 404);
-  return jsonResponse({profile});
+  return jsonResponse({profile,canUploadPortrait:canUploadCourierPortrait(user)});
 }
 
-async function courier360Portrait(request,env) {
+async function courier360Portrait(request,env,user) {
   const courier=new URL(request.url).searchParams.get('courier')||'';
   if(!/^\d{1,12}$/.test(courier))return jsonResponse({error:'Érvénytelen futárazonosító.'},400);
   const base=cleanEnv(env.SUPABASE_URL),secret=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY);
   if(!base||!secret)return jsonResponse({error:'A profilkép nem érhető el.'},503);
+  if(request.method==='PUT'){
+    const origin=new URL(request.url).origin;
+    if(request.headers.get('origin')!==origin||!canUploadCourierPortrait(user))return jsonResponse({error:'A feltöltéshez admin jogosultság szükséges.'},403);
+    if(!env.SUPABASE_SERVICE_ROLE_KEY)return jsonResponse({error:'A profilkép-tároló nincs beállítva.'},503);
+    if(request.headers.get('content-type')!=='image/jpeg')return jsonResponse({error:'JPEG kép szükséges.'},415);
+    const reader=request.body?.getReader();
+    if(!reader)return jsonResponse({error:'A képfájl hiányzik.'},400);
+    const chunks=[];
+    let size=0;
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      size+=value.length;
+      if(size>1024*1024){await reader.cancel();return jsonResponse({error:'A kép legfeljebb 1 MB lehet.'},413);}
+      chunks.push(value);
+    }
+    const bytes=new Uint8Array(size);
+    let offset=0;
+    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+    if(bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes[size-2]!==255||bytes[size-1]!==217)
+      return jsonResponse({error:'A fájl nem olvasható JPEG képként.'},400);
+    const [profile]=await supabaseFetch(env,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+courier,select:'courier_id',limit:1});
+    if(!profile)return jsonResponse({error:'A futár még nem szerepel a futártörzsben.'},404);
+    const result=await fetch(`${base}/storage/v1/object/pwa-attachments/hub-courier-portraits/${courier}.jpg`,{
+      method:'POST',headers:{apikey:secret,authorization:'Bearer '+secret,'content-type':'image/jpeg','x-upsert':'true'},body:bytes,
+    });
+    await result.body?.cancel();
+    return result.ok?jsonResponse({saved:true}):jsonResponse({error:'A képet nem sikerült menteni.'},502);
+  }
   const image=await fetch(`${base}/storage/v1/object/authenticated/pwa-attachments/hub-courier-portraits/${courier}.jpg`,{
     headers:{apikey:secret,authorization:`Bearer ${secret}`},
   });
@@ -2961,14 +2992,15 @@ export default {
       if (request.method !== 'GET') return jsonResponse({error: 'Csak olvasási kérés támogatott.'}, 405);
       const access = await requireDashboardUser(request, env);
       if (access.error) return access.error;
-      try { return await courier360Profile(request, env); }
+      try { return await courier360Profile(request, env, access.user); }
       catch { return jsonResponse({error: 'A futár adatlapja most nem tölthető be.'}, 502); }
     }
 
     if (["/api/courier360","/api/courier360-document","/api/courier360-portrait"].includes(url.pathname)) {
-      if(request.method!=="GET")return jsonResponse({error:'Read-only endpoint. Use GET.'},405);
+      if(request.method!=="GET"&&!(url.pathname==='/api/courier360-portrait'&&request.method==='PUT'))
+        return jsonResponse({error:'Nem támogatott kérés.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
-      try{if(url.pathname.endsWith('-portrait'))return await courier360Portrait(request,env);return url.pathname.endsWith('-document')?await courier360Document(request,env):await courier360Data(request,env)}
+      try{if(url.pathname.endsWith('-portrait'))return await courier360Portrait(request,env,access.user);return url.pathname.endsWith('-document')?await courier360Document(request,env):await courier360Data(request,env)}
       catch(error){return jsonResponse({error:error instanceof Error?error.message:String(error)},error.status===400?400:500)}
     }
 
