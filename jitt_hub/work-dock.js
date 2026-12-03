@@ -27,40 +27,96 @@ function clearWorkDock() {
     closeWorkPanel(document.getElementById(button.getAttribute('aria-controls')));
   }
   $('#work-dock').style.removeProperty('inset');
+  $('#operational-month').value = '';
 }
 
 let operationalRequest = null;
 let operationalTimer = null;
 
+function operationalCourier(name, id) {
+  return `<strong>${esc(name || 'Ismeretlen futár')}</strong>${id ? ` <span class="muted">#${esc(id)}</span>` : ''}`;
+}
+
+function renderRecordedAbsences(result, month) {
+  const status = $('#operational-status'), list = $('#operational-rows');
+  if (result.status !== 'fulfilled') {
+    status.textContent = 'A havi hiányzások nem tölthetők be. Próbáld újra a Frissítés gombbal.';
+    list.replaceChildren();
+    return [];
+  }
+  const {rows, partial, identityPartial} = result.value;
+  status.textContent = [
+    monthLabel(month),
+    rows.length > 0 ? `${nf.format(rows.length)} bejegyzés` :
+      partial ? 'Az elérhető forrásokban nincs rögzített hiányzás.' : 'Nincs rögzített hiányzás.',
+    partial && 'A lista hiányos, mert valamelyik adatforrás részben vagy egyáltalán nem érhető el.',
+    identityPartial && 'Egyes Giriton-bejegyzéseknél a futárazonosító nem ellenőrizhető.',
+  ].filter(Boolean).join(' · ');
+  const dates = new Map();
+  for (const row of rows) {
+    if (!dates.has(row.date)) dates.set(row.date, []);
+    dates.get(row.date).push(row);
+  }
+  list.innerHTML = [...dates].map(([date, people]) => `<section class="operational-day">
+    <h4><time datetime="${esc(date)}">${c360Date(date + 'T12:00:00Z', false)}</time></h4>
+    <ul class="daily-task-rows">${people.map(row => {
+      const attendance = row.attendance.map(shift => [shift.start, shift.warehouse, shift.shift].filter(Boolean).join(' · '));
+      const hub = Object.entries(row.hub).map(([warehouse, count]) => `${warehouse} · ${nf.format(count)} műszak`);
+      const giriton = row.giriton.filter(Boolean).join(', ');
+      return `<li class="daily-task-row"><div>${operationalCourier(row.courier_name, row.courier_id)}
+        ${attendance.length ? `<p>Jelenléti jelölés · ${esc(attendance.filter(Boolean).join(', '))}</p>` : ''}
+        ${hub.length ? `<p>Kifli Hub · ${esc(hub.join(', '))}</p>` : ''}
+        ${row.giriton.length ? `<p>Giriton${giriton ? ' · ' + esc(giriton) : ''}</p>` : ''}
+      </div></li>`;
+    }).join('')}</ul></section>`).join('');
+  return rows;
+}
+
+function renderOperationalLive(result, recorded) {
+  const status = $('#operational-live-status'), list = $('#operational-live-rows');
+  if (result.status !== 'fulfilled') {
+    status.textContent = 'A mai Giriton-jelenlét nem tölthető be.';
+    list.replaceChildren();
+    return;
+  }
+  const data = result.value;
+  const recordedIds = new Set(recorded.filter(row => row.date === data.date && row.courier_id).map(row => String(row.courier_id)));
+  const pending = data.attendanceFresh ? data.couriers.filter(row =>
+    row.status === 'overdue' && !recordedIds.has(String(row.courierId))) : [];
+  const unknown = data.couriers.filter(row => row.status === 'unknown').length;
+  status.textContent = [
+    data.attendanceFresh && `${nf.format(pending.length)} futár`,
+    data.syncedAt && `Frissítve ${c360Date(data.syncedAt)}`,
+    !data.attendanceFresh && 'Nincs friss Giriton-adat a jelenlét ellenőrzéséhez.',
+    unknown > 0 && `${nf.format(unknown)} futár jelenléte nem ellenőrizhető.`,
+    (data.partial || data.unmatchedShifts > 0) && 'A műszak- vagy jelenléti adatok hiányosak.',
+  ].filter(Boolean).join(' · ');
+  list.innerHTML = pending.map(row => `<li class="daily-task-row">
+    <div>${operationalCourier(row.courierName, row.courierId)}
+    <p>Mai műszakok · ${row.shifts.map(shift => esc([shift.start, shift.warehouse].filter(Boolean).join(' · '))).join(', ')}</p></div>
+  </li>`).join('');
+}
+
 async function loadOperationalPanel() {
   if (operationalRequest) return;
+  const month = $('#operational-month').value;
+  if (!month) return;
   const controller = new AbortController();
   operationalRequest = controller;
-  const status = $('#operational-status'), list = $('#operational-rows'), refresh = $('#operational-refresh');
+  const status = $('#operational-status'), list = $('#operational-rows'), refresh = $('#operational-refresh'), live = $('#operational-live');
+  live.hidden = month !== c360Today().slice(0,7);
   refresh.disabled = true;
   list.setAttribute('aria-busy', 'true');
-  if (!list.childElementCount) status.textContent = 'A mai jelenlét betöltése…';
+  if (!list.childElementCount) status.textContent = 'A havi hiányzások betöltése…';
   try {
-    const data = await api('/api/courier-attendance', {signal: controller.signal, cache: 'no-store'});
+    const options = {signal: controller.signal, cache: 'no-store'};
+    const [monthly, today] = await Promise.allSettled([
+      api('/api/courier-attendance/absences?' + new URLSearchParams({month}), options),
+      live.hidden ? null : api('/api/courier-attendance', options),
+    ]);
     if (operationalRequest !== controller) return;
-    const pending = data.attendanceFresh ? data.couriers.filter(row => row.status === 'overdue') : [];
-    const unknown = data.couriers.filter(row => row.status === 'unknown').length;
-    status.textContent = [
-      c360Date(data.date + 'T12:00:00Z', false),
-      data.attendanceFresh && `${nf.format(pending.length)} futár · elkezdődött műszak, nincs Giriton-belépés`,
-      data.syncedAt && `Giriton frissítve ${c360Date(data.syncedAt)}`,
-      !data.attendanceFresh && 'Nincs friss Giriton-adat a jelenlét ellenőrzéséhez.',
-      unknown > 0 && `${nf.format(unknown)} futár jelenléte nem ellenőrizhető.`,
-      (data.partial || data.unmatchedShifts > 0) && 'A műszak- vagy jelenléti adatok hiányosak.',
-    ].filter(Boolean).join(' · ');
-    list.innerHTML = pending.map(row => `<li class="daily-task-row">
-      <div><strong>${esc(row.courierName || 'Ismeretlen futár')}</strong>${row.courierId ? ` <span class="muted">#${esc(row.courierId)}</span>` : ''}
-      <p>Mai műszakok · ${row.shifts.map(shift => esc([shift.start, shift.warehouse].filter(Boolean).join(' · '))).join(', ')}</p></div>
-    </li>`).join('');
-  } catch {
-    if (operationalRequest !== controller) return;
-    list.replaceChildren();
-    status.textContent = 'A mai jelenlét nem tölthető be. Próbáld újra a Frissítés gombbal.';
+    const rows = renderRecordedAbsences(monthly, month);
+    if (!live.hidden) renderOperationalLive(today, rows);
   } finally {
     if (operationalRequest === controller) {
       operationalRequest = null;
@@ -71,9 +127,13 @@ async function loadOperationalPanel() {
 }
 
 function openOperationalPanel() {
+  const month = $('#operational-month');
+  month.value ||= c360Today().slice(0,7);
   openWorkPanel($('#operational-float'));
   loadOperationalPanel();
-  operationalTimer ??= setInterval(loadOperationalPanel, 60000);
+  operationalTimer ??= setInterval(() => {
+    if (month.value === c360Today().slice(0,7)) loadOperationalPanel();
+  }, 60000);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -138,6 +198,15 @@ document.addEventListener('DOMContentLoaded', () => {
     delete dock.dataset.dragging;
   });
   $('#operational-refresh').addEventListener('click', loadOperationalPanel);
+  $('#operational-month').addEventListener('change', event => {
+    event.target.value ||= c360Today().slice(0,7);
+    operationalRequest?.abort();
+    operationalRequest = null;
+    $('#operational-rows').replaceChildren();
+    $('#operational-live-rows').replaceChildren();
+    $('#operational-live-status').textContent = '';
+    loadOperationalPanel();
+  });
   $('#operational-float').addEventListener('work-panel-closed', () => {
     clearInterval(operationalTimer);
     operationalTimer = null;
@@ -147,5 +216,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#operational-rows').replaceChildren();
     $('#operational-rows').removeAttribute('aria-busy');
     $('#operational-status').textContent = '';
+    $('#operational-live-rows').replaceChildren();
+    $('#operational-live-status').textContent = '';
   });
 });

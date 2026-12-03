@@ -33,6 +33,31 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   c.supabaseFetch=productionFetch;
   const worker=vm.runInContext('worker',c);
   for(const endpoint of ['courier360','courier360-document'])assert.equal((await worker.fetch(new Request('https://test/api/'+endpoint),{})).status,401);
+  assert.equal((await worker.fetch(new Request('https://test/api/courier-attendance/absences?month=2026-12'),{})).status,401);
+  const monthReads=[];
+  c.supabaseFetch=async(_env,_schema,table,params)=>{
+    monthReads.push([table,params]);
+    if(table==='pwa_today_worker_attendance')return [
+      {work_date:'2026-12-01',courier_id:7644,courier_name:'Teszt Futár',attendance_status:'absent',warehouse:'BUD1',start_time:'07:00'},
+      {work_date:'2026-12-02',courier_id:7644,courier_name:'Teszt Futár',attendance_status:'present'},
+    ];
+    if(table==='raw_jitt_invoice_perf_couriers_daily')return Array.from({length:params.offset===0?500:1},()=>(
+      {work_date:'2026-12-01',courier_id:7644,warehouse_code:'BUD1',did_not_come_count:1}
+    ));
+    if(table==='courier_master')return [{courier_id:7644,courier_name:'Teszt Futár'}];
+    return [
+      {work_date:'2026-12-01',courier_name:'Teszt Futár',shift_text:'07:00 BUD1'},
+      {work_date:'2026-12-31',courier_name:'Név szerinti futár',shift_text:'08:00 BUD2'},
+    ];
+  };
+  const absenceMonth=await (await c.monthlyRecordedAbsences({},'2026-12')).json();
+  assert.deepEqual(absenceMonth.rows.map(row=>[row.date,row.courier_id]),[['2026-12-31',''],['2026-12-01','7644']]);
+  assert.equal(absenceMonth.rows[1].attendance[0].start,'07:00');
+  assert.equal(absenceMonth.rows[1].hub.BUD1,1);
+  assert.deepEqual(absenceMonth.rows[1].giriton,['07:00 BUD1']);
+  assert.deepEqual(monthReads.filter(([table])=>table==='raw_jitt_invoice_perf_couriers_daily').map(([,params])=>params.offset),[0,500]);
+  assert.ok(monthReads.slice(0,3).every(([,params])=>params.and==='(work_date.gte.2026-12-01,work_date.lt.2027-01-01)'));
+  c.supabaseFetch=productionFetch;
   const actualFetch=c.supabaseFetch,documentId='00000000-0000-0000-0000-000000000001';
   c.supabaseFetch=async(env,schema,table,params)=>{assert.equal(table,'peopleforce_documents');assert.equal(params.id,'eq.'+documentId);assert.equal(params.courier_id,'eq.6959');return [{file_name:'invoice.pdf',mime_type:'application/pdf',file_size:5,file_content_base64:'JVBERi0='}]};
   let document=await c.courier360Document(new Request(`https://test/api/courier360-document?courier=6959&id=${documentId}`),{});assert.equal(document.status,200);assert.equal(await document.text(),'%PDF-');assert.equal(document.headers.get('cache-control'),'no-store');

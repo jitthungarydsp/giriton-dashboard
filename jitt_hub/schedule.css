@@ -156,8 +156,15 @@
 .work-dock-panel header{display:flex;align-items:center;justify-content:space-between;gap:.65rem;flex-wrap:wrap}
 .work-dock-panel h2{margin:0;font-size:15px}
 .work-dock-panel-body{min-height:0;overflow:auto}
-#operational-float[open]{width:min(520px,calc(100vw - 2rem))}
-#operational-status{color:var(--muted)}
+#operational-float[open]{width:min(690px,calc(100vw - 2rem))}
+#operational-month {
+  margin-inline-start:.35rem; padding:.45rem; color:var(--ink); background:var(--card);
+  border:1px solid var(--line); border-radius:.45rem; font:inherit;
+}
+#operational-float h3,#operational-float h4{font-size:.92rem;margin:0 0 .3rem}
+#operational-float h4{color:var(--muted)}
+#operational-live:not([hidden]),.operational-day{margin-bottom:1rem}
+#operational-status,#operational-live-status{color:var(--muted);margin:0 0 .65rem}
 #work-dock {
   inset:auto auto 1rem 1rem;
   z-index:41; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.4rem;

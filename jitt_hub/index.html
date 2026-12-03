@@ -61,7 +61,7 @@
     #database-results td,#database-fields{overflow-wrap:anywhere}#database-status{margin:8px 0}#database-fields .c360-pair b{white-space:pre-wrap}
   </style>
   <link rel="stylesheet" href="/courier360-dashboard.css">
-  <link rel="stylesheet" href="/schedule.css?v=bottom-bar">
+  <link rel="stylesheet" href="/schedule.css?v=monthly-absences">
   <link rel="stylesheet" href="/jobs.css?v=4">
 </head>
 <body>
@@ -298,13 +298,22 @@
       <div id="daily-task-float-body" class="work-dock-panel-body"></div>
     </dialog>
     <dialog id="operational-float" class="work-dock-panel" aria-labelledby="operational-float-title">
-      <header><h2 id="operational-float-title">Operatív · Mai jelenlét</h2><button type="button" class="c360-button" data-work-collapse>Összecsukás</button></header>
+      <header><h2 id="operational-float-title">Operatív · Havi hiányzások</h2><button type="button" class="c360-button" data-work-collapse>Összecsukás</button></header>
       <div class="work-dock-panel-body">
         <div class="daily-task-tools">
-          <p id="operational-status" role="status"></p>
+          <label for="operational-month">Hónap <input id="operational-month" type="month"></label>
           <button type="button" class="c360-button" id="operational-refresh">Frissítés</button>
         </div>
-        <ul class="daily-task-rows" id="operational-rows" aria-label="Elkezdődött műszak Giriton-belépés nélkül"></ul>
+        <section id="operational-live" aria-labelledby="operational-live-title" hidden>
+          <h3 id="operational-live-title">Mai műszakok Giriton-belépés nélkül</h3>
+          <p id="operational-live-status" role="status"></p>
+          <ul class="daily-task-rows" id="operational-live-rows"></ul>
+        </section>
+        <section aria-labelledby="operational-recorded-title">
+          <h3 id="operational-recorded-title">Rögzített hiányzások</h3>
+          <p id="operational-status" role="status"></p>
+          <div id="operational-rows"></div>
+        </section>
       </div>
     </dialog>
   </div>
@@ -323,7 +332,7 @@
   <script src="/courier360.js?v=pinned-profiles"></script>
   <script defer src="/courier-attendance.js?v=courier-id-search"></script>
   <script src="/reki.js?v=case-types"></script>
-  <script src="/work-dock.js?v=bottom-bar"></script>
+  <script src="/work-dock.js?v=monthly-absences"></script>
   <script src="/daily-tasks.js?v=work-dock"></script>
   <script src="/schedule.js?v=work-dock"></script>
   <script src="/database-search.js"></script>

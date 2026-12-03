@@ -1881,29 +1881,96 @@ async function dailyAbsences(env, date) {
   if (attendance.status === 'rejected' && hub.status === 'rejected') throw new Error('Attendance sources unavailable');
   const manualRows = attendance.value || [];
   const hubRows = hub.value || [];
-  const affected = new Map();
-  function getCourier(row) {
-    const id = key(row.courier_id);
-    if (!affected.has(id)) affected.set(id, {courier_id: id, courier_name: row.courier_name, attendance: [], hub: Object.create(null)});
-    const courier = affected.get(id);
-    courier.courier_name ||= row.courier_name;
-    return courier;
-  }
-  for (const row of manualRows.filter(row => row.attendance_status === 'absent')) {
-    getCourier(row).attendance.push({warehouse: row.warehouse, shift: row.shift_name, start: row.start_time});
-  }
-  for (const row of hubRows.filter(row => row.did_not_come_count > 0)) {
-    const courier = getCourier(row);
-    const warehouse = key(row.warehouse_code) || '—';
-    courier.hub[warehouse] = Math.max(courier.hub[warehouse] || 0, Number(row.did_not_come_count));
-  }
   return {
-    rows: [...affected.values()],
+    rows: groupRecordedAbsences(manualRows, hubRows),
     ...(attendance.status === 'rejected' || hub.status === 'rejected'
       ? {note: 'Az egyik jelenléti forrás nem érhető el.'}
       : {}),
     ...(manualRows.length === 0 && hubRows.length === 0 ? {empty: 'A mai napra még nincs jelenléti adat.'} : {}),
   };
+}
+
+function groupRecordedAbsences(manualRows, hubRows, giritonRows = [], directory = []) {
+  const affected = new Map();
+  function getCourier(date, id, name) {
+    const identity = JSON.stringify([date, id || courier360Name(name)]);
+    if (!affected.has(identity)) {
+      affected.set(identity, {date, courier_id: id, courier_name: name, attendance: [], hub: Object.create(null), giriton: []});
+    }
+    const courier = affected.get(identity);
+    courier.courier_name ||= name;
+    return courier;
+  }
+  for (const row of manualRows) {
+    if (row.attendance_status !== 'absent') continue;
+    getCourier(row.work_date, key(row.courier_id), row.courier_name).attendance
+      .push({warehouse: row.warehouse, shift: row.shift_name, start: row.start_time});
+  }
+  for (const row of hubRows) {
+    if (!(row.did_not_come_count > 0)) continue;
+    const courier = getCourier(row.work_date, key(row.courier_id), row.courier_name);
+    const warehouse = key(row.warehouse_code) || '—';
+    courier.hub[warehouse] = Math.max(courier.hub[warehouse] || 0, Number(row.did_not_come_count));
+  }
+  const idsByName = new Map();
+  for (const row of directory) {
+    const name = courier360Name(row.courier_name), id = key(row.courier_id);
+    if (!name || !/^\d{1,12}$/.test(id)) continue;
+    if (!idsByName.has(name)) idsByName.set(name, new Set());
+    idsByName.get(name).add(id);
+  }
+  for (const row of giritonRows) {
+    const info = courier360Json(row.response_json);
+    const explicit = key(info.courier_id || info.courier?.courier_id || info.courier?.courierId);
+    const candidates = idsByName.get(courier360Name(row.courier_name));
+    const id = /^\d{1,12}$/.test(explicit) ? explicit : candidates?.size === 1 ? [...candidates][0] : '';
+    const courier = getCourier(row.work_date, id, row.courier_name);
+    const shift = key(row.shift_text);
+    if (!courier.giriton.includes(shift)) courier.giriton.push(shift);
+  }
+  return [...affected.values()];
+}
+
+async function monthlyRecordedAbsences(env, month) {
+  const start = month + '-01', end = new Date(start + 'T00:00:00Z');
+  end.setUTCMonth(end.getUTCMonth() + 1);
+  const range = `(work_date.gte.${start},work_date.lt.${end.toISOString().slice(0,10)})`;
+  const sourceEnv = {...env, SUPABASE_READ_KEY: env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY};
+  async function readAbsences(table, params) {
+    const limit = 500, rows = [];
+    for (let offset = 0; ; offset += limit) {
+      const page = await supabaseFetch(sourceEnv, PUBLIC_SCHEMA, table, {...params, and: range, limit, offset});
+      rows.push(...page);
+      if (page.length < limit) return rows;
+    }
+  }
+  const sources = await Promise.allSettled([
+    readAbsences('pwa_today_worker_attendance', {
+      attendance_status: 'eq.absent', order: 'work_date.desc,id.asc',
+      select: 'work_date,courier_id,courier_name,warehouse,shift_name,start_time,attendance_status',
+    }),
+    readAbsences('raw_jitt_invoice_perf_couriers_daily', {
+      dsp_code: 'eq.JIT', did_not_come_count: 'gt.0',
+      order: 'work_date.desc,warehouse_id.asc,courier_id.asc,source_name.asc,dsp_id.asc',
+      select: 'work_date,courier_id,courier_name,warehouse_code,did_not_come_count',
+    }),
+    readAbsences('giriton_attendance_raw', {
+      source_name: 'eq.giriton-attendance-robot', order: 'work_date.desc,id.asc',
+      or: '(activity_status.ilike.didn*t come,activity_status.ilike.absent,activity_status.ilike.nem érkezett*,activity_status.ilike.nem jelent meg*)',
+      select: 'work_date,courier_name,shift_text,response_json',
+    }),
+  ]);
+  if (sources.every(source => source.status === 'rejected')) throw new Error('Attendance sources unavailable');
+  const [manualRows, hubRows, giritonRows] = sources.map(source => source.value || []);
+  const directoryLimit = 10000;
+  const directory = giritonRows.length ? await supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'courier_master', {
+    select: 'courier_id,courier_name', order: 'courier_id.asc', limit: directoryLimit,
+  }).catch(() => null) : [];
+  const rows = groupRecordedAbsences(manualRows, hubRows, giritonRows, directory || []);
+  rows.sort((a,b) => b.date.localeCompare(a.date) ||
+    key(a.courier_name).localeCompare(key(b.courier_name),'hu') || a.courier_id.localeCompare(b.courier_id));
+  return jsonResponse({month, rows, partial: sources.some(source => source.status === 'rejected'),
+    identityPartial: !directory || directory.length >= directoryLimit});
 }
 
 async function dailySalaryAdvances(env) {
@@ -2790,6 +2857,16 @@ export default {
         return await handler(request,env,executionContext);
       }
       catch { return jsonResponse({error:'A beosztás adatai most nem tölthetők be.'},502); }
+    }
+
+    if (url.pathname === '/api/courier-attendance/absences') {
+      if (request.method !== 'GET') return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access = await requireDashboardUser(request,env);
+      if (access.error) return access.error;
+      const month = url.searchParams.get('month') || '';
+      if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return jsonResponse({error:'Érvénytelen hónap.'},400);
+      try { return await monthlyRecordedAbsences(env, month); }
+      catch { return jsonResponse({error:'A havi hiányzások most nem tölthetők be.'},502); }
     }
 
     if (url.pathname === '/api/courier-attendance') {
