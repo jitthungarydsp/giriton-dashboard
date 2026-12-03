@@ -242,6 +242,7 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
   if(!sameMonth)content.textContent='A havi beosztás betöltése…';
   $('#schedule-month-dock').hidden=false;
   if(!sameMonth)openWorkPanel(dialog,modal);
+  if(!sameMonth)loadScheduleBookingAttempts();
   try{
     const params=new URLSearchParams({month});
     if(force)params.set('refresh','1');
@@ -282,6 +283,7 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
       </div>`;
       }).join('')}`:'<p>A kiválasztott hónap hátralévő részére nincs beosztás.</p>');
     content.scrollTop=scrollTop;
+    renderScheduleBookingAttempts();
   }catch(error){
     if(scheduleMonthBriefRequest===request&&dialog.open){
       if(sameMonth)throw error;

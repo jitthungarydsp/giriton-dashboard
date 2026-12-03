@@ -136,6 +136,39 @@ test('booking cart dispatches multiple approved courier days exactly once', asyn
   assert.deepEqual(JSON.parse(writes[0].body.inputs.booking_cart),entries.map(({shift_keys,...entry})=>({...entry,approved_shifts:shift_keys})));
 });
 
+test('booking run reports shift-level errors without returning raw GitHub diagnostics', async t => {
+  const {jobsRequest}=await import('../jitt_hub/functions/jobs-api.mjs');
+  t.mock.method(globalThis,'fetch',async value=>{
+    const url=new URL(value);
+    if(url.pathname.endsWith('/pwa-auto-booking.yml/runs'))return Response.json({workflow_runs:[
+      {id:99,display_title:'PWA_AUTO_BOOKING · Foglalási kosár',status:'completed',conclusion:'failure'},
+    ]});
+    if(url.pathname.endsWith('/actions/runs/99'))return Response.json({
+      id:99,path:'.github/workflows/pwa-auto-booking.yml',head_branch:'main',status:'completed',conclusion:'failure',
+    });
+    if(url.pathname.endsWith('/actions/runs/99/jobs'))return Response.json({jobs:[
+      {id:101,name:'PWA_AUTO_BOOKING · 2026-12-17 · #10033',status:'completed',conclusion:'failure'},
+      {id:102,name:'PWA_AUTO_BOOKING · 2026-12-18 · #10033',status:'completed',conclusion:'success'},
+    ]});
+    assert.match(url.pathname,/check-runs\/101\/annotations$/);
+    return Response.json([
+      {title:'Runner warning',message:'Unrelated diagnostics'},
+      {title:'PWA booking report',message:JSON.stringify({date:'2026-12-17',courierId:'10033',
+        issues:[['BUD1','08:30','hub_assignment_uncertain','not_run'],['BUD2','09:00','no_free_slot','courier_not_found']]} )},
+    ]);
+  });
+  const {run}=await (await get(jobsRequest,'?job=pwa-auto-booking&run=99&details=booking','test-token')).json();
+  assert.equal(run.issues.length,2);
+  assert.deepEqual(run.entries.map(entry=>[entry.date,entry.state]),[['2026-12-17','retry'],['2026-12-18','done']]);
+  assert.equal(run.issues[0].time,'08:30');
+  assert.equal(run.issues[0].courierId,'10033');
+  assert.match(run.issues[0].message,/nem igazolta vissza/);
+  assert.match(run.issues[1].message,/Giriton nem találta a futárt/);
+  assert.match(run.issues[0].url,/actions\/runs\/99\/job\/101$/);
+  const {attempts}=await (await get(jobsRequest,'?job=pwa-auto-booking&details=booking-history','test-token')).json();
+  assert.deepEqual(attempts.map(entry=>entry.state),['retry','done']);
+});
+
 test('invalid configured token keeps public statuses visible and reports GitHub HTTP 401', async t => {
   const { jobsRequest } = await import('../jitt_hub/functions/jobs-api.mjs');
   const calls = [];

@@ -81,7 +81,7 @@ jobs:
   booking:
     needs: prepare
     name: >-
-      ${{ inputs.booking_cart != '' && format('PWA_AUTO_BOOKING · {0} · #{1}', matrix.entry.work_date, matrix.entry.courier_id) || 'PWA_AUTO_BOOKING' }}
+      ${{ matrix.entry.approved_shifts != '' && format('PWA_AUTO_BOOKING · {0} · #{1}', matrix.entry.work_date, matrix.entry.courier_id) || 'PWA_AUTO_BOOKING' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.entry.approved_shifts != '' && 120 || 20 }}
     strategy:
@@ -348,6 +348,40 @@ jobs:
             echo "- Automatikus Hub-belépés: ${AUTO_MODE:-skipped}"
             echo "- Giriton tartalék: ${GIRITON_OUTCOME:-skipped}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Foglalási hibák visszajelzése a JITT Hubnak
+        if: ${{ always() && matrix.entry.approved_shifts != '' && inputs.dry_run != 'true' }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          base = Path("results/pwa-auto-booking")
+          failures = base / "failures.json"
+          summary = base / "giriton-fallback/summary.json"
+          if not failures.exists():
+              raise SystemExit(0)
+          results = json.loads(summary.read_text(encoding="utf-8"))["results"] if summary.exists() else []
+          by_shift = {(row["warehouse"], row["shift_start"][:5]): row for row in results}
+          issues = []
+          for row in json.loads(failures.read_text(encoding="utf-8")):
+              warehouse, time = row["warehouse"], row["muszakpro_shift_start"][:5]
+              result = by_shift.get((warehouse, time))
+              if result and result["status"] == "success":
+                  continue
+              reason = row["reason"].split(" ", 1)[0]
+              if reason.startswith("hub_api_rejected_"):
+                  reason = "hub_rejected"
+              error = (result.get("error") or "").lower() if result else ""
+              outcome = ("courier_not_found" if "courier_not_found" in error or "courier not found" in error
+                         else "failed" if result else "not_run")
+              issues.append([warehouse, time, reason, outcome])
+          if issues:
+              data = {"date": os.environ["BOOKING_DATE"], "courierId": os.environ["BOOKING_COURIER"], "issues": issues}
+              print("::notice title=PWA booking report::" + json.dumps(data, separators=(",", ":"), ensure_ascii=True))
+          PY
 
       - name: Napi foglalás diagnosztikája
         if: ${{ always() && matrix.entry.approved_shifts != '' }}

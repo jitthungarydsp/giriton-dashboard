@@ -207,6 +207,16 @@
 #schedule-month-brief h2,#schedule-month-brief h3{margin:0}
 #schedule-month-brief header,#schedule-target-form header{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
 #schedule-month-brief-content{overflow:auto;min-height:0}
+.schedule-booking-errors{padding:.5rem .7rem;border:1px solid #79513d;border-radius:.5rem;background:#2c231e;color:#ffe1b9}
+.schedule-booking-errors summary{cursor:pointer;font-weight:700}
+.schedule-booking-errors ul{max-height:24dvh;overflow:auto;margin:.5rem 0 0;padding-inline-start:1.35rem}
+.schedule-booking-errors li+li{margin-top:.4rem}
+.schedule-booking-attempts{padding:.45rem .65rem;border:1px solid var(--line);border-radius:.5rem}
+.schedule-booking-attempts summary{cursor:pointer;font-weight:700}
+.schedule-booking-attempts ul{max-height:22dvh;overflow:auto;margin:.45rem 0 0;padding-inline-start:1.35rem}
+.schedule-brief-differences button[data-booking-state="running"]{color:#ffdc91;opacity:1}
+.schedule-brief-differences button[data-booking-state="done"]{color:#ace4c5;opacity:1}
+.schedule-brief-differences button[data-booking-state="retry"]{color:#ffceae}
 #schedule-month-brief footer{display:flex;justify-content:flex-end;margin:0}
 #schedule-month-brief .schedule-summary{color:var(--jitt-sub);margin:0 0 .6rem}
 .schedule-brief-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1rem}

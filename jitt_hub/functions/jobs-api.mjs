@@ -94,6 +94,59 @@ const projectRun = run => runId(run?.id) ? {
   startedAt: run.run_started_at || run.created_at, updatedAt: run.updated_at,
 } : null;
 
+const hubBookingIssues = new Map([
+  ['hub_assignment_uncertain','A Hub nem igazolta vissza a foglalást. A Giriton nem próbálkozott a dupla foglalás elkerülése érdekében.'],
+  ['hub_booking_not_started','A Hub-foglalás nem indult el.'],
+  ['missing_exact_hub_block','Ehhez a kezdéshez nincs pontos Hub-műszak.'],
+  ['hub_block_not_open','A Hub-műszak zárva van.'],
+  ['no_free_slot','A Hub-műszakban nincs szabad hely.'],
+  ['hub_rejected','A Hub elutasította a foglalást.'],
+]);
+
+const bookingJobs = (token,id) => githubRequest(token,'/actions/runs/'+id+'/jobs?per_page=30&filter=latest');
+function projectBookingJobs(jobs, run) {
+  return jobs.flatMap(job=>{
+    const identity=String(job.name).match(/ · (20\d{2}-\d{2}-\d{2}) · #([1-9]\d{0,11})$/);
+    if(!identity)return [];
+    const conclusion=job.status==='completed'?job.conclusion:run.status==='completed'?'cancelled':null;
+    return [{date:identity[1],courierId:identity[2],state:conclusion==='success'?'done':conclusion?'retry':'running',
+      runId:runId(run.id),url:runUrl(run.id),attemptedAt:run.created_at||run.run_started_at}];
+  });
+}
+
+async function bookingRunIssues(token, id, jobs) {
+  const failed=jobs.filter(job=>job.conclusion==='failure'&&runId(job.id));
+  const results=await Promise.all(failed.map(async job=>{
+    const identity=String(job.name).match(/ · (20\d{2}-\d{2}-\d{2}) · #([1-9]\d{0,11})$/);
+    const fallback=job.steps?.find(step=>step.conclusion==='failure')?.name;
+    const url=runUrl(id)+'/job/'+job.id;
+    const key={date:identity?.[1]||'',courierId:identity?.[2]||'',url};
+    const path='/check-runs/'+job.id+'/annotations?per_page=30';
+    const annotations=await githubRequest(token,path).catch(()=>githubRequest('',path)).catch(()=>[]);
+    for(const annotation of annotations){
+      if(annotation.title!=='PWA booking report')continue;
+      try{
+        const report=JSON.parse(annotation.message);
+        if(!/^20\d{2}-\d{2}-\d{2}$/.test(report.date)||!/^[1-9]\d{0,11}$/.test(report.courierId)||!Array.isArray(report.issues))continue;
+        const issues=report.issues.slice(0,100).flatMap(issue=>{
+          if(!Array.isArray(issue))return [];
+          const [warehouse,time,reason,outcome]=issue;
+          if(!/^BUD[12]$/.test(warehouse)||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))return [];
+          const hub=hubBookingIssues.get(reason)||'A Hub-foglalás sikertelen.';
+          const giriton=outcome==='courier_not_found'?' A Giriton nem találta a futárt.':
+            outcome==='failed'?' A Giriton-foglalás is sikertelen.':'';
+          return [{...key,date:report.date,courierId:report.courierId,warehouse,time,message:hub+giriton}];
+        });
+        if(issues.length)return issues;
+      }catch{ /* Older runs may only have a failed step. */ }
+    }
+    return [{...key,message:fallback==='Giriton tartalék és Hub-visszaigazolás ellenőrzése'?
+      'A Hub-visszaigazolás vagy a Giriton tartalék ellenőrzése hibát jelzett. A részletek a futásnaplóban vannak.':
+      fallback?'A futás itt állt le: '+fallback:'A foglalási futás hibával zárult.'}];
+  }));
+  return results.flat();
+}
+
 function githubError(error, { write = false, dispatchSent = false } = {}) {
   if (error.limited) return 'A GitHub átmenetileg korlátozza a kéréseket. Próbáld újra később (HTTP ' + error.status + ').';
   if (error.status === 401) return 'A GitHub elutasította a Cloudflare-ben beállított tokent (HTTP 401). Ellenőrizd a secret értékét és a token érvényességét.';
@@ -207,6 +260,18 @@ export async function jobsRequest(request, url, env, respond) {
   const entry = catalogById.get(id);
   if (request.method === 'GET') {
     const checkedId = url.searchParams.get('run');
+    if(id==='pwa-auto-booking'&&!checkedId&&url.searchParams.get('details')==='booking-history'){
+      if(!token)return respond({attempts:[]});
+      try{
+        const {workflow_runs:runs=[]}=await githubRequest(token,workflowPath(entry)+'/runs?branch=main&event=workflow_dispatch&per_page=8');
+        const relevant=runs.filter(run=>['PWA_AUTO_BOOKING · Napi foglalás','PWA_AUTO_BOOKING · Foglalási kosár'].includes(run.display_title)&&runId(run.id));
+        const attempts=await Promise.all(relevant.map(async run=>{
+          const {jobs=[]}=await bookingJobs(token,run.id).catch(()=>({}));
+          return projectBookingJobs(jobs,run);
+        }));
+        return respond({attempts:attempts.flat()});
+      }catch(error){return respond({error:githubError(error)},502);}
+    }
     if (id || checkedId) {
       if (!entry || !runId(checkedId)) return respond({ error: 'Érvénytelen job vagy futásazonosító.' }, 400);
       if (!token) return respond({ error: 'A GitHub Actions-kapcsolat nincs beállítva.' }, 503);
@@ -215,7 +280,14 @@ export async function jobsRequest(request, url, env, respond) {
         if (run.path?.split('@')[0] !== '.github/workflows/' + entry.id + '.yml' || run.head_branch !== 'main') {
           return respond({ error: 'A futás nem ehhez a jobhoz tartozik.' }, 404);
         }
-        return respond({ run: projectRun(run) });
+        const projected=projectRun(run);
+        if(entry.id==='pwa-auto-booking'&&url.searchParams.get('details')==='booking'){
+          const {jobs=[]}=await bookingJobs(token,checkedId).catch(()=>({}));
+          projected.entries=projectBookingJobs(jobs,run);
+          if(run.status==='completed'&&run.conclusion==='failure')
+            projected.issues=await bookingRunIssues(token,checkedId,jobs).catch(()=>[]);
+        }
+        return respond({ run: projected });
       } catch (error) {
         return respond({ error: githubError(error) }, 502);
       }

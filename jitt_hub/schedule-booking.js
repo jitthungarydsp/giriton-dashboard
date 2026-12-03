@@ -7,9 +7,81 @@ let scheduleBookingPreview = null;
 let schedulePreviewController = null;
 let schedulePreviewTimer = null;
 const scheduleBookingCart = new Map();
+let scheduleSubmittedCart = [];
 let scheduleCartPending = false;
 let scheduleCartGeneration = 0;
 let scheduleCartTimer;
+const scheduleBookingAttempts = new Map();
+let scheduleAttemptsGeneration = 0;
+let scheduleAttemptsTimer;
+const scheduleAttemptLabels={running:'Folyamatban',done:'Kész',retry:'Újrafoglalás'};
+
+function renderScheduleBookingAttempts() {
+  const dialog=$('#schedule-month-brief');
+  for(const button of dialog.querySelectorAll('[data-booking-courier]')){
+    const {bookingDate,bookingCourier,bookingName}=button.dataset;
+    const key=bookingDate+'|'+bookingCourier;
+    const attempt=scheduleBookingAttempts.get(key);
+    const inCart=scheduleBookingCart.has(key);
+    if(attempt&&bookingName)attempt.name=bookingName;
+    const label=inCart ? [scheduleAttemptLabels[attempt?.state],'Kosárban'].filter(Boolean).join(' · ') :
+      scheduleAttemptLabels[attempt?.state]||'Napi foglalás';
+    button.textContent=label;
+    button.dataset.bookingState=attempt?.state||'';
+    button.disabled=attempt?.state==='running'||attempt?.state==='done';
+    button.setAttribute('aria-label',attempt||inCart?`${bookingName} · ${label}`:`${bookingName} napi foglalása`);
+  }
+  const attempts=[...scheduleBookingAttempts.values()].filter(item=>item.date.slice(0,7)===scheduleBriefMonth)
+    .sort((a,b)=>a.date.localeCompare(b.date)||a.courierId.localeCompare(b.courierId));
+  $('#schedule-booking-attempts').hidden=!attempts.length;
+  $('#schedule-booking-attempt-title').textContent='Foglalási próbálkozások · '+attempts.length;
+  $('#schedule-booking-attempt-items').innerHTML=attempts.map(item=>
+    `<li><strong>${esc(item.name||'#'+item.courierId)} · ${esc(item.date)}</strong> · ${esc(scheduleAttemptLabels[item.state])}
+      <a href="${esc(item.url)}" target="_blank" rel="noopener">Napló ↗</a></li>`).join('');
+  const cart=$('#schedule-cart-results');
+  cart.hidden=!scheduleSubmittedCart.length;
+  cart.innerHTML=scheduleSubmittedCart.length?`<h3>Beküldött tételek</h3><ul>${scheduleSubmittedCart.map(item=>{
+    const attempt=scheduleBookingAttempts.get(item.date+'|'+item.id);
+    const state=attempt?.runId===item.runId?scheduleAttemptLabels[attempt.state]:'Beküldve';
+    return `<li><strong>${esc(item.name||'#'+item.id)} · ${esc(item.date)}</strong> · ${esc(state)}</li>`;
+  }).join('')}</ul>`:'';
+}
+
+function recordScheduleBookingAttempts(entries) {
+  for(const entry of entries){
+    if(!entry.date||!entry.courierId||!/^\d{1,20}$/.test(entry.runId)||!scheduleAttemptLabels[entry.state])continue;
+    const key=entry.date+'|'+entry.courierId;
+    const previous=scheduleBookingAttempts.get(key);
+    if(previous&&(BigInt(previous.runId)>BigInt(entry.runId)||
+      (previous.runId===entry.runId&&previous.state!=='running'&&entry.state==='running')))continue;
+    scheduleBookingAttempts.set(key,{...entry,name:entry.name||previous?.name});
+  }
+  renderScheduleBookingAttempts();
+}
+
+async function loadScheduleBookingAttempts() {
+  const generation=++scheduleAttemptsGeneration;
+  clearTimeout(scheduleAttemptsTimer);
+  try{
+    const {attempts=[]}=await api('/api/jobs?'+new URLSearchParams({job:scheduleBookingJob,details:'booking-history'}));
+    if(generation===scheduleAttemptsGeneration)recordScheduleBookingAttempts(attempts);
+  }catch{ /* Local run statuses remain available. */ }
+  if(generation===scheduleAttemptsGeneration&&$('#schedule-month-brief').open&&
+      [...scheduleBookingAttempts.values()].some(entry=>entry.state==='running')){
+    scheduleAttemptsTimer=setTimeout(()=>{
+      if($('#schedule-month-brief').open)loadScheduleBookingAttempts();
+    },30000);
+  }
+}
+
+function updateScheduleAttempts(run,items) {
+  const entries=new Map((run.entries||[]).map(entry=>[entry.date+'|'+entry.courierId,entry]));
+  const state=run.status!=='completed'?'running':run.conclusion==='success'?'done':'retry';
+  recordScheduleBookingAttempts(items.map(item=>({
+    date:item.date,courierId:item.id,name:item.name,url:run.url,runId:run.id,
+    state:entries.get(item.date+'|'+item.id)?.state||state,
+  })));
+}
 
 const schedulePreviewLabels = {
   hub:'Hub → Giriton, ha elutasítják',
@@ -18,6 +90,22 @@ const schedulePreviewLabels = {
   full:'Jelenleg nincs szabad hely a Hubban · Giriton tartalék',
   booked:'Már szerepel a Hubban',
 };
+
+function showScheduleBookingIssues(run, names=new Map()) {
+  const panel=$('#schedule-booking-errors');
+  const list=$('#schedule-booking-error-items');
+  const issues=run.issues||[];
+  $('#schedule-booking-error-title').textContent=issues.length?'Foglalási hibák · '+issues.length:'A foglalási futás hibával zárult';
+  const rows=issues.length?issues:[{message:'A hiba részletei a GitHub-futásban láthatók.',url:run.url}];
+  list.innerHTML=rows.map(issue=>{
+    const name=names.get(issue.date+'|'+issue.courierId)|| (issue.courierId?'#'+issue.courierId:'');
+    const shift=[name,issue.date,issue.warehouse,issue.time].filter(Boolean).join(' · ');
+    return `<li>${shift?`<strong>${esc(shift)}</strong> · `:''}${esc(issue.message)}
+      <a href="${esc(issue.url||run.url)}" target="_blank" rel="noopener">Napló ↗</a></li>`;
+  }).join('');
+  panel.hidden=false;
+  panel.open=true;
+}
 
 function setScheduleBookingBusy(busy) {
   const form = $('#schedule-target-form');
@@ -104,12 +192,19 @@ function clearScheduleBooking() {
   $('#schedule-target-run').hidden = true;
   $('#schedule-target-run').removeAttribute('href');
   scheduleBookingCart.clear();
+  scheduleSubmittedCart=[];
   scheduleCartGeneration++;
   clearTimeout(scheduleCartTimer);
   scheduleCartPending=false;
   $('#schedule-booking-cart').close();
   $('#schedule-cart-status').textContent='';
   $('#schedule-cart-run').hidden=true;
+  $('#schedule-booking-errors').hidden=true;
+  $('#schedule-booking-error-items').replaceChildren();
+  scheduleAttemptsGeneration++;
+  clearTimeout(scheduleAttemptsTimer);
+  scheduleBookingAttempts.clear();
+  renderScheduleBookingAttempts();
   renderScheduleCart();
 }
 
@@ -120,8 +215,10 @@ function renderScheduleCart() {
     `<section class="schedule-target-preview"><div class="schedule-target-actions">
       <h3>${esc(item.name || '#'+item.id)} · ${esc(item.date)}</h3>
       <button type="button" class="c360-button" data-cart-remove="${esc(item.date+'|'+item.id)}" ${scheduleCartPending?'disabled':''}>Eltávolítás</button></div>
+      <p>Kosárban${scheduleBookingAttempts.get(item.date+'|'+item.id)?.state==='retry'?' · Újrafoglalás':''}</p>
       <ul>${item.items.map(row=>`<li><strong>${esc(row.time)} · ${esc(row.warehouse)}</strong> · ${esc(schedulePreviewLabels[row.state])}</li>`).join('')}</ul></section>`
   ).join('') || '<p>A foglalási kosár üres.</p>';
+  renderScheduleBookingAttempts();
 }
 
 function addScheduleCart() {
@@ -155,9 +252,11 @@ async function sendScheduleCart() {
       body:JSON.stringify({job:scheduleBookingJob,scope:'courier-cart',inputs:{entries}})});
     if(sequence!==scheduleCartGeneration)return;
     scheduleBookingCart.clear();
+    scheduleSubmittedCart=items.map(item=>({...item,runId:run?.id}));
     link.href=run?.url||'https://github.com/jitthungarydsp/giriton-dashboard/actions/workflows/pwa-auto-booking.yml';
     link.hidden=false;
     status.textContent='A kosár beküldve. A foglalások állapota a GitHub-futásban követhető.';
+    if(run?.id)updateScheduleAttempts(run,items);
     if(run?.id)scheduleCartTimer=setTimeout(()=>pollScheduleCart(run.id,sequence,items),4000);
   }catch(error){
     if(sequence===scheduleCartGeneration)status.textContent=error.message;
@@ -172,11 +271,14 @@ async function sendScheduleCart() {
 async function pollScheduleCart(id, sequence, items) {
   const status=$('#schedule-cart-status');
   try{
-    const {run}=await api('/api/jobs?'+new URLSearchParams({job:scheduleBookingJob,run:id}));
+    const {run}=await api('/api/jobs?'+new URLSearchParams({job:scheduleBookingJob,run:id,details:'booking'}));
     if(sequence!==scheduleCartGeneration)return;
+    updateScheduleAttempts(run,items);
     if(run.status==='completed'){
       status.textContent=run.conclusion==='success'?'A kosár foglalásai sikeresen lefutottak.':
-        'A kosár futása nem fejeződött be sikeresen. A tételek állapota a GitHub-futásban látható.';
+        'A kosár futása hibával zárult. A részletek a havi beosztás tetején láthatók.';
+      if(run.conclusion==='failure')showScheduleBookingIssues(run,new Map(items.map(item=>[item.date+'|'+item.id,item.name])));
+      if(run.conclusion==='cancelled')status.textContent='A kosár futását megszakították.';
       if($('#schedule-month-brief').open&&items.some(item=>item.date.slice(0,7)===scheduleBriefMonth)){
         openScheduleMonthBrief(scheduleBriefMonth,false,true).catch(()=>{});
       }
@@ -193,13 +295,19 @@ async function pollScheduleCart(id, sequence, items) {
 async function pollScheduleBooking(sequence) {
   const status = $('#schedule-target-status');
   try {
-    const {run} = await api('/api/jobs?' + new URLSearchParams({job:scheduleBookingJob, run:scheduleBookingRun.id}));
+    const {run} = await api('/api/jobs?' + new URLSearchParams({job:scheduleBookingJob, run:scheduleBookingRun.id, details:'booking'}));
     if (sequence !== scheduleBookingRequest) return;
     scheduleBookingRun = run;
+    if(scheduleBookingPreview)updateScheduleAttempts(run,[scheduleBookingPreview]);
     if (run.status === 'completed') {
       status.textContent = run.conclusion === 'success' ? 'A foglalási folyamat sikeresen befejeződött.' :
         run.conclusion === 'cancelled' ? 'A foglalási futást megszakították.' :
-          'A foglalási futás hibával zárult. A részleteket a GitHub-futás mutatja.';
+          'A foglalási futás hibával zárult. A részletek a havi beosztás tetején láthatók.';
+      if(run.conclusion==='failure'){
+        const preview=scheduleBookingPreview;
+        const issues=(run.issues||[]).map(issue=>({...issue,date:issue.date||preview?.date,courierId:issue.courierId||preview?.id}));
+        showScheduleBookingIssues({...run,issues},preview?new Map([[preview.date+'|'+preview.id,preview.name]]):undefined);
+      }
       resetScheduleBookingPreview();
       setScheduleBookingBusy(false);
       if(run.conclusion==='success'){
@@ -243,6 +351,8 @@ async function startScheduleBooking(event) {
       body:JSON.stringify({job:scheduleBookingJob, scope:'courier-day', inputs})});
     if (sequence !== scheduleBookingRequest) return;
     scheduleBookingRun = run;
+    if(run?.id)updateScheduleAttempts(run,[scheduleBookingPreview]);
+    if(scheduleBookingCart.delete(inputs.work_date+'|'+inputs.courier_id))renderScheduleCart();
     link.href = run?.url || 'https://github.com/jitthungarydsp/giriton-dashboard/actions/workflows/pwa-auto-booking.yml';
     link.hidden = false;
     status.textContent = run ? 'Indítás elfogadva. A foglalási futás várakozik.' :

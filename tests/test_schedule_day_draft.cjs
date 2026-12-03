@@ -41,7 +41,12 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
         }
         if(url.pathname==='/api/jobs'&&request.method()==='POST'){
           submitted.push(request.postDataJSON());
-          return reply({accepted:true,run:null},202);
+          return reply({accepted:true,run:{id:'77',url:'https://github.com/jitthungarydsp/giriton-dashboard/actions/runs/77',status:'queued'}},202);
+        }
+        if(url.pathname==='/api/jobs'&&url.searchParams.get('run')==='77'){
+          return reply({run:{id:'77',url:'https://github.com/jitthungarydsp/giriton-dashboard/actions/runs/77',
+            status:'completed',conclusion:'failure',entries:[{date,courierId:'456',state:'retry'}],
+            issues:[{date,courierId:'456',warehouse:'BUD1',time:'06:00',message:'A Hub nem igazolta vissza a foglalást.'}]}});
         }
         if(url.pathname==='/api/schedule-day-draft'){
           const warehouse=url.searchParams.get('warehouse');
@@ -109,16 +114,25 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
       await month.getByRole('button',{name:'Foglalási kosár · 2'}).click();
       const cart=page.locator('#schedule-booking-cart');
       assert.equal(await cart.getByRole('heading',{name:/Teszt (Anna|Béla)/}).count(),2);
+      assert.equal(await cart.getByText('Kosárban',{exact:true}).count(),2);
       assert.deepEqual(writes,[]);
       await cart.getByRole('button',{name:'Eltávolítás'}).first().click();
       assert.equal(await cart.getByRole('heading',{name:/Teszt (Anna|Béla)/}).count(),1);
       assert.deepEqual(writes,[]);
       await cart.getByRole('button',{name:'Kosár jóváhagyása és beküldése'}).click();
       await cart.getByText(/A kosár beküldve/).waitFor();
+      await cart.locator('#schedule-cart-results').getByText(/Folyamatban/).waitFor();
       assert.deepEqual(writes,['POST /api/jobs']);
       assert.deepEqual(submitted,[{job:'pwa-auto-booking',scope:'courier-cart',inputs:{
         entries:[{work_date:date,courier_id:'456',shift_keys:'BUD1@06:00@25'}],
       }}]);
+      await cart.getByRole('button',{name:'Bezárás'}).click();
+      assert.equal(await month.getByRole('button',{name:'Teszt Béla · Folyamatban'}).isDisabled(),true);
+      await month.getByRole('button',{name:'Teszt Béla · Újrafoglalás'}).waitFor({timeout:8000});
+      assert.equal(await month.getByRole('button',{name:'Teszt Béla · Újrafoglalás'}).isEnabled(),true);
+      await month.getByText('A Hub nem igazolta vissza a foglalást.',{exact:false}).waitFor();
+      await month.getByRole('button',{name:'Foglalási kosár · 0'}).click();
+      await cart.locator('#schedule-cart-results').getByText(/Újrafoglalás/).waitFor();
       assert.deepEqual(errors,[]);
       await page.close();
     }
