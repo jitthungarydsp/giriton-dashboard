@@ -6,6 +6,10 @@ let scheduleBookingStarting = false;
 let scheduleBookingPreview = null;
 let schedulePreviewController = null;
 let schedulePreviewTimer = null;
+const scheduleBookingCart = new Map();
+let scheduleCartPending = false;
+let scheduleCartGeneration = 0;
+let scheduleCartTimer;
 
 const schedulePreviewLabels = {
   hub:'Hub → Giriton, ha elutasítják',
@@ -18,6 +22,7 @@ const schedulePreviewLabels = {
 function setScheduleBookingBusy(busy) {
   const form = $('#schedule-target-form');
   form.querySelector('button[type="submit"]').disabled = busy || !scheduleBookingPreview?.shifts.length;
+  $('#schedule-cart-add').disabled = busy || !scheduleBookingPreview?.shifts.length;
   form.elements.work_date.disabled = busy;
   form.elements.courier_id.disabled = busy;
   $('#schedule-target-preview-refresh').disabled = busy;
@@ -50,7 +55,7 @@ async function loadScheduleBookingPreview() {
       {signal:controller.signal});
     if(schedulePreviewController!==controller)return;
     const shifts=data.items.filter(row=>row.state!=='booked').map(row=>row.shiftKey);
-    scheduleBookingPreview={date,id,shifts};
+    scheduleBookingPreview={date,id,shifts,name:data.name||'',items:data.items.filter(row=>row.state!=='booked')};
     $('#schedule-target-courier').textContent=data.name||'';
     $('#schedule-target-preview-list').innerHTML=data.items.map(row=>
       `<li><strong>${esc(row.time)} · ${esc(row.warehouse)}</strong>
@@ -98,6 +103,91 @@ function clearScheduleBooking() {
   $('#schedule-target-courier').textContent = '';
   $('#schedule-target-run').hidden = true;
   $('#schedule-target-run').removeAttribute('href');
+  scheduleBookingCart.clear();
+  scheduleCartGeneration++;
+  clearTimeout(scheduleCartTimer);
+  scheduleCartPending=false;
+  $('#schedule-booking-cart').close();
+  $('#schedule-cart-status').textContent='';
+  $('#schedule-cart-run').hidden=true;
+  renderScheduleCart();
+}
+
+function renderScheduleCart() {
+  $('#schedule-cart-open').textContent='Foglalási kosár · '+scheduleBookingCart.size;
+  $('#schedule-cart-send').disabled=scheduleCartPending || !scheduleBookingCart.size;
+  $('#schedule-cart-items').innerHTML=[...scheduleBookingCart.values()].map(item=>
+    `<section class="schedule-target-preview"><div class="schedule-target-actions">
+      <h3>${esc(item.name || '#'+item.id)} · ${esc(item.date)}</h3>
+      <button type="button" class="c360-button" data-cart-remove="${esc(item.date+'|'+item.id)}" ${scheduleCartPending?'disabled':''}>Eltávolítás</button></div>
+      <ul>${item.items.map(row=>`<li><strong>${esc(row.time)} · ${esc(row.warehouse)}</strong> · ${esc(schedulePreviewLabels[row.state])}</li>`).join('')}</ul></section>`
+  ).join('') || '<p>A foglalási kosár üres.</p>';
+}
+
+function addScheduleCart() {
+  const preview=scheduleBookingPreview;
+  if(scheduleCartPending || !preview?.shifts.length)return;
+  const key=preview.date+'|'+preview.id;
+  const total=[...scheduleBookingCart].reduce((sum,[id,item])=>sum+(id===key?0:item.shifts.length),preview.shifts.length);
+  if((scheduleBookingCart.size>=10&&!scheduleBookingCart.has(key))||total>100){
+    $('#schedule-target-status').textContent='Egy kosárba legfeljebb 10 futárnap és 100 műszak tehető.';
+    return;
+  }
+  scheduleBookingCart.set(key,preview);
+  renderScheduleCart();
+  $('#schedule-target-booking').close();
+  $('#schedule-cart-open').focus({preventScroll:true});
+}
+
+async function sendScheduleCart() {
+  if(scheduleCartPending||!scheduleBookingCart.size)return;
+  const sequence=++scheduleCartGeneration;
+  clearTimeout(scheduleCartTimer);
+  const items=[...scheduleBookingCart.values()];
+  const status=$('#schedule-cart-status'), link=$('#schedule-cart-run');
+  scheduleCartPending=true;
+  renderScheduleCart();
+  link.hidden=true;
+  status.textContent='A kosár beküldése…';
+  try{
+    const entries=items.map(({date,id,shifts})=>({work_date:date,courier_id:id,shift_keys:shifts.join(',')}));
+    const {run}=await api('/api/jobs',{method:'POST',
+      body:JSON.stringify({job:scheduleBookingJob,scope:'courier-cart',inputs:{entries}})});
+    if(sequence!==scheduleCartGeneration)return;
+    scheduleBookingCart.clear();
+    link.href=run?.url||'https://github.com/jitthungarydsp/giriton-dashboard/actions/workflows/pwa-auto-booking.yml';
+    link.hidden=false;
+    status.textContent='A kosár beküldve. A foglalások állapota a GitHub-futásban követhető.';
+    if(run?.id)scheduleCartTimer=setTimeout(()=>pollScheduleCart(run.id,sequence,items),4000);
+  }catch(error){
+    if(sequence===scheduleCartGeneration)status.textContent=error.message;
+  }finally{
+    if(sequence===scheduleCartGeneration){
+      scheduleCartPending=false;
+      renderScheduleCart();
+    }
+  }
+}
+
+async function pollScheduleCart(id, sequence, items) {
+  const status=$('#schedule-cart-status');
+  try{
+    const {run}=await api('/api/jobs?'+new URLSearchParams({job:scheduleBookingJob,run:id}));
+    if(sequence!==scheduleCartGeneration)return;
+    if(run.status==='completed'){
+      status.textContent=run.conclusion==='success'?'A kosár foglalásai sikeresen lefutottak.':
+        'A kosár futása nem fejeződött be sikeresen. A tételek állapota a GitHub-futásban látható.';
+      if($('#schedule-month-brief').open&&items.some(item=>item.date.slice(0,7)===scheduleBriefMonth)){
+        openScheduleMonthBrief(scheduleBriefMonth,false,true).catch(()=>{});
+      }
+      return;
+    }
+    status.textContent=run.status==='in_progress'?'A kosár foglalásai futnak.':'A kosár futása várakozik.';
+  }catch{
+    if(sequence!==scheduleCartGeneration)return;
+    status.textContent='A kosár futásának állapota átmenetileg nem olvasható.';
+  }
+  scheduleCartTimer=setTimeout(()=>pollScheduleCart(id,sequence,items),12000);
 }
 
 async function pollScheduleBooking(sequence) {
@@ -112,7 +202,16 @@ async function pollScheduleBooking(sequence) {
           'A foglalási futás hibával zárult. A részleteket a GitHub-futás mutatja.';
       resetScheduleBookingPreview();
       setScheduleBookingBusy(false);
-      if(run.conclusion==='success')loadScheduleBookingPreview();
+      if(run.conclusion==='success'){
+        loadScheduleBookingPreview();
+        const month=$('#schedule-target-form').elements.work_date.value.slice(0,7);
+        if($('#schedule-month-brief').open&&scheduleBriefMonth===month) {
+          openScheduleMonthBrief(month,false,true).catch(()=>{
+            if(sequence===scheduleBookingRequest)
+              status.textContent='A foglalás sikerült. A havi összesítőt most nem sikerült frissíteni.';
+          });
+        }
+      }
       return;
     }
     status.textContent = run.status === 'in_progress' ? 'A célzott Hub–Giriton foglalás fut.' : 'A foglalási futás várakozik.';
@@ -165,6 +264,20 @@ document.addEventListener('DOMContentLoaded', () => {
     if (button) openScheduleBooking(button);
   });
   $('#schedule-target-close').onclick = () => $('#schedule-target-booking').close();
+  $('#schedule-cart-add').onclick=addScheduleCart;
+  $('#schedule-cart-open').onclick=()=>{
+    renderScheduleCart();
+    $('#schedule-booking-cart').showModal();
+  };
+  $('#schedule-cart-close').onclick=()=>$('#schedule-booking-cart').close();
+  $('#schedule-cart-send').onclick=sendScheduleCart;
+  $('#schedule-cart-items').onclick=event=>{
+    const button=event.target.closest('[data-cart-remove]');
+    if(button&&!scheduleCartPending){
+      scheduleBookingCart.delete(button.dataset.cartRemove);
+      renderScheduleCart();
+    }
+  };
   const form = $('#schedule-target-form');
   form.elements.courier_id.addEventListener('input', () => {
     $('#schedule-target-courier').textContent = '';

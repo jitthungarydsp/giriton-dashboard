@@ -190,6 +190,17 @@ function courierDayInputs(supplied) {
   return {work_date:inputs.work_date, courier_id:inputs.courier_id, approved_shifts:raw, dry_run:'false'};
 }
 
+function courierCartInputs(supplied) {
+  if (!supplied || typeof supplied !== 'object' || Object.keys(supplied).length !== 1 ||
+      !Array.isArray(supplied.entries) || supplied.entries.length < 1 || supplied.entries.length > 10) return null;
+  const entries = supplied.entries.map(courierDayInputs);
+  if (entries.some(entry => !entry) ||
+      new Set(entries.map(entry => entry.work_date+'|'+entry.courier_id)).size !== entries.length ||
+      entries.reduce((sum,entry) => sum + entry.approved_shifts.split(',').length,0) > 100) return null;
+  return {booking_cart:JSON.stringify(entries.map(({work_date,courier_id,approved_shifts})=>
+    ({work_date,courier_id,approved_shifts}))),dry_run:'false'};
+}
+
 export async function jobsRequest(request, url, env, respond) {
   const token = String(env.JITT_HUB_GITHUB_TOKEN || '').trim();
   const id = url.searchParams.get('job');
@@ -221,11 +232,13 @@ export async function jobsRequest(request, url, env, respond) {
   const payload = await request.json().catch(() => null);
   const selected = catalogById.get(payload?.job);
   if (!selected || selected.unavailable) return respond({ error: 'Ez a job innen nem indítható.' }, 400);
-  const targeted = payload.scope === 'courier-day';
+  const cart = payload.scope === 'courier-cart';
+  const targeted = cart || payload.scope === 'courier-day';
   if ((payload.scope !== undefined && !targeted) || (targeted && selected.id !== 'pwa-auto-booking')) {
     return respond({error:'Érvénytelen foglalási hatókör.'},400);
   }
-  const inputs = targeted ? courierDayInputs(payload.inputs) : dispatchInputs(selected, payload.inputs);
+  const inputs = cart ? courierCartInputs(payload.inputs) :
+    targeted ? courierDayInputs(payload.inputs) : dispatchInputs(selected, payload.inputs);
   if (!inputs) return respond({ error: 'Ellenőrizd a job paramétereit.' }, 400);
   if (!token) return respond({ error: 'A GitHub Actions-kapcsolat nincs beállítva.' }, 503);
   if (launchLocks.has(selected.id) || Date.now() < (launchAcknowledged.get(selected.id) || 0)) {

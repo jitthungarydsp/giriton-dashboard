@@ -2293,7 +2293,8 @@ const scheduleBriefRefreshes=new Map();
 const scheduleBriefNameVersion=4;
 
 async function scheduleMonthBrief(request,env,executionContext) {
-  const month=key(new URL(request.url).searchParams.get('month'));
+  const params=new URL(request.url).searchParams;
+  const month=key(params.get('month')), force=params.get('refresh')==='1';
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvényes hónap szükséges.'},400);
   const serviceKey=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
   const sources={...env,SUPABASE_READ_KEY:serviceKey||env.SUPABASE_READ_KEY};
@@ -2302,9 +2303,13 @@ async function scheduleMonthBrief(request,env,executionContext) {
   }).catch(()=>[]))[0]:null;
   const cached=saved?.payload?.nameVersion===scheduleBriefNameVersion?saved:null;
   const age=Date.now()-Date.parse(cached?.generated_at);
-  if(cached?.payload&&age<300000)return jsonResponse({...cached.payload,generatedAt:cached.generated_at});
+  if(!force&&cached?.payload&&age<300000)return jsonResponse({...cached.payload,generatedAt:cached.generated_at});
   const cacheKey=JSON.stringify([sources.SUPABASE_URL,month]);
   let pending=scheduleBriefRefreshes.get(cacheKey);
+  if(force&&pending){
+    await pending.catch(()=>{});
+    pending=scheduleBriefRefreshes.get(cacheKey);
+  }
   if(!pending){
     pending=buildScheduleMonthBrief(month,sources).then(async payload=>{
       if(serviceKey){
@@ -2319,7 +2324,7 @@ async function scheduleMonthBrief(request,env,executionContext) {
     }).finally(()=>scheduleBriefRefreshes.delete(cacheKey));
     scheduleBriefRefreshes.set(cacheKey,pending);
   }
-  if(cached?.payload&&executionContext?.waitUntil){
+  if(!force&&cached?.payload&&executionContext?.waitUntil){
     executionContext.waitUntil(pending.catch(()=>{}));
     return jsonResponse({...cached.payload,generatedAt:cached.generated_at});
   }

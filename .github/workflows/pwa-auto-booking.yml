@@ -1,12 +1,12 @@
 name: PWA_AUTO_BOOKING
-run-name: ${{ inputs.approved_shifts != '' && 'PWA_AUTO_BOOKING · Napi foglalás' || 'PWA_AUTO_BOOKING' }}
+run-name: ${{ inputs.dry_run == 'true' && 'PWA_AUTO_BOOKING · Próba' || (inputs.booking_cart != '' && 'PWA_AUTO_BOOKING · Foglalási kosár' || (inputs.approved_shifts != '' && 'PWA_AUTO_BOOKING · Napi foglalás' || 'PWA_AUTO_BOOKING')) }}
 
 on:
   workflow_dispatch:
     inputs:
       work_date:
         description: "Foglalás dátuma YYYY-MM-DD."
-        required: true
+        required: false
       warehouse:
         description: "Raktár: BUD1 vagy BUD2."
         required: false
@@ -18,13 +18,16 @@ on:
         required: false
       courier_id:
         description: "Courier Hub futár ID."
-        required: true
+        required: false
       courier_name:
         description: "Futár neve csak loghoz."
         required: false
         default: ""
       approved_shifts:
         description: "Napi foglalásnál a JITT Hubban jóváhagyott műszaklista. Egyetlen műszakhoz hagyd üresen."
+        default: ""
+      booking_cart:
+        description: "A JITT Hubban jóváhagyott foglalási kosár (JSON). Egyedi foglalásnál üres."
         default: ""
       dry_run:
         description: "true = csak ellenőrzés, false = éles foglalás."
@@ -36,10 +39,55 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  booking:
-    name: PWA_AUTO_BOOKING
+  prepare:
+    name: Foglalások előkészítése
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.approved_shifts != '' && 120 || 20 }}
+    outputs:
+      entries: ${{ steps.entries.outputs.items }}
+    steps:
+      - uses: actions/checkout@v4
+        if: inputs.booking_cart != ''
+      - id: entries
+        shell: bash
+        env:
+          BOOKING_CART: ${{ inputs.booking_cart }}
+          BOOKING_DATE: ${{ inputs.work_date }}
+          BOOKING_COURIER: ${{ inputs.courier_id }}
+          APPROVED_SHIFTS: ${{ inputs.approved_shifts }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          from datetime import date
+          from pathlib import Path
+
+          cart = os.environ["BOOKING_CART"]
+          day, courier, shifts = (os.environ[key] for key in ("BOOKING_DATE", "BOOKING_COURIER", "APPROVED_SHIFTS"))
+          if cart:
+              from scripts.courier_day_booking_plan import approved_cart
+              if day or courier or shifts:
+                  raise SystemExit("A kosár mellé nem adható meg egyedi foglalás.")
+              items = approved_cart(json.loads(cart))
+          else:
+              if not re.fullmatch(r"[1-9][0-9]{0,11}", courier):
+                  raise SystemExit("Érvényes Courier ID szükséges.")
+              date.fromisoformat(day)
+              items = [{"work_date": day, "courier_id": courier, "approved_shifts": shifts}]
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              output.write("items=" + json.dumps(items, separators=(",", ":")) + "\n")
+          PY
+
+  booking:
+    needs: prepare
+    name: ${{ inputs.booking_cart != '' && format('PWA_AUTO_BOOKING · {0} · #{1}', matrix.entry.work_date, matrix.entry.courier_id) || 'PWA_AUTO_BOOKING' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.entry.approved_shifts != '' && 120 || 20 }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        entry: ${{ fromJSON(needs.prepare.outputs.entries) }}
 
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -56,14 +104,14 @@ jobs:
       KIFLI_COURIER_HUB_PASSWORD: ${{ secrets.COURIER_HUB_PASSWORD }}
       KIFLI_COURIER_HUB_AUTH_CACHE_FILE: /tmp/pwa-auto-booking-auth.json
       KIFLI_COURIER_HUB_AUTH_REFRESH_COMMAND: python scripts/refresh_courier_hub_auth.py --cache-file /tmp/pwa-auto-booking-auth.json --debug-dir results/pwa-auto-booking/auth
-      BOOKING_DATE: ${{ inputs.work_date }}
+      BOOKING_DATE: ${{ matrix.entry.work_date }}
       BOOKING_WAREHOUSE: ${{ inputs.warehouse }}
       BOOKING_TEMPLATE: ${{ inputs.shift_template_id }}
       BOOKING_SLOT: ${{ inputs.slot_from }}
-      BOOKING_COURIER: ${{ inputs.courier_id }}
+      BOOKING_COURIER: ${{ matrix.entry.courier_id }}
       BOOKING_NAME: ${{ inputs.courier_name }}
       BOOKING_DRY_RUN: ${{ inputs.dry_run }}
-      APPROVED_SHIFTS: ${{ inputs.approved_shifts }}
+      APPROVED_SHIFTS: ${{ matrix.entry.approved_shifts }}
 
     steps:
       - name: Checkout
@@ -75,7 +123,7 @@ jobs:
           python-version: "3.11"
 
       - name: Setup Chrome
-        if: inputs.approved_shifts == ''
+        if: matrix.entry.approved_shifts == ''
         uses: browser-actions/setup-chrome@v1
 
       - name: Install dependencies
@@ -94,7 +142,7 @@ jobs:
           fi
 
       - name: Resolve warehouse
-        if: inputs.approved_shifts == ''
+        if: matrix.entry.approved_shifts == ''
         id: warehouse
         shell: bash
         run: |
@@ -115,7 +163,7 @@ jobs:
           fi
 
       - name: Refresh Courier Hub token
-        if: inputs.approved_shifts == ''
+        if: matrix.entry.approved_shifts == ''
         shell: bash
         run: |
           python scripts/refresh_courier_hub_auth.py \
@@ -124,7 +172,7 @@ jobs:
             --probe-path "/services/courier-hub-service/external/warehouses/${{ steps.warehouse.outputs.id }}/dsps/8/shift-blocks?dateFrom=$BOOKING_DATE&dateTo=$BOOKING_DATE" >/dev/null
 
       - name: PWA_AUTO_BOOKING book one shift
-        if: inputs.approved_shifts == ''
+        if: matrix.entry.approved_shifts == ''
         shell: bash
         run: |
           CMD=(
@@ -162,7 +210,7 @@ jobs:
             --refresh-source "PWA_AUTO_BOOKING"
 
       - name: Summary
-        if: ${{ always() && inputs.approved_shifts == '' }}
+        if: ${{ always() && matrix.entry.approved_shifts == '' }}
         shell: bash
         run: |
           {
@@ -177,7 +225,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: PWA mentett Hub-munkamenet ellenőrzése
-        if: inputs.approved_shifts != ''
+        if: matrix.entry.approved_shifts != ''
         id: saved_session
         shell: bash
         run: |
@@ -240,7 +288,7 @@ jobs:
             --dsp-id 8 --start-date "$BOOKING_DATE" --end-date "$BOOKING_DATE"
 
       - name: Jóváhagyott műszakok foglalása a Hubban
-        if: inputs.approved_shifts != ''
+        if: matrix.entry.approved_shifts != ''
         id: daily_booking
         shell: bash
         env:
@@ -285,7 +333,7 @@ jobs:
             --dsp-id 8 --start-date "$BOOKING_DATE" --lookahead-days 0 --refresh-source PWA_AUTO_BOOKING
 
       - name: Napi PWA-foglalás összesítése
-        if: ${{ always() && inputs.approved_shifts != '' }}
+        if: ${{ always() && matrix.entry.approved_shifts != '' }}
         shell: bash
         env:
           SAVED_MODE: ${{ steps.saved_session.outputs.mode }}
@@ -301,10 +349,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Napi foglalás diagnosztikája
-        if: ${{ always() && inputs.approved_shifts != '' }}
+        if: ${{ always() && matrix.entry.approved_shifts != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: pwa-auto-booking-results
+          name: pwa-auto-booking-results-${{ matrix.entry.work_date }}-${{ matrix.entry.courier_id }}
           path: |
             results/pwa-auto-booking/failures.json
             results/pwa-auto-booking/giriton-fallback/summary.json

@@ -149,6 +149,27 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   const brief=await c.buildScheduleMonthBrief('2026-12',{});
   assert.equal(JSON.stringify(brief.warehouses.BUD1[0].differences.map(row=>[row.time,row.name,row.source])),
     JSON.stringify([['06:30','Első Futár','Hub'],['10:30','Második Futár','MűszakPro'],['12:00','Második Futár','MűszakPro']]));
+  const readBrief=c.buildScheduleMonthBrief;
+  const nameVersion=vm.runInContext('scheduleBriefNameVersion',c);
+  let rebuilt=0;
+  c.supabaseFetch=async(_env,_schema,table)=>{
+    assert.equal(table,'hub_schedule_month_brief_cache');
+    return [{payload:{nameVersion,warehouses:{BUD1:[{date:bookingDate,free:[{time:'06:30',slots:1}]}]}},
+      generated_at:new Date().toISOString()}];
+  };
+  c.buildScheduleMonthBrief=async()=>{
+    rebuilt++;
+    return {nameVersion,warehouses:{BUD1:[{date:bookingDate,free:[]}]},generatedAt:new Date().toISOString()};
+  };
+  c.fetch=async()=>new Response(null,{status:201});
+  const monthBriefUrl='https://test/api/schedule-month-brief?month=2026-12';
+  const cachedBrief=await (await c.scheduleMonthBrief(new Request(monthBriefUrl),storageEnv)).json();
+  assert.equal(cachedBrief.warehouses.BUD1[0].free.length,1);
+  assert.equal(rebuilt,0);
+  const refreshedBrief=await (await c.scheduleMonthBrief(new Request(monthBriefUrl+'&refresh=1'),storageEnv)).json();
+  assert.equal(refreshedBrief.warehouses.BUD1[0].free.length,0);
+  assert.equal(rebuilt,1);
+  c.buildScheduleMonthBrief=readBrief;
   c.fetch=savedFetch;
   c.supabaseFetch=productionFetch;
   const actualFetch=c.supabaseFetch,documentId='00000000-0000-0000-0000-000000000001';

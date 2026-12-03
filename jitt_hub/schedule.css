@@ -144,6 +144,7 @@
 
 #schedule-month-brief,
 #schedule-target-booking,
+#schedule-booking-cart,
 #schedule-day-draft,
 .work-dock-panel,
 #work-dock button {
@@ -236,6 +237,14 @@
 .schedule-booking-trigger{background:#252142;color:var(--blue)}
 #schedule-target-booking{width:min(480px,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);padding:1rem}
 #schedule-target-booking::backdrop{background:#0009}
+#schedule-booking-cart{width:min(620px,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);padding:1rem}
+#schedule-booking-cart::backdrop{background:#0009}
+#schedule-booking-cart header{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+#schedule-booking-cart h2{margin:0;font-size:1.05rem}
+#schedule-cart-items{display:grid;gap:.5rem;margin:.75rem 0}
+#schedule-cart-items .schedule-target-actions{justify-content:space-between;align-items:center}
+#schedule-cart-items ul{padding-inline-start:1.4rem;margin-bottom:0}
+#schedule-cart-status:not(:empty){margin-bottom:0;color:var(--jitt-sub)}
 #schedule-target-booking h2{font-size:1.05rem}
 #schedule-target-form{display:grid;gap:.75rem}
 #schedule-target-form > p{color:var(--jitt-sub);margin:0}

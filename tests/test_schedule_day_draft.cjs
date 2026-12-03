@@ -20,7 +20,7 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
       const page = await browser.newPage({viewport:{width,height:800}});
       await page.clock.setFixedTime(new Date('2026-12-03T08:30:00Z'));
       page.setDefaultTimeout(4500);
-      const writes = [], reads = [], errors = [];
+      const writes = [], reads = [], errors = [], submitted = [];
       page.on('pageerror',error=>errors.push(error.message));
       await page.route('https://hub.test/**',async route=>{
         const request = route.request(), url = new URL(request.url());
@@ -29,7 +29,20 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
         if(url.pathname==='/api/me')return reply({user:{role:'admin',email:'test@example.test'}});
         if(url.pathname==='/api/schedule-week')return reply({days:{},warehouse:'BUD2',daySummary:{},capacity:{}});
         if(url.pathname==='/api/schedule-month-brief')
-          return reply({warehouses:{BUD1:[{date,free:[],differences:[]}],BUD2:[]}});
+          return reply({warehouses:{BUD1:[{date,free:[],differences:[
+            {name:'Teszt Anna',courierId:'123',source:'MűszakPro',time:'06:00'},
+            {name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00'},
+          ]}],BUD2:[]}});
+        if(url.pathname==='/api/schedule-booking-preview'){
+          const courierId=url.searchParams.get('courier_id');
+          return reply({date,courierId,name:courierId==='123'?'Teszt Anna':'Teszt Béla',items:[
+            {time:'06:00',warehouse:'BUD1',templateId:'25',shiftKey:'BUD1@06:00@25',state:'hub'},
+          ]});
+        }
+        if(url.pathname==='/api/jobs'&&request.method()==='POST'){
+          submitted.push(request.postDataJSON());
+          return reply({accepted:true,run:null},202);
+        }
         if(url.pathname==='/api/schedule-day-draft'){
           const warehouse=url.searchParams.get('warehouse');
           reads.push([url.searchParams.get('date'),warehouse]);
@@ -85,6 +98,27 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
       assert.deepEqual(await target('bench').allTextContents(),['Kispad · 0','Kispad · 0']);
       assert.deepEqual(reads,[[date,'BUD1'],[date,'BUD1']]);
       assert.deepEqual(writes,[]);
+      await editor.getByRole('button',{name:'Bezárás'}).click();
+      const month=page.locator('#schedule-month-brief');
+      const single=page.locator('#schedule-target-booking');
+      for(const name of ['Teszt Anna','Teszt Béla']){
+        await month.getByRole('button',{name:name+' napi foglalása'}).click();
+        await single.getByText('06:00 · BUD1').waitFor();
+        await single.getByRole('button',{name:'Kosárba',exact:true}).click();
+      }
+      await month.getByRole('button',{name:'Foglalási kosár · 2'}).click();
+      const cart=page.locator('#schedule-booking-cart');
+      assert.equal(await cart.getByRole('heading',{name:/Teszt (Anna|Béla)/}).count(),2);
+      assert.deepEqual(writes,[]);
+      await cart.getByRole('button',{name:'Eltávolítás'}).first().click();
+      assert.equal(await cart.getByRole('heading',{name:/Teszt (Anna|Béla)/}).count(),1);
+      assert.deepEqual(writes,[]);
+      await cart.getByRole('button',{name:'Kosár jóváhagyása és beküldése'}).click();
+      await cart.getByText(/A kosár beküldve/).waitFor();
+      assert.deepEqual(writes,['POST /api/jobs']);
+      assert.deepEqual(submitted,[{job:'pwa-auto-booking',scope:'courier-cart',inputs:{
+        entries:[{work_date:date,courier_id:'456',shift_keys:'BUD1@06:00@25'}],
+      }}]);
       assert.deepEqual(errors,[]);
       await page.close();
     }

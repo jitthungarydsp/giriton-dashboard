@@ -112,6 +112,30 @@ test('job catalog, validated dispatch, exact run receipt and status', async t =>
   assert.equal((await get(jobsRequest, '?job=pwa-auto-booking&run=234', 'test-token')).status,200);
 });
 
+test('booking cart dispatches multiple approved courier days exactly once', async t => {
+  const {jobsRequest}=await import('../jitt_hub/functions/jobs-api.mjs?cart');
+  const writes=[];
+  t.mock.method(globalThis,'fetch',async (value,options)=>{
+    const url=new URL(value);
+    if(url.pathname.endsWith('/dispatches')) {
+      writes.push({path:url.pathname,body:JSON.parse(options.body)});
+      return Response.json({workflow_run_id:456});
+    }
+    return Response.json({workflow_runs:[]});
+  });
+  const entries=[
+    {work_date:'2026-12-17',courier_id:'1234',shift_keys:'BUD1@07:30@123'},
+    {work_date:'2026-12-18',courier_id:'5678',shift_keys:'BUD2@12:45@0'},
+  ];
+  assert.equal((await post(jobsRequest,'pwa-auto-booking',{entries:[entries[0],entries[0]]},origin,'courier-cart')).status,400);
+  assert.equal((await post(jobsRequest,'hub-job-autobooking',{entries},origin,'courier-cart')).status,400);
+  assert.equal(writes.length,0);
+  assert.equal((await post(jobsRequest,'pwa-auto-booking',{entries},origin,'courier-cart')).status,202);
+  assert.equal(writes.length,1);
+  assert.match(writes[0].path,/pwa-auto-booking\.yml\/dispatches$/);
+  assert.deepEqual(JSON.parse(writes[0].body.inputs.booking_cart),entries.map(({shift_keys,...entry})=>({...entry,approved_shifts:shift_keys})));
+});
+
 test('invalid configured token keeps public statuses visible and reports GitHub HTTP 401', async t => {
   const { jobsRequest } = await import('../jitt_hub/functions/jobs-api.mjs');
   const calls = [];

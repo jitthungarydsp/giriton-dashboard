@@ -27,12 +27,8 @@ on:
     # GitHub cron UTC-ben fut. A Courier Hub teljes szinkron óránként indul.
     - cron: "7 * * * *"
   workflow_run:
-    workflows: ["HUB_JOB_AUTODELETE"]
+    workflows: ["HUB_JOB_AUTODELETE", "PWA_AUTO_BOOKING"]
     types: [completed]
-
-concurrency:
-  group: hub-job-courier-hub-sync
-  cancel-in-progress: true
 
 jobs:
   HUB_JOB_courier_hub_sync:
@@ -40,7 +36,19 @@ jobs:
     # A törlési job részleges törlési hibával is módosíthatott foglalásokat és
     # státuszokat, ezért ilyenkor is kell a Hub/PWA/összehasonlítás frissítése.
     # Megszakított (cancelled) futás után ne indítsunk újabb teljes szinkront.
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled' }}
+    if: >-
+      ${{ github.event_name != 'workflow_run'
+          || (startsWith(github.event.workflow_run.path, '.github/workflows/hub-job-autodelete.yml') && github.event.workflow_run.conclusion != 'cancelled')
+          || (startsWith(github.event.workflow_run.path, '.github/workflows/pwa-auto-booking.yml')
+              && github.event.workflow_run.event == 'workflow_dispatch'
+              && github.event.workflow_run.head_branch == 'main'
+              && github.event.workflow_run.conclusion == 'success'
+              && (github.event.workflow_run.display_title == 'PWA_AUTO_BOOKING'
+                  || github.event.workflow_run.display_title == 'PWA_AUTO_BOOKING · Napi foglalás'
+                  || github.event.workflow_run.display_title == 'PWA_AUTO_BOOKING · Foglalási kosár')) }}
+    concurrency:
+      group: hub-job-courier-hub-sync
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
 

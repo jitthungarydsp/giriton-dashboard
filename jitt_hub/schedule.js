@@ -228,20 +228,24 @@ function renderScheduleCourierCalendar() {
 let scheduleMonthBriefRequest=null;
 let scheduleBriefMonth=null;
 
-async function openScheduleMonthBrief(month, modal=false) {
+async function openScheduleMonthBrief(month, modal=false, force=false) {
   const dialog=$('#schedule-month-brief'),content=$('#schedule-month-brief-content');
-  if(dialog.open && scheduleBriefMonth===month)return;
+  const sameMonth=dialog.open && scheduleBriefMonth===month;
+  if(sameMonth&&!force)return;
+  const scrollTop=sameMonth?content.scrollTop:0;
   scheduleBriefMonth=month;
   const request={};
   scheduleMonthBriefRequest=request;
   const title='Havi beosztás · '+scheduleMonthLabel.format(scheduleDate(month+'-01'));
   $('#schedule-month-brief-title').textContent=title;
   $('#schedule-month-dock-title').textContent=title;
-  content.textContent='A havi beosztás betöltése…';
+  if(!sameMonth)content.textContent='A havi beosztás betöltése…';
   $('#schedule-month-dock').hidden=false;
-  openWorkPanel(dialog,modal);
+  if(!sameMonth)openWorkPanel(dialog,modal);
   try{
-    const {warehouses,generatedAt}=await api('/api/schedule-month-brief?'+new URLSearchParams({month}));
+    const params=new URLSearchParams({month});
+    if(force)params.set('refresh','1');
+    const {warehouses,generatedAt}=await api('/api/schedule-month-brief?'+params);
     if(scheduleMonthBriefRequest!==request||!dialog.open)return;
     const warehouseNames=['BUD1','BUD2'];
     const daysByWarehouse=warehouseNames.map(name=>new Map(warehouses[name].map(day=>[day.date,day])));
@@ -277,8 +281,12 @@ async function openScheduleMonthBrief(month, modal=false) {
         }).join('')}
       </div>`;
       }).join('')}`:'<p>A kiválasztott hónap hátralévő részére nincs beosztás.</p>');
+    content.scrollTop=scrollTop;
   }catch(error){
-    if(scheduleMonthBriefRequest===request&&dialog.open)content.textContent=error.message||'A havi beosztás nem tölthető be.';
+    if(scheduleMonthBriefRequest===request&&dialog.open){
+      if(sameMonth)throw error;
+      content.textContent=error.message||'A havi beosztás nem tölthető be.';
+    }
   }
 }
 
