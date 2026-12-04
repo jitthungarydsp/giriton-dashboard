@@ -22,6 +22,7 @@ from resources.complaint_assignments import AssignmentError, load_profiles as lo
 from email.message import EmailMessage
 from email.utils import formataddr
 from datetime import date, datetime, timedelta, timezone
+from datetime import time as datetime_time
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -2640,7 +2641,7 @@ def read_live_monitoring_vehicle_assignment_rows(
     if active_only:
         query_params["status"] = "not.eq.IDLE"
     if work_date:
-        start_local = datetime.combine(work_date, time.min, tzinfo=LOCAL_TIMEZONE)
+        start_local = datetime.combine(work_date, datetime_time.min, tzinfo=LOCAL_TIMEZONE)
         end_local = start_local + timedelta(days=1)
         query_params["and"] = (
             f"(fetched_at.gte.{start_local.astimezone(timezone.utc).isoformat()},"
@@ -2699,10 +2700,12 @@ def read_live_monitoring_vehicle_assignment_rows(
 
 def read_today_vehicle_assignment_rows_fast(
     *,
-    courier_id: int | None = None,
+    courier_id: str | None = None,
     limit: int = 3000,
 ) -> list[dict[str, Any]]:
     """Read today's non-IDLE car assignments with one DB-backed snapshot query."""
+    if courier_id is not None and not courier_id.isdecimal():
+        return []
     today = datetime.now(LOCAL_TIMEZONE).date()
     rows = read_live_monitoring_vehicle_assignment_rows(
         limit=limit,
