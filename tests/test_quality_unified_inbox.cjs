@@ -7,6 +7,25 @@ const source=fs.readFileSync(path.join(__dirname,'../pwa/app.js'),'utf8');
 const helpers=source.slice(source.indexOf('function qualityInboxTopic('),source.indexOf('function renderAdminRouteSignals('))+source.slice(source.indexOf('function qualitySignalOrigin('),source.indexOf('async function loadQualityComplaints('));
 function setup(api){const ctx={api,Date,Intl};vm.runInNewContext(helpers,ctx);return ctx;}
 
+test('saved route notes appear in courier signals and keep their route, date and text',async()=>{
+ const note={id:112,courier_id:'7829',courier_name:'Teszt futár',work_date:'2026-12-01',
+   route_id:'1625227',note:'Első sor\n<script>',updated_at:'2026-12-02T10:59:00Z'};
+ const ctx=setup(async url=>url.includes('route-signals')?{alerts:[],shifts:[],notes:[note,{...note,id:113,note:'  '}]}:{items:[]});
+ const payload=await ctx.loadQualityInboxPages();
+ const [item]=ctx.filterQualityInbox(payload.items,'courier');
+ assert.equal(payload.items.length,1);
+ assert.equal(item.id,'signal:note:112');
+ assert.equal(item.affected_items[0].date,'2026-12-01');
+ assert.equal(item.affected_items[0].routeId,'1625227');
+ assert.equal(item.message,note.note);
+ assert.equal(ctx.filterQualityInbox(payload.items,'pending-forward').length,0);
+ assert.equal(ctx.filterQualityInbox(payload.items,'unrecorded').length,0);
+ Object.assign(ctx,{state:{},escapeHtml:value=>String(value??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),shortDateTime:value=>value});
+ const html=ctx.renderQualityInboxSignal(item);
+ for(const text of ['Túramegjegyzés','Mentett megjegyzés','2026-12-01','1625227','Első sor\n&lt;script&gt;'])assert.ok(html.includes(text),text);
+ assert.ok(!html.includes('data-route-signal-complaint'));
+});
+
 test('Juhász sibling signals match the submitted route only; another tour stays independent',()=>{
  const ctx=setup();
  const complaint={id:'case',courier_id:'9460',topic:'uncleanedTimeWindowLate',status:'forwarded',affected_items:[{date:'2026-11-20',routeId:'1612799'}],delivery:{state:'sent',route_id:'1612799'}};

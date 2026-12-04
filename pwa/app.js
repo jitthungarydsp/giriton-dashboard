@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v312";
+const APP_VERSION = "v313";
 const QUALITY_COMPLAINT_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -1962,7 +1962,7 @@ function qualitySignalOrigin(row) {
   return row.status === 'auto' || row.signalOrigin === 'automatic' ? 'automatic' : 'courier';
 }
 
-function mergeQualityInbox(complaints, alerts, shifts) {
+function mergeQualityInbox(complaints, alerts, shifts, notes = []) {
   const signals = new Map();
   for (const [kind, rows] of [['route', alerts], ['shift', shifts]]) {
     for (const row of rows) signals.set(`${kind}:${row.id}`, {...row, signalKind: kind});
@@ -1990,6 +1990,14 @@ function mergeQualityInbox(complaints, alerts, shifts) {
       status: row.complaint?.status || 'open', created_at: row.created_at,
       message: row.message || row.shift_name || '', inboxOrigin: qualitySignalOrigin(row), inboxSignal: row, relatedComplaint,
       affected_items: [{date: workDate, signalKind: row.signalKind, routeId: row.route_id}]});
+  }
+  for (const note of notes) {
+    const message = String(note.note ?? '').trim();
+    if (!message) continue;
+    items.push({id: `signal:note:${note.id}`, courier_id: note.courier_id, courier_name: note.courier_name || 'Futár',
+      topic: 'routeNote', status: 'open', created_at: note.updated_at || note.created_at, message,
+      inboxOrigin: 'courier', inboxSignal: {...note, signalKind: 'note'},
+      affected_items: [{date: note.work_date, signalKind: 'note', routeId: note.route_id}]});
   }
   return items.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || String(a.id).localeCompare(String(b.id)));
 }
@@ -2067,25 +2075,26 @@ async function loadQualityInboxPages(isCurrent = () => true, forwarded = false) 
   }
   const [complaints, signals] = await Promise.all([
     pages('/api/quality/complaints?status=all&include_partner_decisions=false', ['items']),
-    pages('/api/quality/route-signals', ['alerts', 'shifts']),
+    pages('/api/quality/route-signals', ['alerts', 'shifts', 'notes']),
   ]);
   if (!complaints || !signals) return null;
-  return {...complaints, items: mergeQualityInbox(complaints.items, signals.alerts, signals.shifts)};
+  return {...complaints, items: mergeQualityInbox(complaints.items, signals.alerts, signals.shifts, signals.notes)};
 }
 
 function renderQualityInboxSignal(item) {
   const row = item.inboxSignal;
-  const label = row.alert_type === 'bag_missing' ? 'Táskahiány' : row.signalKind === 'shift' ? 'Műszakkésés' : 'Menet közben';
+  const isNote = row.signalKind === 'note';
+  const label = isNote ? 'Túramegjegyzés' : row.alert_type === 'bag_missing' ? 'Táskahiány' : row.signalKind === 'shift' ? 'Műszakkésés' : 'Menet közben';
   return `<details class="quality-inbox-item" name="quality-inbox" data-signal-id="${escapeHtml(item.id)}" ${state.qualityInboxOpen === item.id ? 'open' : ''}>
-    <summary class="quality-inbox-row"><strong>${escapeHtml(item.courier_name)}<small class="quality-route-id">${escapeHtml(qualityComplaintRouteLabel(item))}</small></strong><span>${label}</span><time>${escapeHtml(shortDateTime(item.created_at))}</time><span class="source">${escapeHtml(qualityComplaintStatus(item.status))}</span></summary>
+    <summary class="quality-inbox-row"><strong>${escapeHtml(item.courier_name)}<small class="quality-route-id">${escapeHtml(qualityComplaintRouteLabel(item))}</small></strong><span>${label}</span><time>${escapeHtml(shortDateTime(item.created_at))}</time><span class="source">${isNote ? 'Mentett megjegyzés' : escapeHtml(qualityComplaintStatus(item.status))}</span></summary>
     <div class="quality-inbox-body"><div class="quality-inbox-meta"><span>${item.inboxOrigin === 'automatic' ? 'Automatikus jelzés' : 'Futár jelzés'}</span><span>Futár ID <strong>${escapeHtml(item.courier_id)}</strong></span><span>Érintett nap <strong>${escapeHtml(item.affected_items[0].date || 'Nincs adat')}</strong></span>${row.route_id ? `<span>Túra <strong>${escapeHtml(row.route_id)}</strong></span>` : ''}</div>
-    ${row.work_date ? `<p>${escapeHtml(row.start_time || '')}–${escapeHtml(row.end_time || '')} · ${escapeHtml(row.warehouse || '')}</p>` : ''}
+    ${row.signalKind === 'shift' && row.work_date ? `<p>${escapeHtml(row.start_time || '')}–${escapeHtml(row.end_time || '')} · ${escapeHtml(row.warehouse || '')}</p>` : ''}
     ${item.relatedComplaint ? `<div class="notice">Ehhez a Route ID-hoz már van reklamáció: ${escapeHtml(qualityComplaintStatus(item.relatedComplaint.status))}. Ügy: ${escapeHtml(item.relatedComplaint.id)}. A meglévő ügy nyitható meg, új beküldés nem készül.</div>` : ''}
     <p class="complaint-text">${escapeHtml(item.message)}</p>
     ${row.event_type === 'coordinator_shift_late' ? '<p class="muted">Koordinátor által rögzítve</p>' : ''}
     ${(row.photos || []).map((id, i) => `<a class="secondary" href="/api/quality/route-signals/${encodeURIComponent(row.id)}/photos/${encodeURIComponent(id)}?courier=${encodeURIComponent(row.courier_id)}" target="_blank" rel="noopener">Csatolt kép ${i + 1}</a>`).join(' ')}
     ${row.complaint?.admin_response ? `<p class="complaint-text">Válasz: ${escapeHtml(row.complaint.admin_response)}</p>` : ''}
-    <div class="quality-inbox-actions">${!row.complaint ? `<button type="button" class="secondary" data-signal-close-duplicate="${escapeHtml(item.id)}">Lezárás duplikációként</button>` : ''}<button type="button" class="primary" data-route-signal-complaint="${escapeHtml(row.id)}" data-signal-kind="${escapeHtml(row.signalKind)}">${item.relatedComplaint ? 'Meglévő reklamáció megnyitása' : 'Reklamáció kezelése / Google-űrlap'}</button></div><p data-signal-result role="status"></p></div></details>`;
+    ${isNote ? '' : `<div class="quality-inbox-actions">${!row.complaint ? `<button type="button" class="secondary" data-signal-close-duplicate="${escapeHtml(item.id)}">Lezárás duplikációként</button>` : ''}<button type="button" class="primary" data-route-signal-complaint="${escapeHtml(row.id)}" data-signal-kind="${escapeHtml(row.signalKind)}">${item.relatedComplaint ? 'Meglévő reklamáció megnyitása' : 'Reklamáció kezelése / Google-űrlap'}</button></div><p data-signal-result role="status"></p>`}</div></details>`;
 }
 
 function openQualitySignalDuplicateDialog(item) {

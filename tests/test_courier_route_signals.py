@@ -95,6 +95,24 @@ class RouteSignalTests(unittest.TestCase):
         self.assertEqual(calls[0][1]['and'],'(created_at.lt.2026-11-01T00:00:00+01:00)')
         self.assertEqual(calls[1][1]['event_type'],'in.(shift_late,coordinator_shift_late)')
 
+    def test_admin_lists_saved_notes_across_months_and_paginates_them(self):
+        notes = [
+            {"id": i, "work_date": "2026-12-01", "route_id": "172", "note": "Futár megjegyzése"}
+            for i in range(51)
+        ]
+        def rest(method, table, params):
+            if table == 'pwa_courier_route_notes':
+                self.assertEqual(params['offset'], '50')
+                self.assertEqual(params['note'], 'neq.')
+                self.assertNotIn('work_date', params)
+                return notes
+            return []
+        ns = load_functions(rest)
+        ns['quality_complaint_manager'] = lambda user: True
+        result = ns['admin_route_signals'](50, None)
+        self.assertEqual(result['notes'], notes[:50])
+        self.assertTrue(result['hasMore'])
+
     def test_photo_owner_checked_before_photo_access(self):
         calls=[]
         def rest(method,table,params):calls.append((table,params));return []

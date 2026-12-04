@@ -23103,6 +23103,10 @@ def admin_route_signals(
         "event_type": "in.(shift_late,coordinator_shift_late)", "order": "created_at.desc,id.desc",
         "work_date": f"gte.{start.isoformat()}", "and": f"(work_date.lt.{end.isoformat()})",
         "offset": str(offset), "limit": "51"})
+    notes = supabase_rest("GET", "pwa_courier_route_notes", params={
+        "select": "id,courier_id,courier_name,work_date,route_id,note,updated_at,created_at",
+        "note": "neq.", "order": "updated_at.desc,id.desc",
+        "offset": str(offset), "limit": "51"})
     photos = []
     if alerts:
         photos = supabase_rest("GET", "courier_route_alert_photos", params={
@@ -23120,7 +23124,8 @@ def admin_route_signals(
             keys[str(complaint["request_id"])]["complaint"] = complaint
     from resources.quality_signal_duplicates import attach_resolutions
     attach_resolutions(supabase_rest, alerts[:50], shifts[:50], start)
-    return {"alerts": alerts[:50], "shifts": shifts[:50], "hasMore": len(alerts) > 50 or len(shifts) > 50}
+    return {"alerts": alerts[:50], "shifts": shifts[:50], "notes": notes[:50],
+            "hasMore": any(len(rows) > 50 for rows in (alerts, shifts, notes))}
 
 
 @app.post("/api/quality/route-signals/{kind}/{signal_id}/close-duplicate")
