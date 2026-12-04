@@ -1,0 +1,85 @@
+.car360-view-switch,
+.car360-calendar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.car360-view-switch [aria-pressed="true"],
+.car360-calendar-cell[aria-pressed="true"] {
+  background: var(--blue-soft, #e9edff);
+  border-color: var(--blue, #5665c1);
+}
+.car360-calendar-toolbar label { display: grid; gap: 4px; }
+.car360-calendar-toolbar input {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+  padding: 8px;
+}
+.car360-calendar-scroll { overflow-x: auto; }
+.car360-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 640px;
+}
+.car360-weekday {
+  text-align: center;
+  color: var(--muted);
+  font-weight: 650;
+  padding: 4px;
+}
+.car360-calendar-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 92px;
+  padding: 8px;
+  text-align: left;
+  font: inherit;
+  font-size: .82rem;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.car360-calendar-cell strong { font-size: 1rem; }
+.car360-calendar-cell[aria-current="date"] strong { text-decoration: underline; }
+.car360-calendar-cell:hover { border-color: var(--blue); }
+.car360-calendar-cell small { overflow-wrap: anywhere; }
+.car360-free-label { font-weight: 750; color: var(--green); }
+#car360-calendar-day h3 { margin: 18px 0 8px; }
+.car360-day-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+}
+.car360-day-lists > section {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.car360-day-lists h4 { margin: 0 0 10px; }
+.car360-free-list { background: var(--green-soft); }
+.car360-plate-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.car360-plate-list li {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-variant-numeric: tabular-nums;
+}
+.car360-plate-list span { color: var(--muted); font-size: .82em; }

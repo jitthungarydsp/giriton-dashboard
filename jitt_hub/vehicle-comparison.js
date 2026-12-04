@@ -56,7 +56,7 @@ function openCar360(){
     yesterday.setUTCDate(yesterday.getUTCDate()-1);
     $('#car360-from').value=$('#car360-to').value=yesterday.toISOString().slice(0,10);
   }
-  loadCar360();
+  openCar360Calendar();
 }
 function clearCar360(){
   car360Sequence++;
@@ -64,6 +64,7 @@ function clearCar360(){
   car360DateAscending=false;
   $('#car360-results').replaceChildren();
   $('#car360-status').textContent='';
+  clearCar360Calendar();
 }
 document.addEventListener('DOMContentLoaded',()=>{
   $('#car360-form').onsubmit=event=>{event.preventDefault();loadCar360()};

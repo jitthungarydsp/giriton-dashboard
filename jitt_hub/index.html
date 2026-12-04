@@ -63,6 +63,7 @@
   <link rel="stylesheet" href="/courier360-dashboard.css?v=day-scroll">
   <link rel="stylesheet" href="/schedule.css?v=booking-status">
   <link rel="stylesheet" href="/jobs.css?v=4">
+  <link rel="stylesheet" href="/vehicle-calendar.css">
 </head>
 <body>
   <section class="login" id="login-screen"><aside class="login-hero"><div class="brand"><span class="mark">J</span>JITT Hub</div><div class="hero-copy"><p class="eyebrow">VEZETŐI ÉS PÉNZÜGYI ÁTTEKINTŐ</p><h1>A működés fontos jelei, egy helyen.</h1><p>Elszámolási folyamatok, reklamációk, pénzügyi hatások és futárszintű részletek — valós adatok alapján.</p></div><div class="hero-points"><div><b>Folyamat</b><span>Megnyitás, elfogadás, TIG, számla, kifizetés.</span></div><div><b>Reklamáció</b><span>Darabszám, válaszidő és pénzügyi összefüggés.</span></div><div><b>Futár 360°</b><span>Havi összesítő egy futárra lebontva.</span></div></div></aside><main class="login-side"><form class="login-form" id="login-form"><p class="eyebrow" style="color:var(--blue)">BELSŐ HOZZÁFÉRÉS</p><h2>Üdv újra!</h2><p class="form-sub">A meglévő PWA felhasználóddal jelentkezz be a JITT Hubba.</p><div class="field"><label for="identity">Felhasználónév vagy e-mail-cím</label><input id="identity" autocomplete="username" placeholder="admin vagy nev@jitt.hu" required></div><div class="field"><label for="password">Jelszó</label><input id="password" type="password" autocomplete="current-password" placeholder="Add meg a jelszavad" required></div><div class="login-row"><label class="remember"><input type="checkbox">Emlékezzen rám</label><a href="#" aria-disabled="true">Elfelejtetted a jelszavad?</a></div><button class="primary" type="submit">Belépés a JITT Hubba</button><p class="login-error" id="login-error" role="alert"></p><div class="login-note"><i>i</i><span>A Hub csak admin jogosultságú PWA-fiókkal nyitható meg. Az értékek a Hub védett API-jából érkeznek.</span></div></form></main></section>
@@ -90,6 +91,24 @@
     </section>
     <section class="board" data-view="car360" hidden>
       <article class="panel">
+        <div class="car360-view-switch" role="group" aria-label="360 Car nézet">
+          <button type="button" class="c360-button" data-car360-view="calendar" aria-pressed="true" aria-controls="car360-calendar">Havi naptár</button>
+          <button type="button" class="c360-button" data-car360-view="comparison" aria-pressed="false" aria-controls="car360-comparison">Összevetés</button>
+        </div>
+        <section id="car360-calendar" aria-label="Havi autóbeosztás">
+          <form id="car360-calendar-form" class="car360-calendar-toolbar">
+            <label>Hónap <input id="car360-month" type="month" min="1000-01" max="9999-11" required></label>
+            <button type="button" class="c360-button" data-car360-month-step="-1" aria-label="Előző hónap">‹</button>
+            <button type="button" class="c360-button" data-car360-month-step="1" aria-label="Következő hónap">›</button>
+            <button type="submit" class="c360-button">Frissítés</button>
+          </form>
+          <p id="car360-calendar-status" class="c360-source" role="status"></p>
+          <div class="car360-calendar-scroll">
+            <div id="car360-calendar-grid" class="car360-calendar-grid"></div>
+          </div>
+          <div id="car360-calendar-day" aria-live="polite"></div>
+        </section>
+        <section id="car360-comparison" aria-label="Beosztások és túraautók összevetése" hidden>
         <form id="car360-form" class="db-form">
           <label>Kezdőnap <input id="car360-from" type="date" required></label>
           <label>Zárónap <input id="car360-to" type="date" required></label>
@@ -103,6 +122,7 @@
         </form>
         <p id="car360-status" class="c360-source" role="status"></p>
         <div id="car360-results"></div>
+        </section>
       </article>
     </section>
     <section class="board" data-view="database" hidden>
@@ -427,7 +447,8 @@
   <script src="/schedule-day-draft.js?v=week-day-editor"></script>
   <script src="/schedule-booking.js?v=booking-status"></script>
   <script src="/database-search.js"></script>
-  <script src="/vehicle-comparison.js?v=courier-id-search" defer></script>
+  <script src="/vehicle-comparison.js?v=monthly-calendar" defer></script>
+  <script src="/vehicle-calendar.js" defer></script>
   <script src="/jobs.js?v=5" defer></script>
   <script>
     const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],nf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:2}),mf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:0});let data=null,chosen=null;const huf=v=>`${mf.format(Math.round(Number(v||0)))} Ft`,short=v=>{const n=Math.abs(Number(v||0));return n>=1e6?`${(n/1e6).toLocaleString('hu-HU',{maximumFractionDigits:2})} M Ft`:huf(n)},hours=v=>`${nf.format(Number(v||0))} óra`,days=v=>`${nf.format(Number(v||0)/24)} nap`,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c])),monthLabel=c=>new Date(`${c}-01T12:00:00`).toLocaleDateString('hu-HU',{year:'numeric',month:'long'}),metrics=()=>data?.processMetrics||null,stage=k=>metrics()?.[k]||{},mv=k=>Number(metrics()?.[k]||0),tot=()=>data?.totals||{};

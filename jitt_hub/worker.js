@@ -2942,6 +2942,23 @@ export default {
       catch (error) { return jsonResponse({error:error.status === 400 ? error.message : 'A tételbontás nem tölthető be.'},error.status === 400 ? 400 : 500); }
     }
 
+    if(url.pathname==='/api/vehicle-calendar'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      const month=url.searchParams.get('month');
+      if(!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month||'')||month==='9999-12')
+        return jsonResponse({error:'Érvénytelen hónap.'},400);
+      try{
+        const {vehicleCalendar}=await import('./vehicle-calendar-api.mjs');
+        const sources={...env,SUPABASE_READ_KEY:cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)||env.SUPABASE_READ_KEY};
+        return jsonResponse({days:await vehicleCalendar(month,sources,supabaseFetch)});
+      }catch(error){
+        console.warn('360 Car calendar request failed',error?.name||'Error');
+        return jsonResponse({error:'A havi autóbeosztás most nem tölthető be.'},502);
+      }
+    }
+
     if(url.pathname==='/api/vehicle-comparison'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);
