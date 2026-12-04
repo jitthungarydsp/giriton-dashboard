@@ -174,10 +174,12 @@ async function openScheduleDraft(button) {
 
 document.addEventListener('DOMContentLoaded', () => {
   const dialog = $('#schedule-day-draft'), board = $('#schedule-draft-board');
-  $('#schedule-month-brief').addEventListener('click', event => {
+  const openDraftFromButton = event => {
     const button = event.target.closest('[data-draft-date]');
-    if (button && !dialog.open) openScheduleDraft(button);
-  });
+    if (button && !button.disabled && !dialog.open) openScheduleDraft(button);
+  };
+  $('#schedule-month-brief').addEventListener('click', openDraftFromButton);
+  $('#schedule-day-edit').addEventListener('click', openDraftFromButton);
   dialog.querySelector('[data-draft-close]').onclick = () => dialog.close();
   dialog.addEventListener('close', () => {
     if (dialog.open) return;

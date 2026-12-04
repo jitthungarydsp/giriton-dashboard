@@ -5,7 +5,7 @@ const path = require('node:path');
 const runtime = path.join(require('node:os').homedir(),
   '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 
-test('the day draft enforces rest, shares its benches and makes no writes', {skip:!fs.existsSync(runtime)}, async () => {
+test('weekly and monthly views open the same day draft without saving changes', {skip:!fs.existsSync(runtime)}, async () => {
   const {chromium} = require(runtime);
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const root = path.join(__dirname,'..','jitt_hub');
@@ -52,9 +52,9 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
             issues:[{date,courierId:'456',warehouse:'BUD1',time:'06:00',message:'A Hub nem igazolta vissza a foglalást.'}]}});
         }
         if(url.pathname==='/api/schedule-day-draft'){
-          const warehouse=url.searchParams.get('warehouse');
-          reads.push([url.searchParams.get('date'),warehouse]);
-          return reply({date,warehouse,slots,
+          const warehouse=url.searchParams.get('warehouse'), selectedDay=url.searchParams.get('date');
+          reads.push([selectedDay,warehouse]);
+          return reply({date:selectedDay,warehouse,slots:slots.map(slot=>({...slot,date:selectedDay})),
             fixed:[{date:'2026-12-05',start:'00:30',end:'02:00',warehouse:'BUD2',people:[anna.id]}]});
         }
         if(url.pathname.startsWith('/api/'))return reply({error:'Mock data unavailable'},503);
@@ -146,6 +146,20 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
       await page.clock.fastForward(61000);
       await autoRefresh;
       assert.equal(monthRefreshes,beforeAutoRefresh+1);
+      await month.getByRole('button',{name:'Megértettem'}).click();
+      const week=page.locator('#schedule-board'), selectedDay='2026-12-05';
+      await week.locator(`[data-date="${selectedDay}"]`).click();
+      await week.locator('[data-warehouse="BUD1"]').click();
+      await week.getByRole('button',{name:'Nap szerkesztése'}).click();
+      await person('early').waitFor();
+      assert.deepEqual(reads.at(-1),[selectedDay,'BUD1']);
+      assert.equal(await editor.locator('.schedule-draft-slot').count(),slots.length);
+      await editor.getByRole('button',{name:'Bezárás'}).click();
+      await week.locator('[data-warehouse="BUD2"]').click();
+      await week.getByRole('button',{name:'Nap szerkesztése'}).click();
+      await person('early').waitFor();
+      assert.deepEqual(reads.at(-1),[selectedDay,'BUD2']);
+      assert.deepEqual(writes,['POST /api/jobs']);
       assert.deepEqual(errors,[]);
       await page.close();
     }

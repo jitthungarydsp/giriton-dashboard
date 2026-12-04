@@ -148,6 +148,10 @@ function renderSchedule() {
   const selected = rows.find(row=>String(row.id) === String(scheduleState.selectedId)) || rows.find(row=>row.people.length) || rows[0];
   scheduleState.selectedId = selected?.id || null;
   $('#schedule-day-title').textContent = scheduleDayLabel.format(scheduleDate(day))+' · '+warehouse;
+  const editDay = $('#schedule-day-edit');
+  editDay.dataset.draftDate = day;
+  editDay.dataset.draftWarehouse = warehouse;
+  editDay.disabled = false;
   const count = scheduleState.match === 'all' ? rows.length : `${rows.length} / ${searchable.length}`;
   $('#schedule-day-totals').textContent = result ? `${count} műszak · ${rows.filter(row=>scheduleGap(row).kind === 'diff').length} eltérés` : '';
   $('#schedule-shifts').hidden = !rows.length;
@@ -376,6 +380,7 @@ function clearSchedule() {
   Object.assign(scheduleState,{day:null,result:null,selectedId:null,query:'',match:'all',error:'',loading:false});
   const root = $('#schedule-board');
   if (!root) return;
+  $('#schedule-day-edit').disabled = true;
   const dialog = $('#schedule-booking-log');
   if (dialog.open) dialog.close();
   ['#schedule-shifts tbody','#schedule-roster-table tbody','#schedule-log-title','#schedule-log-context',

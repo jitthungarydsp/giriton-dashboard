@@ -158,8 +158,11 @@
     </section>
     <div class="schedule-detail-grid">
     <section aria-labelledby="schedule-day-title">
-      <div class="schedule-selected" aria-live="polite">
-        <h2 id="schedule-day-title"></h2><p id="schedule-day-totals"></p>
+      <div class="schedule-selected">
+        <h2 id="schedule-day-title" aria-live="polite"></h2>
+        <p id="schedule-day-totals" aria-live="polite"></p>
+        <button type="button" class="c360-button" id="schedule-day-edit" aria-haspopup="dialog"
+          aria-controls="schedule-day-draft" disabled>Nap szerkesztése</button>
       </div>
       <div class="schedule-day-controls">
         <p id="schedule-capacity" class="schedule-summary" aria-live="polite"></p>
@@ -420,8 +423,8 @@
   <script src="/reki.js?v=case-types"></script>
   <script src="/work-dock.js?v=monthly-absences"></script>
   <script src="/daily-tasks.js?v=work-dock"></script>
-  <script src="/schedule.js?v=box-booking"></script>
-  <script src="/schedule-day-draft.js?v=2"></script>
+  <script src="/schedule.js?v=week-day-editor"></script>
+  <script src="/schedule-day-draft.js?v=week-day-editor"></script>
   <script src="/schedule-booking.js?v=booking-status"></script>
   <script src="/database-search.js"></script>
   <script src="/vehicle-comparison.js?v=courier-id-search" defer></script>
