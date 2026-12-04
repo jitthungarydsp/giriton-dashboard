@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v310";
+const APP_VERSION = "v312";
 const QUALITY_COMPLAINT_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -11762,10 +11762,22 @@ function renderCoordinatorScheduleDayDetail(payload, day) {
         ["Hiány", dayMissingValue, "nyitott slot"],
       ])}
       ${day?.detailsLoaded ? renderScheduleBulkPanel(day) : ""}
+      ${day?.detailsLoaded ? renderScheduleExpressShifts(day.expressShifts || []) : ""}
       ${day?.detailsLoaded ? renderScheduleSlots(day) : `<div class="empty-card">Napi műszakok betöltése...</div>`}
       ${day?.detailsLoaded ? renderScheduleBulkButtons(day) : ""}
     </section>
   `;
+}
+
+function renderScheduleExpressShifts(shifts) {
+  return `<section class="schedule-slots">
+    <div class="device-history-head"><strong>Express műszakok · Giriton</strong><span>${formatCount(shifts.length)} műszak</span></div>
+    ${shifts.length ? `<ul>${shifts.map(shift => {
+      const time = [shift.start, shift.end].filter(Boolean).join("–");
+      const occupancy = shift.booked != null && shift.maximum != null ? `${shift.booked}/${shift.maximum} foglalt` : "";
+      return `<li><strong>${escapeHtml(time)}</strong> ${escapeHtml([shift.warehouse, occupancy, ...shift.couriers].filter(Boolean).join(" · "))}</li>`;
+    }).join("")}</ul>` : '<div class="empty-card">Nincs mentett Express műszak.</div>'}
+  </section>`;
 }
 
 function bindSchedulePrepActions(target) {

@@ -103,6 +103,13 @@ function renderScheduleDaySummary(summary, rows, day) {
       ].join(' · '))).join('')||
         (summary.giritonAvailable?'<span>Nincs hiányzó foglalás.</span>':'')}
     </div></div>
+    <div><h4>Express műszakok · Giriton</h4><div class="schedule-summary-items">
+      ${(summary.express||[]).map(shift=>`<span>${esc([
+        [shift.time,shift.end].filter(Boolean).join('–'),
+        shift.booked!=null&&shift.maximum!=null?`${shift.booked}/${shift.maximum} foglalt`:'',
+        shift.couriers.join(', '),
+      ].filter(Boolean).join(' · '))}</span>`).join('')||'<span>Nincs mentett Express műszak.</span>'}
+    </div></div>
     ${differences.length?`<div class="schedule-day-differences"><h4>Hub–MűszakPro eltérések · ${differences.length}</h4>
       <div class="schedule-summary-items">${differences.map(row=>{
         const people=row.people.filter(person=>Boolean(person.hub)!==Boolean(person.muszakpro))

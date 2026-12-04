@@ -17,6 +17,7 @@ from resources.supabase_raw import (
 
 
 SOURCE_NAME = "giriton-shifts-robot"
+EXPRESS_SOURCE_NAME = "giriton-shifts-express"
 MIN_ROWS_PER_WORK_DATE = 80
 
 
@@ -276,6 +277,10 @@ def build_db_rows(rows, courier_lookup=None):
         end = normalize_time(values[2])
         warehouse = clean(values[3])
         occupancy = clean(values[4])
+        labels = row[12] if len(row) > 12 and isinstance(row[12], dict) else {}
+        express = labels.get("express") is True
+        if express and not warehouse:
+            warehouse = "URES"
 
         if len(row) >= 12:
             booked = clean(values[5])
@@ -351,8 +356,11 @@ def build_db_rows(rows, courier_lookup=None):
                 "status": status,
             }
 
+            if labels:
+                response_json["shift_title"] = clean(labels.get("shift_title"))
+
             db_rows.append({
-                "source_name": SOURCE_NAME,
+                "source_name": EXPRESS_SOURCE_NAME if express else SOURCE_NAME,
                 "work_date": work_date,
                 "start_time": db_time(start),
                 "end_time": db_time(end),
@@ -394,10 +402,14 @@ def delete_existing_shift_dates(db_rows):
     }
 
     deleted_dates = 0
+    labeled_dates = {
+        row["work_date"] for row in db_rows if "shift_title" in row["response_json"]
+    }
     for work_date in work_dates:
+        source_filter = f"in.({SOURCE_NAME},{EXPRESS_SOURCE_NAME})" if work_date in labeled_dates else f"eq.{SOURCE_NAME}"
         endpoint = (
             f"{supabase_url}/rest/v1/giriton_shifts_raw"
-            f"?source_name=eq.{SOURCE_NAME}"
+            f"?source_name={source_filter}"
             f"&work_date=eq.{work_date}"
         )
         response = requests.delete(
@@ -437,7 +449,9 @@ def filter_complete_shift_export(db_rows):
     for row in db_rows:
         work_date = clean(row.get("work_date"))
         if work_date:
-            counts[work_date] = counts.get(work_date, 0) + 1
+            counts.setdefault(work_date, 0)
+            if row["source_name"] != EXPRESS_SOURCE_NAME:
+                counts[work_date] += 1
 
     incomplete = {
         work_date: count
@@ -557,6 +571,7 @@ def upsert_giriton_shift_rows(rows):
 def read_giriton_shifts_raw(start_date=None, end_date=None, limit=5000):
     supabase_url, headers = get_headers()
     filters = [
+        f"source_name=neq.{EXPRESS_SOURCE_NAME}",
         (
             "select=work_date,start_time,end_time,warehouse,occupancy,booked,"
             "maximum,courier_name,email,courier_id,serial,status,fetched_at"

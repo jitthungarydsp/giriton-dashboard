@@ -291,7 +291,7 @@ def retry_candidates(candidates, failed_since):
     booked = keys(rows("courier_hub_shift_bookings_raw", "work_date,courier_id,warehouse_code,slot_from",
                        dsp_id="eq.8", active="eq.true"), "slot_from", "warehouse_code")
     booked |= keys(rows("giriton_shifts_raw", "work_date,courier_id,warehouse,start_time",
-                        status="eq.GIRITON_OK"), "start_time")
+                        status="eq.GIRITON_OK", source_name="neq.giriton-shifts-express"), "start_time")
     booked |= keys(rows("ops_giriton_auto_booking_log", common, created_at=f"gte.{since.isoformat()}",
                         status="in.(COURIER_ADDED,COURIER_ADDED_UNVERIFIED,ALREADY_BOOKED,GIRITON_COMPLETED)"), "shift_start")
     pending = failed & active - booked

@@ -2767,7 +2767,7 @@ async function scheduleWeek(request, env) {
       select:'work_date,required_slots,booked_slots,free_slots,coverage_percent',limit:7,
     }).catch(()=>[]),
     supabaseFetch(sources,PUBLIC_SCHEMA,'giriton_shifts_raw',{
-      ...base,warehouse:`eq.${warehouse}`,select:'work_date,start_time,courier_id,email,status,fetched_at',order:'id.asc',
+      ...base,warehouse:`eq.${warehouse}`,select:'source_name,work_date,start_time,end_time,courier_id,courier_name,email,status,fetched_at,booked,maximum,title:response_json->>shift_title',order:'id.asc',
     }).then(rows=>rows.length<6000?rows:null).catch(()=>null),
   ]);
   if (blocks.length >= 6000 || hub.length >= 6000 || bookings.length >= 6000 || logRows?.length >= 8000) {
@@ -2786,16 +2786,28 @@ async function scheduleWeek(request, env) {
 function buildScheduleDaySummary(blocks,days,giriton) {
   const latest=new Map(),giritonKeys=new Set();
   for(const row of giriton||[]){
+    if(row.source_name==='giriton-shifts-express')continue;
     if(row.fetched_at&&(latest.get(row.work_date)||'')<row.fetched_at)latest.set(row.work_date,row.fetched_at);
   }
   const lookup=(date,time,value)=>JSON.stringify([date,time,value]);
+  const expressByDay=new Map();
   for(const row of giriton||[]){
+    if(row.source_name==='giriton-shifts-express'){
+      const time=scheduleTime(row.start_time),end=scheduleTime(row.end_time);
+      if(!time)continue;
+      if(!expressByDay.has(row.work_date))expressByDay.set(row.work_date,new Map());
+      const slots=expressByDay.get(row.work_date),id=lookup(time,end,row.title);
+      if(!slots.has(id))slots.set(id,{time,end,title:row.title,booked:row.booked,maximum:row.maximum,couriers:[]});
+      if(row.status==='GIRITON_OK'&&row.courier_name)slots.get(id).couriers.push(row.courier_name);
+      continue;
+    }
     if(row.status!=='GIRITON_OK'||!row.fetched_at||row.fetched_at!==latest.get(row.work_date))continue;
     for(const value of [key(row.courier_id),scheduleEmail(row.email)].filter(Boolean))
       giritonKeys.add(lookup(row.work_date,scheduleTime(row.start_time),value));
   }
   const result={};
-  for(const [date,rows] of Object.entries(days)){
+  for(const date of new Set([...Object.keys(days),...expressByDay.keys()])){
+    const rows=days[date]||[];
     const free=blocks.filter(row=>row.work_date===date&&Number(row.free_slots)>0&&row.status==='OPEN'&&!row.subscribe_locked)
       .map(row=>({id:row.id,time:scheduleTime(row.slot_from),name:row.template_name,slots:Number(row.free_slots)}))
       .sort((a,b)=>a.time.localeCompare(b.time));
@@ -2808,7 +2820,8 @@ function buildScheduleDaySummary(blocks,days,giriton) {
           email:person.id?'':scheduleEmail(person.email),status});
       }
     }
-    result[date]={free,missing,giritonAvailable:latest.has(date),giritonUpdatedAt:latest.get(date)||null};
+    const express=[...(expressByDay.get(date)?.values()||[])].sort((a,b)=>a.time.localeCompare(b.time));
+    result[date]={free,missing,express,giritonAvailable:latest.has(date),giritonUpdatedAt:latest.get(date)||null};
   }
   return result;
 }

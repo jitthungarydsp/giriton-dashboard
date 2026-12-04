@@ -213,11 +213,16 @@ def text_for_node(node_id: str, state: dict[str, dict]) -> str:
     return strip_html(clean(node.get("text") or node.get("description")))
 
 
-def parse_title(title: str) -> dict[str, str]:
+def is_express_shift(title: str, department: str) -> bool:
+    return bool(re.search(r"\b(?:expressz?|xpress)\b", f"{title} {department}", re.IGNORECASE))
+
+
+def parse_title(title: str, *, allow_trailing_label: bool = False) -> dict[str, str]:
     text = clean(title)
     start = ""
     end = ""
-    match = re.search(r"(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s*$", text)
+    pattern = r"(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})"
+    match = re.search(pattern if allow_trailing_label else pattern + r"\s*$", text)
     if match:
         start = normalize_time(match.group(1))
         end = normalize_time(match.group(2))
@@ -288,7 +293,7 @@ def parse_description(description: str) -> dict[str, Any]:
     }
 
 
-def shift_cards_from_uidl(payload: Any) -> list[dict[str, Any]]:
+def shift_cards_from_uidl(payload: Any, *, allow_trailing_label: bool = False) -> list[dict[str, Any]]:
     state, hierarchy = merged_uidl_state(payload)
     cards: list[dict[str, Any]] = []
 
@@ -306,8 +311,12 @@ def shift_cards_from_uidl(payload: Any) -> list[dict[str, Any]]:
                 title = text_for_node(child_id, state)
                 break
 
-        parsed_title = parse_title(title)
+        parsed_title = parse_title(title, allow_trailing_label=allow_trailing_label)
         parsed_description = parse_description(description)
+        if allow_trailing_label and not parsed_description["warehouse"]:
+            warehouse_match = re.search(r"\b(BUD[12])\b", title, re.IGNORECASE)
+            if warehouse_match:
+                parsed_description["warehouse"] = warehouse_match.group(1).upper()
         if parsed_description["free_slots"] is None:
             title_occupancy, title_booked, title_maximum = parse_occupancy(title)
             if title_booked is not None and title_maximum is not None:

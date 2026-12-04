@@ -7386,6 +7386,34 @@ def attach_schedule_vehicles(
         )
 
 
+def read_schedule_express_shifts(work_date: date, warehouse_ids: list[int] | None) -> list[dict[str, Any]]:
+    rows = optional_supabase_rows(
+        "giriton_shifts_raw",
+        params={
+            "select": "warehouse,start_time,end_time,booked,maximum,courier_name,status,title:response_json->>shift_title",
+            "source_name": "eq.giriton-shifts-express",
+            "work_date": f"eq.{work_date.isoformat()}",
+            "order": "start_time.asc,warehouse.asc,id.asc",
+        },
+        timeout=10,
+    )
+    shifts = {}
+    for row in rows:
+        warehouse = normalize_warehouse(row.get("warehouse"))
+        start = normalize_time(row.get("start_time"))
+        if not start or not warehouse_allowed(warehouse, warehouse_ids):
+            continue
+        end = normalize_time(row.get("end_time"))
+        title = row.get("title") or ""
+        shift = shifts.setdefault((warehouse, start, end, title), {
+            "warehouse": warehouse, "start": start, "end": end,
+            "booked": row.get("booked"), "maximum": row.get("maximum"), "couriers": [],
+        })
+        if row.get("status") == "GIRITON_OK" and row.get("courier_name"):
+            shift["couriers"].append(row["courier_name"])
+    return list(shifts.values())
+
+
 def read_coordinator_schedule(
     month: str,
     warehouse_ids: list[int] | None = None,
@@ -7576,6 +7604,7 @@ def read_coordinator_schedule(
             attach_schedule_slot_recommendations(slots_by_day, workers)
 
     days = []
+    express_shifts = read_schedule_express_shifts(detail_day, warehouse_ids) if detail_day else []
     days_start = detail_day or start
     days_end = detail_day or end
     cursor = days_start
@@ -7602,6 +7631,7 @@ def read_coordinator_schedule(
             "capacityUpdatedAt": str(capacity.get("updatedAt") or ""),
             "capacityByWarehouse": capacity.get("warehouses") or [],
             "slots": slots_by_day.get(day_key, []),
+            "expressShifts": express_shifts,
             "recommendations": recommendations_by_day.get(day_key, []),
             "detailsLoaded": bool(detail_day and day_key == detail_day.isoformat()),
             "fastDetail": bool(detail_day and fast_detail and day_key == detail_day.isoformat()),

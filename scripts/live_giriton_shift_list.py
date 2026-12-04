@@ -30,7 +30,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.parse_giriton_uidl_shift_list import shift_cards_from_uidl, walk_json
+from scripts.parse_giriton_uidl_shift_list import parse_title, shift_cards_from_uidl, walk_json
 
 
 GIRITON_URL = "https://kiflihu.giriton.com/"
@@ -40,14 +40,6 @@ DEFAULT_UIDL_URL = "https://kiflihu.giriton.com/?v-r=uidl&v-uiId=0"
 
 def clean(value: Any) -> str:
     return str(value or "").strip()
-
-
-def normalize_time(value: str) -> str:
-    text = clean(value)
-    match = re.match(r"^(\d{1,2}):(\d{2})", text)
-    if not match:
-        return text
-    return f"{int(match.group(1)):02d}:{int(match.group(2)):02d}"
 
 
 def parse_date(value: str | None, default: date) -> date:
@@ -400,9 +392,10 @@ def extract_shift_cards_from_uidl_payloads(payloads: list[Any], work_date: date)
     rows: list[dict[str, Any]] = []
     seen = set()
     for payload in payloads:
-        for row in shift_cards_from_uidl(payload):
+        for row in shift_cards_from_uidl(payload, allow_trailing_label=True):
             key = (
                 row.get("warehouse") or "",
+                row.get("department") or "",
                 row.get("start_time") or "",
                 row.get("end_time") or "",
                 row.get("occupancy") or "",
@@ -622,9 +615,7 @@ def extract_shift_cards(driver, work_date: date) -> list[dict[str, Any]]:
         if warehouse_match:
             warehouse = warehouse_match.group(1)
 
-        times_match = re.search(r"(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s*$", title)
-        start_time = normalize_time(times_match.group(1)) if times_match else ""
-        end_time = normalize_time(times_match.group(2)) if times_match else ""
+        times = parse_title(title, allow_trailing_label=True)
 
         numbers = re.findall(r"\d+", status_text)
         booked = int(numbers[0]) if len(numbers) >= 2 else None
@@ -635,14 +626,15 @@ def extract_shift_cards(driver, work_date: date) -> list[dict[str, Any]]:
             {
                 "work_date": work_date.isoformat(),
                 "warehouse": warehouse,
-                "start_time": start_time,
-                "end_time": end_time,
+                "start_time": times["start_time"],
+                "end_time": times["end_time"],
                 "occupancy": status_text,
                 "booked": booked,
                 "maximum": maximum,
                 "free_slots": free_slots,
                 "subscribed_users": subscribed,
                 "title": title,
+                "department": label_text,
                 "is_open": free_slots is not None and free_slots > 0,
             }
         )
@@ -723,6 +715,8 @@ def raw_export_rows_from_live_rows(rows: list[dict[str, Any]]) -> list[list[Any]
                     "" if row.get("booked") is None else row.get("booked"),
                     "" if row.get("maximum") is None else row.get("maximum"),
                     name,
+                    clean(row.get("title")),
+                    clean(row.get("department")),
                 ]
             )
     return export_rows

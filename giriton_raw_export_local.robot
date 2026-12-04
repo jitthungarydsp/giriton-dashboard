@@ -147,22 +147,10 @@ Giriton Raw Export Local
             ${foglalt_int}=    Convert To Integer    ${foglalt}
             ${maximum_int}=    Convert To Integer    ${maximum}
 
-            ${parts}=       Split String    ${muszak}    körös:
-            ${idoszak}=     Set Variable    ${parts}[1]
-            ${idoszak}=     Strip String    ${idoszak}
-            ${times}=       Split String    ${idoszak}    -
-
-            ${kezdes}=      Strip String    ${times}[0]
-            ${ora}=         Fetch From Left    ${kezdes}    :
-            ${perc}=        Fetch From Right   ${kezdes}    :
-            ${ora}=         Convert To Integer    ${ora}
-            ${kezdes}=      Set Variable    ${ora}:${perc}
-
-            ${vege}=        Strip String    ${times}[1]
-            ${ora}=         Fetch From Left    ${vege}    :
-            ${perc}=        Fetch From Right   ${vege}    :
-            ${ora}=         Convert To Integer    ${ora}
-            ${vege}=        Set Variable    ${ora}:${perc}
+            ${times}=       Evaluate    re.search(r"([0-9]{1,2}:[0-9]{2}) *[-–—] *([0-9]{1,2}:[0-9]{2})", $muszak)    modules=re
+            IF    $times is None    CONTINUE
+            ${kezdes}=      Evaluate    $times.group(1)
+            ${vege}=        Evaluate    $times.group(2)
 
             ${nev_parts}=    Split String    ${user_txt}    :
             ${nev}=          Set Variable    ${nev_parts}[1]
@@ -174,13 +162,8 @@ Giriton Raw Export Local
                 @{nevek}=    Split String    ${nev}    ,
             END
 
-            ${raktar}=    Set Variable    URES
-
-            IF    'BUD1' in '''${raktar_txt}'''
-                ${raktar}=    Set Variable    BUD1
-            ELSE IF    'BUD2' in '''${raktar_txt}'''
-                ${raktar}=    Set Variable    BUD2
-            END
+            ${raktar_match}=    Evaluate    re.search(r"(?i)(?<![A-Z0-9])BUD[12](?![A-Z0-9])", $raktar_txt + " " + $muszak)    modules=re
+            ${raktar}=    Evaluate    $raktar_match.group(0).upper() if $raktar_match else "URES"
 
             FOR    ${egy_nev}    IN    @{nevek}
                 ${egy_nev}=    Strip String    ${egy_nev}
@@ -194,6 +177,8 @@ Giriton Raw Export Local
                 ...    ${foglalt}
                 ...    ${maximum}
                 ...    ${egy_nev}
+                ...    ${muszak}
+                ...    ${raktar_txt}
 
                 Append To List
                 ...    ${rows}

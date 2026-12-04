@@ -778,6 +778,8 @@ def copy_foglalasok(driver_lookup=None):
 
 
 def _enrich_giriton_rows(rows, driver_lookup):
+    from scripts.parse_giriton_uidl_shift_list import is_express_shift
+
     output = [[
         "datum",
         "kezdes",
@@ -852,7 +854,7 @@ def _enrich_giriton_rows(rows, driver_lookup):
                     f"start={start or '-'}"
                 )
 
-            output.append([
+            record = [
                 work_date,
                 start,
                 end,
@@ -865,9 +867,15 @@ def _enrich_giriton_rows(rows, driver_lookup):
                 serial,
                 status,
                 courier_id,
-            ])
+            ]
+            express = False
+            if len(row) >= 10:
+                title, department = _cell(row, 8), _cell(row, 9)
+                express = is_express_shift(title, department)
+                record.append({"shift_title": title, "express": express})
+            output.append(record)
 
-            if status == "GIRITON_OK":
+            if status == "GIRITON_OK" and not express:
                 log_rows.append([
                     serial,
                     work_date,
@@ -897,6 +905,7 @@ def write_giriton_raw(rows, driver_lookup=None):
     db_result = upsert_giriton_shift_rows(
         output[1:]
     )
+    output = [output[0], *[row[:12] for row in output[1:] if len(row) == 12 or not row[12]["express"]]]
     snapshot_result = insert_giriton_open_shift_snapshot(
         output[1:]
     )
@@ -1083,7 +1092,12 @@ def write_raw_export(rows):
         driver_lookup,
     )
     try:
-        matrix_summaries = write_open_shift_matrices(rows)
+        from scripts.parse_giriton_uidl_shift_list import is_express_shift
+
+        matrix_summaries = write_open_shift_matrices([
+            row for row in rows
+            if not is_express_shift(_cell(row, 8), _cell(row, 9))
+        ])
     except Exception as error:
         matrix_summaries = [
             f"Open shift matrix sheet_error={_sheet_error_text(error)}"
