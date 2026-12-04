@@ -171,15 +171,18 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   const slot={work_date:bookingDate,dsp_id:8,warehouse_code:'BUD1',block_key:'a',slot_from:'06:30'};
   c.supabaseFetch=async(_env,_schema,table,params)=>{
     if(!params.and?.includes('work_date.gte.2026-12-15'))return [];
-    if(table==='courier_hub_shift_blocks_raw')return [{...slot,id:'block-one',assigned:1}];
-    if(table==='courier_hub_shift_bookings_raw')return [{...slot,courier_id:10033,active:true}];
+    if(table==='courier_hub_shift_blocks_raw')return [{...slot,id:'block-one',assigned:1,updated_at:'2026-12-03T08:20:00Z'}];
+    if(table==='courier_hub_shift_bookings_raw')return [{...slot,courier_id:10033,active:true,updated_at:'2026-12-03T08:21:00Z'}];
     if(table==='raw_muszakpro_bookings')return [
-      {id:'email-only',work_date:bookingDate,warehouse:'BUD1',shift_text:'10:30',email:'email@example.test'},
+      {id:'email-only',work_date:bookingDate,warehouse:'BUD1',shift_text:'10:30',email:'email@example.test',updated_at:'2026-12-03T08:24:00Z'},
       {id:'id-only',work_date:bookingDate,warehouse:'BUD1',shift_text:'12:00',courier_id:9996},
     ];
     return [];
   };
   const brief=await c.buildScheduleMonthBrief('2026-12',{});
+  assert.equal(brief.sourceUpdatedAt.hubBookings,'2026-12-03T08:21:00.000Z');
+  assert.equal(brief.sourceUpdatedAt.hubCapacity,'2026-12-03T08:20:00.000Z');
+  assert.equal(brief.sourceUpdatedAt.muszakproBookings,'2026-12-03T08:24:00.000Z');
   assert.equal(JSON.stringify(brief.warehouses.BUD1[0].differences.map(row=>[row.time,row.name,row.source])),
     JSON.stringify([['06:30','Első Futár','Hub'],['10:30','Második Futár','MűszakPro'],['12:00','Második Futár','MűszakPro']]));
   const boxCsv=[

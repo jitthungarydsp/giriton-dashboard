@@ -2289,7 +2289,7 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
 }
 
 const scheduleBriefRefreshes=new Map();
-const scheduleBriefNameVersion=6;
+const scheduleBriefNameVersion=7;
 
 async function scheduleMonthBrief(request,env,executionContext) {
   const params=new URL(request.url).searchParams;
@@ -2472,9 +2472,9 @@ async function buildScheduleMonthBrief(month,sources) {
   }
   const [blocks,hub,bookings,boxBookings]=await Promise.all([
     read('courier_hub_shift_blocks_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
-      select:'id,work_date,dsp_id,warehouse_code,block_key,template_name,slot_from,assigned,free_slots,status,subscribe_locked'}),
+      select:'id,work_date,dsp_id,warehouse_code,block_key,template_name,slot_from,assigned,free_slots,status,subscribe_locked,updated_at'}),
     read('courier_hub_shift_bookings_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
-      select:'work_date,dsp_id,warehouse_code,block_key,slot_from,shift_text,courier_id,courier_name,email,active'}),
+      select:'work_date,dsp_id,warehouse_code,block_key,slot_from,shift_text,courier_id,courier_name,email,active,updated_at'}),
     read('raw_muszakpro_bookings',{or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
       select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
     loadBoxBookings(month).catch(()=>null),
@@ -2537,7 +2537,12 @@ async function buildScheduleMonthBrief(month,sources) {
       row.courierId ||= match.id;
     }
   }
-  return {month,warehouses,boxLogAvailable,nameVersion:scheduleBriefNameVersion,generatedAt:new Date().toISOString()};
+  const latestUpdate=rows=>{
+    const time=rows.reduce((latest,row)=>Math.max(latest,Date.parse(row.updated_at)||0),0);
+    return time?new Date(time).toISOString():null;
+  };
+  const sourceUpdatedAt={hubBookings:latestUpdate(hub),hubCapacity:latestUpdate(blocks),muszakproBookings:latestUpdate(bookings)};
+  return {month,warehouses,boxLogAvailable,sourceUpdatedAt,nameVersion:scheduleBriefNameVersion,generatedAt:new Date().toISOString()};
 }
 
 const scheduleCourierMonthReads=new Map();

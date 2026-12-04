@@ -207,6 +207,9 @@
 #schedule-month-brief h2,#schedule-month-brief h3{margin:0}
 #schedule-month-brief header,#schedule-target-form header{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
 #schedule-month-brief-content{overflow:auto;min-height:0}
+.schedule-brief-freshness{color:var(--jitt-sub);font-size:.86rem}
+.schedule-brief-freshness p{margin:0}
+.schedule-brief-freshness p:empty,.schedule-brief-freshness:not(:has(p:not(:empty))){display:none}
 .schedule-booking-errors{padding:.5rem .7rem;border:1px solid #79513d;border-radius:.5rem;background:#2c231e;color:#ffe1b9}
 .schedule-booking-errors summary{cursor:pointer;font-weight:700}
 .schedule-booking-errors ul{max-height:24dvh;overflow:auto;margin:.5rem 0 0;padding-inline-start:1.35rem}

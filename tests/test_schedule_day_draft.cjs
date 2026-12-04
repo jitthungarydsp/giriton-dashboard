@@ -22,6 +22,7 @@ test('weekly and monthly views open the same day draft without saving changes', 
       page.setDefaultTimeout(4500);
       const writes = [], reads = [], errors = [], submitted = [];
       let monthRefreshes=0;
+      let failMonthRefresh=false;
       page.on('pageerror',error=>errors.push(error.message));
       await page.route('https://hub.test/**',async route=>{
         const request = route.request(), url = new URL(request.url());
@@ -30,8 +31,13 @@ test('weekly and monthly views open the same day draft without saving changes', 
         if(url.pathname==='/api/me')return reply({user:{role:'admin',email:'test@example.test'}});
         if(url.pathname==='/api/schedule-week')return reply({days:{},warehouse:'BUD2',daySummary:{},capacity:{}});
         if(url.pathname==='/api/schedule-month-brief'){
-          if(url.searchParams.get('refresh')==='1')monthRefreshes++;
-          return reply({warehouses:{BUD1:[{date,free:[],differences:[
+          if(url.searchParams.get('refresh')==='1'){
+            monthRefreshes++;
+            if(failMonthRefresh)return reply({error:'Fixture unavailable'},502);
+          }
+          return reply({generatedAt:monthRefreshes?'2026-12-03T08:32:00Z':'2026-12-03T08:30:00Z',
+            sourceUpdatedAt:{hubBookings:'2026-12-03T08:25:00Z',muszakproBookings:'2026-12-03T08:27:00Z'},
+            warehouses:{BUD1:[{date,free:[],differences:[
             {name:'Teszt Anna',courierId:'123',source:'MűszakPro',time:'06:00'},
             {name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00'},
           ]}],BUD2:[]}});
@@ -65,6 +71,20 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await page.locator('.nav').getByRole('button',{name:'Beosztás',exact:true}).click();
       const editor=page.locator('#schedule-day-draft');
       const open=page.locator(`[data-draft-date="${date}"][data-draft-warehouse="BUD1"]`);
+      const month=page.locator('#schedule-month-brief');
+      const refresh=month.getByRole('button',{name:'Frissítés',exact:true});
+      const freshness=month.locator('#schedule-month-brief-sources');
+      await open.waitFor();
+      assert.match(await freshness.textContent(),/Összesítve.*09:30.*Hub-foglalások.*09:25.*MűszakPro foglalások.*09:27/);
+      failMonthRefresh=true;
+      await refresh.click();
+      await month.getByRole('status').getByText(/A frissítés nem sikerült/).waitFor();
+      assert.equal(await open.isVisible(),true);
+      assert.match(await freshness.textContent(),/Összesítve.*09:30/);
+      failMonthRefresh=false;
+      await refresh.click();
+      await freshness.getByText(/Összesítve.*09:32/).waitFor();
+      assert.equal(monthRefreshes,2);
       await open.click();
       const zone=id=>editor.locator(`[data-draft-zone="${id}"]`);
       const target=id=>editor.locator(`[data-draft-target="${id}"]`);
@@ -107,7 +127,6 @@ test('weekly and monthly views open the same day draft without saving changes', 
       assert.deepEqual(reads,[[date,'BUD1'],[date,'BUD1']]);
       assert.deepEqual(writes,[]);
       await editor.getByRole('button',{name:'Bezárás'}).click();
-      const month=page.locator('#schedule-month-brief');
       const single=page.locator('#schedule-target-booking');
       for(const name of ['Teszt Anna','Teszt Béla']){
         await month.getByRole('button',{name:name+' napi foglalása'}).click();
