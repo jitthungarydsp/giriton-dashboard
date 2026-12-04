@@ -272,7 +272,7 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
       ${day.free.length?`<h4>Szabad kezdések</h4><ul class="schedule-brief-slots">${day.free.map(row=>
         `<li><b>${esc(row.time)}</b> <span>${nf.format(row.slots)} hely</span></li>`).join('')}</ul>`:''}
       ${day.differences.length?`<h4>Hub–MűszakPro eltérések</h4><ul class="schedule-brief-differences">${day.differences.map(row=>{
-        const canBook=row.source==='MűszakPro' && !row.boxOnly && /^[1-9]\d{0,11}$/.test(row.courierId) && !offered.has(row.courierId);
+        const canBook=row.source==='MűszakPro' && /^[1-9]\d{0,11}$/.test(row.courierId) && !offered.has(row.courierId);
         if(canBook)offered.add(row.courierId);
         return `<li><time>${esc(row.time)}</time><strong>${esc(row.name)}</strong>
           <span class="schedule-brief-source" data-source="${esc(row.source)}">Csak ${esc(row.source)}</span>

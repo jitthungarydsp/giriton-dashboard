@@ -922,6 +922,21 @@ def main() -> int:
         rows = [row for row in rows if row.courier_id in target_ids]
     if args.courier_day:
         rows = [row for row in rows if row.work_date == start_date.isoformat()]
+        missing = approved.keys() - {(row.warehouse, row.shift_start[:5]) for row in rows}
+        if missing:
+            from scripts.muszakpro_box_bookings import read_active_box_bookings
+
+            for warehouse, start, email, text, stamp in read_active_box_bookings(start_date.isoformat()):
+                if (warehouse, start) not in missing:
+                    continue
+                identity = identities_by_email.get(email)
+                courier_id, name = (identity.courier_id, identity.name_json) if identity else resolve_sheet_identity(email)
+                if courier_id in target_ids:
+                    rows.append(MuszakProRow(
+                        work_date=start_date.isoformat(), courier_id=courier_id, courier_name=name, email=email,
+                        warehouse=warehouse, shift_start=start+":00", shift_text=text, serial="",
+                        timestamp_text=stamp, source_row=0, fetched_at="",
+                    ))
         if not rows:
             raise SystemExit("A kiválasztott futárhoz és naphoz nincs azonosítható aktív MűszakPro-foglalás.")
     blocks = {} if args.hub_unavailable else read_hub_blocks(start_date, end_date, args.dsp_id, args.source_limit)

@@ -2292,7 +2292,7 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
 }
 
 const scheduleBriefRefreshes=new Map();
-const scheduleBriefNameVersion=5;
+const scheduleBriefNameVersion=6;
 
 async function scheduleMonthBrief(request,env,executionContext) {
   const params=new URL(request.url).searchParams;
@@ -2418,33 +2418,45 @@ async function loadScheduleBriefNames(sources,ids) {
   return names;
 }
 
-async function loadMonthlyBoxBookings(month) {
+async function loadBoxBookings(period) {
+  const dateFilter=period.length===7?period+'-':period;
   const query=new URLSearchParams({gid:'1961182696',tqx:'out:csv',headers:'1',
-    tq:`select A,B,C,D where D contains '${month}-' and D contains 'BOX_'`});
+    tq:`select A,B,C,D where D contains '${dateFilter}' and (C = 'FOGLALÁS (BOX)' or C = 'TÖRLÉS (BOX)' or C = 'TÖRLÉS' or C = 'RADÍR TÖRLÉS')`});
   const response=await fetch('https://docs.google.com/spreadsheets/d/1xtvIH4fbO7C-q_BUdBaTuDnPKAwgq694l2k5TxVBxOg/gviz/tq?'+query,
     {signal:AbortSignal.timeout(8000)});
   if(!response.ok)throw Error('MűszakPro BOX export unavailable');
   const [header,...rows]=scheduleCsv(await response.text());
   if(header?.join('|')!=='Időpont|Felhasználó|Művelet|Adatok')throw Error('MűszakPro LOG export headers do not match');
-  const latest=new Map();
-  for(const [at,,operation,data] of rows){
+  const latest=new Map(), deletions=new Map();
+  for(const [at,user,operation,data] of rows){
     const action=normalizedLogin(operation);
-    if(action!=='foglalas (box)'&&action!=='torles (box)')continue;
+    const plainDeletion=action==='torles'||action==='radir torles';
+    if(action!=='foglalas (box)'&&action!=='torles (box)'&&!plainDeletion)continue;
     const date=data?.match(/D[áa]tum:\s*(20\d{2}-\d{2}-\d{2})/i)?.[1];
     const warehouse=data?.match(/Rakt[áa]r:\s*(BUD[12])\b/i)?.[1].toUpperCase();
     const shift=data?.match(/M[űu]szak:\s*([^,]+)/i)?.[1]?.trim();
-    const email=scheduleEmail(data?.match(/Fut.r:\s*([^\s,)]+@[^\s,)]+)/i)?.[1]);
+    const member=data?.match(/Fut.r:\s*([^\s,)]+@[^\s,)]+)/i)?.[1];
+    const proxy=data?.match(/Proxy:\s*([^\s,)]+@[^\s,)]+)/i)?.[1];
     const box=data?.match(/Box:\s*(BOX_BUD[12]_\d{8}_\d+)\b/i)?.[1]?.toUpperCase();
     const time=scheduleTime(shift), timestamp=scheduleTimestamp(at);
-    if(!date?.startsWith(month+'-')||!warehouse||!time||!email||!box||!timestamp)continue;
-    const id=JSON.stringify([date,warehouse,time,email,box]), order=scheduleLogOrder(timestamp);
+    if(!date?.startsWith(dateFilter)||!warehouse||!time||!timestamp)continue;
+    const order=scheduleLogOrder(timestamp);
     if(!Number.isFinite(order))continue;
+    const email=scheduleEmail(member||(plainDeletion&&(proxy||user)));
+    if(!email.includes('@'))continue;
+    const shiftKey=JSON.stringify([date,warehouse,time,email]);
+    if(plainDeletion){
+      deletions.set(shiftKey,Math.max(order,deletions.get(shiftKey)??-Infinity));
+      continue;
+    }
+    if(!box)continue;
+    const id=JSON.stringify([shiftKey,box]);
     const previous=latest.get(id), booked=action==='foglalas (box)';
     if(!previous||order>previous.order||(order===previous.order&&!booked)){
-      latest.set(id,{order,booked,row:{id,work_date:date,warehouse,shift_text:shift,email,boxBooking:true}});
+      latest.set(id,{order,booked,shiftKey,row:{id,work_date:date,warehouse,shift_text:shift,email,boxBooking:true}});
     }
   }
-  return [...latest.values()].filter(event=>event.booked).map(event=>event.row);
+  return [...latest.values()].filter(event=>event.booked&&event.order>(deletions.get(event.shiftKey)??-Infinity)).map(event=>event.row);
 }
 
 async function buildScheduleMonthBrief(month,sources) {
@@ -2468,7 +2480,7 @@ async function buildScheduleMonthBrief(month,sources) {
       select:'work_date,dsp_id,warehouse_code,block_key,slot_from,shift_text,courier_id,courier_name,email,active'}),
     read('raw_muszakpro_bookings',{or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
       select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
-    loadMonthlyBoxBookings(month).catch(()=>null),
+    loadBoxBookings(month).catch(()=>null),
   ]);
   const users=boxBookings?.length?await loadScheduleUserSheetIndex().catch(()=>null):null;
   const boxLogAvailable=boxBookings!==null&&(!boxBookings.length||Boolean(users));
@@ -2605,7 +2617,7 @@ async function scheduleBookingPreview(request, env) {
   const work_date='eq.'+date, courier_id='eq.'+id;
   const bookingColumns='work_date,email,shift_text,warehouse,booking_code,courier_id,courier_name';
   const bookingSources=[['muszakpro','bookings'],[PUBLIC_SCHEMA,'raw_muszakpro_bookings'],[PUBLIC_SCHEMA,'foglalasok_raw']];
-  const [bookings,master,identities,blocks,assigned,users]=await Promise.all([
+  const [bookings,master,identities,blocks,assigned,users,boxBookings]=await Promise.all([
     Promise.allSettled(bookingSources.map(([schema,table])=>{
       const filters={work_date,order:'timestamp_text.asc,source_row.asc',limit:3500};
       return read(table,{...filters,select:bookingColumns+',status,cancelled_at'},schema).catch(error=>{
@@ -2620,6 +2632,7 @@ async function scheduleBookingPreview(request, env) {
     read('courier_hub_shift_bookings_raw',{work_date,courier_id,dsp_id:'eq.8',active:'eq.true',limit:1000,
       select:'warehouse_code,warehouse_id,slot_from,status,active'}),
     loadScheduleUserSheetIndex().catch(()=>null),
+    loadBoxBookings(date).catch(()=>[]),
   ]);
   if(bookings.every(result=>result.status==='rejected')||bookings.some(result=>result.value?.length>=3500))
     throw new Error('Booking preview sources unavailable');
@@ -2637,7 +2650,7 @@ async function scheduleBookingPreview(request, env) {
   const seen=new Set(), items=new Map();
   let name=scheduleBriefName(master[0]?.courier_name)||scheduleBriefName(identities[0]?.name_without_identifier)||
     scheduleUserSheetMatch(users,id,'')?.name||'';
-  for(const row of bookings.flatMap(result=>result.value||[])){
+  for(const row of [...bookings.flatMap(result=>result.value||[]),...boxBookings]){
     const email=scheduleEmail(row.email), rawWarehouse=key(row.warehouse).toUpperCase();
     const sourceKey=JSON.stringify([email,row.shift_text,rawWarehouse,row.booking_code]);
     if(seen.has(sourceKey))continue;
