@@ -23,6 +23,36 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.equal(result.route.completedStops,null);
   assert.equal(result.route.active,false);
   const productionFetch=c.supabaseFetch;
+  const attendanceSources=[];
+  c.supabaseFetch=async(_env,_schema,table)=>{
+    attendanceSources.push(table);
+    if(table==='courier_hub_shift_bookings_raw')return [
+      {courier_id:7814,courier_name:'Teszt Futár',warehouse_code:'BUD1',slot_from:'07:30:00',active:false},
+      {courier_id:7814,courier_name:'Teszt Futár',warehouse_code:'BUD1',slot_from:'13:00:00',active:true},
+      {courier_id:7890,courier_name:'Másik Futár',warehouse_code:'BUD2',slot_from:'06:00:00',active:true},
+    ];
+    if(table==='giriton_attendance_raw')return [
+      {courier_name:'Másik Futár',checkin_start:'05:52:00',checkin_end:'09:45:00',fetched_at:'2026-11-16T09:55:00Z'},
+      {courier_name:'Beosztás nélküli futár',checkin_start:'07:00:00',response_json:{courier_id:8888}},
+    ];
+    return [];
+  };
+  const attendance=await (await c.courierAttendanceData({},now)).json();
+  assert.ok(!attendanceSources.includes('giriton_shifts_raw'));
+  assert.equal(attendance.couriers.length,2);
+  const afternoon=attendance.couriers.find(row=>row.courierId==='7814');
+  assert.deepEqual(afternoon.shifts,[{start:'13:00',warehouse:'BUD1'}]);
+  assert.equal(afternoon.status,'upcoming');
+  const arrived=attendance.couriers.find(row=>row.courierId==='7890');
+  assert.equal(arrived.status,'arrived');
+  assert.equal(arrived.checkin,'05:52');
+  assert.equal(arrived.checkout,'09:45');
+  c.supabaseFetch=async(_env,_schema,table)=>{
+    if(table==='courier_hub_shift_bookings_raw')throw new Error('Hub unavailable');
+    return [];
+  };
+  assert.equal((await c.courierAttendanceData({},now)).status,502);
+  c.supabaseFetch=productionFetch;
   const reads=[];
   c.supabaseFetch=async(_env,_schema,table,params)=>{reads.push([table,params]);return [];};
   const performanceRequest=new Request('https://test/api/courier360?courier=7644&date=2026-11-30&month=2026-10&operationalMonth=2026-11&scope=performance');

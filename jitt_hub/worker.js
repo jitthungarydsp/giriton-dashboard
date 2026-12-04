@@ -985,7 +985,7 @@ const courierAttendanceClock = new Intl.DateTimeFormat('en-GB',{
   timeZone:'Europe/Budapest',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',
 });
 
-function courierAttendanceBoard({date,now,hub,giriton,attendance,directory}) {
+function courierAttendanceBoard({date,now,hub,attendance,directory}) {
   const byId = new Map();
   const byName = new Map();
   const nameById = new Map();
@@ -998,20 +998,20 @@ function courierAttendanceBoard({date,now,hub,giriton,attendance,directory}) {
     if (!byName.has(normalized)) byName.set(normalized,new Set());
     byName.get(normalized).add(id);
   };
-  for (const row of [...directory,...hub,...giriton]) register(validId(row.courier_id),row.courier_name);
+  for (const row of [...directory,...hub]) register(validId(row.courier_id),row.courier_name);
 
   const getCourier = (id,name) => {
     if (!byId.has(id)) byId.set(id,{courierId:validId(id),courierName:nameById.get(id) || key(name),shifts:[],checkin:'',checkout:'',uncertain:false});
     return byId.get(id);
   };
   let unmatchedShifts = 0;
-  for (const row of [...hub,...giriton]) {
+  for (const row of hub) {
     if (!courier360ShiftEnabled(row) || normalizedLogin(row.status) === 'ures') continue;
     const name = courier360Name(row.courier_name);
     const names = byName.get(name);
     const id = validId(row.courier_id) || (names?.size === 1 ? [...names][0] : name && 'name:'+name);
-    const start = scheduleTime(row.start_time || row.slot_from);
-    const warehouse = key(row.warehouse_code || row.warehouse).trim().toUpperCase().match(/\bBUD[12]\b/)?.[0] || '';
+    const start = scheduleTime(row.slot_from);
+    const warehouse = key(row.warehouse_code).trim().toUpperCase().match(/\bBUD[12]\b/)?.[0] || '';
     if (!id || !start) { unmatchedShifts++; continue; }
     const courier = getCourier(id,row.courier_name);
     if (names?.size > 1 && !courier.courierId) courier.uncertain = true;
@@ -1030,9 +1030,9 @@ function courierAttendanceBoard({date,now,hub,giriton,attendance,directory}) {
       continue;
     }
     const id = explicitId || (names?.size === 1 ? [...names][0] : name && 'name:'+name);
-    if (!id) continue;
+    const courier = byId.get(id);
+    if (!courier) continue;
     const checkout = scheduleTime(row.checkin_end);
-    const courier = getCourier(id,row.courier_name);
     if (!courier.checkin || checkin < courier.checkin) courier.checkin = checkin;
     if (checkout > courier.checkout) courier.checkout = checkout;
   }
@@ -1064,9 +1064,6 @@ async function courierAttendanceData(env,now = new Date()) {
     supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_shift_bookings_raw',{
       ...day,dsp_id:'eq.8',warehouse_id:'in.(1,2)',select:'courier_id,courier_name,warehouse_code,slot_from,status,active',
     }),
-    supabaseFetch(env,PUBLIC_SCHEMA,'giriton_shifts_raw',{
-      ...day,select:'courier_id,courier_name,warehouse,start_time,status',
-    }),
     supabaseFetch(env,PUBLIC_SCHEMA,'giriton_attendance_raw',{
       ...day,source_name:'eq.giriton-attendance-robot',order:'fetched_at.desc,id.asc',
       select:'courier_name,checkin_start,checkin_end,response_json,fetched_at',
@@ -1075,12 +1072,12 @@ async function courierAttendanceData(env,now = new Date()) {
       select:'courier_id,courier_name',order:'courier_id.asc',limit:6000,
     }),
   ]);
-  const [hub,giriton,attendance,directory] = results.map(result=>result.value || []);
-  if (results.slice(0,3).every(result=>result.status==='rejected')) {
-    return jsonResponse({error:'A mai jelenléti adatok most nem tölthetők be.'},502);
+  if (results[0].status==='rejected') {
+    return jsonResponse({error:'A mai Hub-beosztás most nem tölthető be.'},502);
   }
-  const partial = results.some((result,index)=>result.status==='rejected' || result.value.length >= (index === 3 ? 6000 : day.limit));
-  return jsonResponse({...courierAttendanceBoard({date,now,hub,giriton,attendance,directory}),partial});
+  const [hub,attendance,directory] = results.map(result=>result.value || []);
+  const partial = results.some((result,index)=>result.status==='rejected' || result.value.length >= (index === 2 ? 6000 : day.limit));
+  return jsonResponse({...courierAttendanceBoard({date,now,hub,attendance,directory}),partial});
 }
 
 async function courier360CalendarShifts(env,courierId,date) {
