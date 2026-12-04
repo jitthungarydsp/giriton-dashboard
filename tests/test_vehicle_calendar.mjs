@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {buildVehicleCalendar, vehicleCalendar} from '../jitt_hub/vehicle-calendar-api.mjs';
+import {buildVehicleCalendar, vehicleCalendar, vehicleCondition} from '../jitt_hub/vehicle-calendar-api.mjs';
 
 test('calendar counts physical cars once and only marks active cars with warehouse coverage as unassigned', () => {
   const fleet = [
@@ -40,4 +40,26 @@ test('month query includes the last day and uses current snapshots', async () =>
   assert.equal(sources.vehicle_box_schedule.is_current,'eq.true');
   assert.equal(sources.vehicle_fleet_registry.is_current,'eq.true');
   assert.equal(sources.vehicle_fleet_registry.status,'eq.AKTIV');
+});
+
+test('condition lookup matches plate formatting and preserves data when one source fails', async () => {
+  const fleet = {warehouse:'BUD2', status:'AKTIV'};
+  const configuration = {license_plate:'SOX-195', condition_status:'ok'};
+  const read = async (_env, schema, table, filters) => {
+    assert.equal(schema,'public');
+    if (table === 'pwa_device_condition_reports') {
+      assert.equal(filters.serial_number,'in.(SOX195,SOX-195)');
+      assert.equal(filters.device_type,'eq.vehicle');
+      throw new Error('Unavailable');
+    }
+    if (table === 'vehicle_fleet_registry') {
+      assert.equal(filters.plate_key,'eq.SOX195');
+      assert.equal(filters.is_current,'eq.true');
+      return [fleet];
+    }
+    assert.equal(table,'vw_pwa_vehicle_configurations_latest');
+    assert.equal(filters.license_plate,'in.(SOX195,SOX-195)');
+    return [configuration];
+  };
+  assert.deepEqual(await vehicleCondition('SOX195',{},read),{fleet,configuration,report:null,partial:true});
 });

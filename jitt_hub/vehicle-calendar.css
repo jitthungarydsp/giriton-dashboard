@@ -75,11 +75,33 @@
   margin: 0;
   padding: 0;
 }
-.car360-plate-list li {
+.car360-plate-button {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 4px 7px;
+  color: inherit;
+  font: inherit;
   font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
+.car360-plate-button:hover { border-color: var(--blue); }
 .car360-plate-list span { color: var(--muted); font-size: .82em; }
+.car360-condition-dialog { width: min(620px,94vw); }
+.car360-condition-dialog,
+.car360-condition-dialog .status-dialog-header,
+.car360-condition-dialog .status-dialog-close {
+  color: var(--ink);
+  background: var(--card);
+  border-color: var(--line);
+}
+.car360-condition-dialog dl { margin: 0; }
+.car360-condition-dialog dl div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,160px),1fr));
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.car360-condition-dialog dd { margin: 0; font-weight: 650; }
+.car360-condition-note { white-space: pre-wrap; }

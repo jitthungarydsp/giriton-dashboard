@@ -2959,6 +2959,23 @@ export default {
       }
     }
 
+    if(url.pathname==='/api/vehicle-condition'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      const plate=(url.searchParams.get('plate')||'').trim().toUpperCase().replace(/[\s-]/g,'');
+      if(!/^(?:[A-Z]{3,4}[0-9]{3}|[A-Z]{2}[0-9]{5})$/.test(plate))
+        return jsonResponse({error:'Érvénytelen rendszám.'},400);
+      try{
+        const {vehicleCondition}=await import('./vehicle-calendar-api.mjs');
+        const sources={...env,SUPABASE_READ_KEY:cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)||env.SUPABASE_READ_KEY};
+        return jsonResponse(await vehicleCondition(plate,sources,supabaseFetch));
+      }catch(error){
+        console.warn('360 Car condition request failed',error?.name||'Error');
+        return jsonResponse({error:'Az autó állapota most nem tölthető be.'},502);
+      }
+    }
+
     if(url.pathname==='/api/vehicle-comparison'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);
