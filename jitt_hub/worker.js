@@ -2240,6 +2240,8 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
     if (matching.length !== 1) entry.people.push(person);
     person.id ||= id;
     person.name ||= key(row.courier_name);
+    if(row.boxBooking&&!person.muszakpro)person.boxOnly=true;
+    if(!row.boxBooking&&person.boxOnly)delete person.boxOnly;
     person.muszakpro = true;
     const event = email && logGroups.get(match+'|'+email);
     person.log = event?.booked ? {actor:event.actor || null,at:event.at} : null;
@@ -2290,7 +2292,7 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
 }
 
 const scheduleBriefRefreshes=new Map();
-const scheduleBriefNameVersion=4;
+const scheduleBriefNameVersion=5;
 
 async function scheduleMonthBrief(request,env,executionContext) {
   const params=new URL(request.url).searchParams;
@@ -2303,7 +2305,8 @@ async function scheduleMonthBrief(request,env,executionContext) {
   }).catch(()=>[]))[0]:null;
   const cached=saved?.payload?.nameVersion===scheduleBriefNameVersion?saved:null;
   const age=Date.now()-Date.parse(cached?.generated_at);
-  if(!force&&cached?.payload&&age<300000)return jsonResponse({...cached.payload,generatedAt:cached.generated_at});
+  if(!force&&cached?.payload&&age<(cached.payload.boxLogAvailable===false?15000:60000))
+    return jsonResponse({...cached.payload,generatedAt:cached.generated_at});
   const cacheKey=JSON.stringify([sources.SUPABASE_URL,month]);
   let pending=scheduleBriefRefreshes.get(cacheKey);
   if(force&&pending){
@@ -2324,7 +2327,7 @@ async function scheduleMonthBrief(request,env,executionContext) {
     }).finally(()=>scheduleBriefRefreshes.delete(cacheKey));
     scheduleBriefRefreshes.set(cacheKey,pending);
   }
-  if(!force&&cached?.payload&&executionContext?.waitUntil){
+  if(!force&&cached?.payload&&cached.payload.boxLogAvailable!==false&&age<120000&&executionContext?.waitUntil){
     executionContext.waitUntil(pending.catch(()=>{}));
     return jsonResponse({...cached.payload,generatedAt:cached.generated_at});
   }
@@ -2415,6 +2418,35 @@ async function loadScheduleBriefNames(sources,ids) {
   return names;
 }
 
+async function loadMonthlyBoxBookings(month) {
+  const query=new URLSearchParams({gid:'1961182696',tqx:'out:csv',headers:'1',
+    tq:`select A,B,C,D where D contains '${month}-' and D contains 'BOX_'`});
+  const response=await fetch('https://docs.google.com/spreadsheets/d/1xtvIH4fbO7C-q_BUdBaTuDnPKAwgq694l2k5TxVBxOg/gviz/tq?'+query,
+    {signal:AbortSignal.timeout(8000)});
+  if(!response.ok)throw Error('MűszakPro BOX export unavailable');
+  const [header,...rows]=scheduleCsv(await response.text());
+  if(header?.join('|')!=='Időpont|Felhasználó|Művelet|Adatok')throw Error('MűszakPro LOG export headers do not match');
+  const latest=new Map();
+  for(const [at,,operation,data] of rows){
+    const action=normalizedLogin(operation);
+    if(action!=='foglalas (box)'&&action!=='torles (box)')continue;
+    const date=data?.match(/D[áa]tum:\s*(20\d{2}-\d{2}-\d{2})/i)?.[1];
+    const warehouse=data?.match(/Rakt[áa]r:\s*(BUD[12])\b/i)?.[1].toUpperCase();
+    const shift=data?.match(/M[űu]szak:\s*([^,]+)/i)?.[1]?.trim();
+    const email=scheduleEmail(data?.match(/Fut.r:\s*([^\s,)]+@[^\s,)]+)/i)?.[1]);
+    const box=data?.match(/Box:\s*(BOX_BUD[12]_\d{8}_\d+)\b/i)?.[1]?.toUpperCase();
+    const time=scheduleTime(shift), timestamp=scheduleTimestamp(at);
+    if(!date?.startsWith(month+'-')||!warehouse||!time||!email||!box||!timestamp)continue;
+    const id=JSON.stringify([date,warehouse,time,email,box]), order=scheduleLogOrder(timestamp);
+    if(!Number.isFinite(order))continue;
+    const previous=latest.get(id), booked=action==='foglalas (box)';
+    if(!previous||order>previous.order||(order===previous.order&&!booked)){
+      latest.set(id,{order,booked,row:{id,work_date:date,warehouse,shift_text:shift,email,boxBooking:true}});
+    }
+  }
+  return [...latest.values()].filter(event=>event.booked).map(event=>event.row);
+}
+
 async function buildScheduleMonthBrief(month,sources) {
   const start=month+'-01',end=new Date(start+'T00:00:00Z');
   end.setUTCMonth(end.getUTCMonth()+1);
@@ -2429,16 +2461,33 @@ async function buildScheduleMonthBrief(month,sources) {
     if(chunks.some((rows,i)=>rows.length>=windows[i].limit))throw new Error('Incomplete schedule data');
     return chunks.flat();
   }
-  const [blocks,hub,bookings]=await Promise.all([
+  const [blocks,hub,bookings,boxBookings]=await Promise.all([
     read('courier_hub_shift_blocks_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
       select:'id,work_date,dsp_id,warehouse_code,block_key,template_name,slot_from,assigned,free_slots,status,subscribe_locked'}),
     read('courier_hub_shift_bookings_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
       select:'work_date,dsp_id,warehouse_code,block_key,slot_from,shift_text,courier_id,courier_name,email,active'}),
     read('raw_muszakpro_bookings',{or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
       select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
+    loadMonthlyBoxBookings(month).catch(()=>null),
   ]);
+  const users=boxBookings?.length?await loadScheduleUserSheetIndex().catch(()=>null):null;
+  const boxLogAvailable=boxBookings!==null&&(!boxBookings.length||Boolean(users));
+  const byEmail=new Map();
+  for(const row of [...hub,...bookings]){
+    const email=scheduleEmail(row.email), id=key(row.courier_id);
+    if(!email||!id)continue;
+    if(!byEmail.has(email))byEmail.set(email,new Set());
+    byEmail.get(email).add(id);
+  }
+  const boxRows=(boxBookings||[]).map(row=>{
+    const ids=byEmail.get(row.email), alias=scheduleUserSheetMatch(users,'',row.email);
+    const candidates=new Set([...(ids||[]),alias?.id].filter(Boolean));
+    const courierId=candidates.size===1?[...candidates][0]:'';
+    return {...row,courier_id:courierId,courier_name:alias?.name||''};
+  });
+  const allBookings=[...bookings,...boxRows];
   const namesFromBookings=new Map();
-  for(const rows of [hub,bookings]){
+  for(const rows of [hub,allBookings]){
     for(const row of rows){
       const id=key(row.courier_id),name=scheduleBriefName(row.courier_name);
       if(id&&name&&!namesFromBookings.has(id))namesFromBookings.set(id,name);
@@ -2448,7 +2497,7 @@ async function buildScheduleMonthBrief(month,sources) {
   for(const warehouse of ['BUD1','BUD2']){
     const warehouseBlocks=blocks.filter(row=>row.warehouse_code===warehouse);
     const {days}=buildScheduleWeek(warehouse,warehouseBlocks,hub.filter(row=>row.warehouse_code===warehouse),
-      bookings.filter(row=>key(row.warehouse).toUpperCase().startsWith(warehouse)),[],[],[],true);
+      allBookings.filter(row=>key(row.warehouse).toUpperCase().startsWith(warehouse)),[],[],[],true);
     const capacity=buildScheduleDaySummary(warehouseBlocks,days,null);
     warehouses[warehouse]=Object.entries(days).sort(([a],[b])=>a.localeCompare(b)).map(([date,shifts])=>({
       date,free:capacity[date].free,
@@ -2457,7 +2506,8 @@ async function buildScheduleMonthBrief(month,sources) {
         const id=/^\d{1,12}$/.test(person.id)?person.id:'';
         const email=scheduleEmail(person.email || (person.name?.includes('@') ? person.name : ''));
         const row={time:shift.time,name:name||(person.id?'#'+person.id:email||person.name)||'Azonosítatlan futár',courierId:id,
-          source:person.hub?'Hub':'MűszakPro',uncertain:Boolean(shift.uncertain||!person.id)};
+          source:person.hub?'Hub':'MűszakPro',...(person.boxOnly?{boxOnly:true}:{}),
+          uncertain:Boolean(shift.uncertain||!person.id||(person.hub&&!boxLogAvailable))};
         if((!name&&(id||email))||(!id&&email))unnamed.push({id,email,row,name});
         return row;
       })),
@@ -2478,7 +2528,7 @@ async function buildScheduleMonthBrief(month,sources) {
       row.courierId ||= match.id;
     }
   }
-  return {month,warehouses,nameVersion:scheduleBriefNameVersion,generatedAt:new Date().toISOString()};
+  return {month,warehouses,boxLogAvailable,nameVersion:scheduleBriefNameVersion,generatedAt:new Date().toISOString()};
 }
 
 const scheduleCourierMonthReads=new Map();

@@ -227,6 +227,19 @@ function renderScheduleCourierCalendar() {
 
 let scheduleMonthBriefRequest=null;
 let scheduleBriefMonth=null;
+let scheduleBriefRefreshTimer;
+
+function queueScheduleMonthRefresh() {
+  clearTimeout(scheduleBriefRefreshTimer);
+  scheduleBriefRefreshTimer=setTimeout(async()=>{
+    const dialog=$('#schedule-month-brief');
+    if(!dialog.open)return;
+    if(document.visibilityState==='visible'&&!document.querySelector('#app > dialog[open]:not(#schedule-month-brief)')){
+      await openScheduleMonthBrief(scheduleBriefMonth,false,true).catch(()=>{});
+    }
+    if(dialog.open)queueScheduleMonthRefresh();
+  },60000);
+}
 
 async function openScheduleMonthBrief(month, modal=false, force=false) {
   const dialog=$('#schedule-month-brief'),content=$('#schedule-month-brief-content');
@@ -241,12 +254,15 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
   $('#schedule-month-dock-title').textContent=title;
   if(!sameMonth)content.textContent='A havi beosztás betöltése…';
   $('#schedule-month-dock').hidden=false;
-  if(!sameMonth)openWorkPanel(dialog,modal);
+  if(!sameMonth){
+    openWorkPanel(dialog,modal);
+    queueScheduleMonthRefresh();
+  }
   if(!sameMonth)loadScheduleBookingAttempts();
   try{
     const params=new URLSearchParams({month});
     if(force)params.set('refresh','1');
-    const {warehouses,generatedAt}=await api('/api/schedule-month-brief?'+params);
+    const {warehouses,generatedAt,boxLogAvailable}=await api('/api/schedule-month-brief?'+params);
     if(scheduleMonthBriefRequest!==request||!dialog.open)return;
     const warehouseNames=['BUD1','BUD2'];
     const daysByWarehouse=warehouseNames.map(name=>new Map(warehouses[name].map(day=>[day.date,day])));
@@ -256,10 +272,11 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
       ${day.free.length?`<h4>Szabad kezdések</h4><ul class="schedule-brief-slots">${day.free.map(row=>
         `<li><b>${esc(row.time)}</b> <span>${nf.format(row.slots)} hely</span></li>`).join('')}</ul>`:''}
       ${day.differences.length?`<h4>Hub–MűszakPro eltérések</h4><ul class="schedule-brief-differences">${day.differences.map(row=>{
-        const canBook=row.source==='MűszakPro' && /^[1-9]\d{0,11}$/.test(row.courierId) && !offered.has(row.courierId);
+        const canBook=row.source==='MűszakPro' && !row.boxOnly && /^[1-9]\d{0,11}$/.test(row.courierId) && !offered.has(row.courierId);
         if(canBook)offered.add(row.courierId);
         return `<li><time>${esc(row.time)}</time><strong>${esc(row.name)}</strong>
           <span class="schedule-brief-source" data-source="${esc(row.source)}">Csak ${esc(row.source)}</span>
+          ${row.boxOnly?'<span class="schedule-brief-source" data-source="MűszakPro">BOX</span>':''}
           ${row.uncertain?'<span class="schedule-brief-check">Ellenőrizendő</span>':''}
           ${canBook?`<button type="button" class="c360-button" data-courier-day-booking data-booking-date="${esc(date)}"
             data-booking-courier="${esc(row.courierId)}" data-booking-name="${esc(row.name)}"
@@ -267,6 +284,7 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
       }).join('')}</ul>`:''}
     `:'<p class="schedule-brief-empty">Nincs szabad kezdés vagy eltérés.</p>';
     content.innerHTML=(generatedAt?`<p class="schedule-summary">Összesítve · ${esc(c360Date(generatedAt))}</p>`:'')+
+      (boxLogAvailable===false?'<p class="schedule-summary" role="status">A MűszakPro BOX-adatai most nem ellenőrizhetők teljes körűen.</p>':'')+
       (dates.length?`<div class="schedule-brief-columns schedule-brief-head">${warehouseNames.map(name=>`<strong>${name}</strong>`).join('')}</div>
       ${dates.map(date=>{
         const offered=new Set();
@@ -345,6 +363,7 @@ async function openSchedule(force=false) {
 function clearSchedule() {
   scheduleMonthBriefRequest=null;
   scheduleBriefMonth=null;
+  clearTimeout(scheduleBriefRefreshTimer);
   clearScheduleBooking();
   $('#schedule-day-draft')?.close();
   clearWorkDock();

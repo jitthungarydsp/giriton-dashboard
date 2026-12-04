@@ -18,9 +18,10 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
   try {
     for (const width of [1280,390]) {
       const page = await browser.newPage({viewport:{width,height:800}});
-      await page.clock.setFixedTime(new Date('2026-12-03T08:30:00Z'));
+      await page.clock.install({time:new Date('2026-12-03T08:30:00Z')});
       page.setDefaultTimeout(4500);
       const writes = [], reads = [], errors = [], submitted = [];
+      let monthRefreshes=0;
       page.on('pageerror',error=>errors.push(error.message));
       await page.route('https://hub.test/**',async route=>{
         const request = route.request(), url = new URL(request.url());
@@ -28,11 +29,13 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
         if(request.method()!=='GET')writes.push(request.method()+' '+url.pathname);
         if(url.pathname==='/api/me')return reply({user:{role:'admin',email:'test@example.test'}});
         if(url.pathname==='/api/schedule-week')return reply({days:{},warehouse:'BUD2',daySummary:{},capacity:{}});
-        if(url.pathname==='/api/schedule-month-brief')
+        if(url.pathname==='/api/schedule-month-brief'){
+          if(url.searchParams.get('refresh')==='1')monthRefreshes++;
           return reply({warehouses:{BUD1:[{date,free:[],differences:[
             {name:'Teszt Anna',courierId:'123',source:'MűszakPro',time:'06:00'},
             {name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00'},
           ]}],BUD2:[]}});
+        }
         if(url.pathname==='/api/schedule-booking-preview'){
           const courierId=url.searchParams.get('courier_id');
           return reply({date,courierId,name:courierId==='123'?'Teszt Anna':'Teszt Béla',items:[
@@ -128,11 +131,21 @@ test('the day draft enforces rest, shares its benches and makes no writes', {ski
       }}]);
       await cart.getByRole('button',{name:'Bezárás'}).click();
       assert.equal(await month.getByRole('button',{name:'Teszt Béla · Folyamatban'}).isDisabled(),true);
+      await page.clock.fastForward(4100);
       await month.getByRole('button',{name:'Teszt Béla · Újrafoglalás'}).waitFor({timeout:8000});
       assert.equal(await month.getByRole('button',{name:'Teszt Béla · Újrafoglalás'}).isEnabled(),true);
       await month.getByText('A Hub nem igazolta vissza a foglalást.',{exact:false}).waitFor();
       await month.getByRole('button',{name:'Foglalási kosár · 0'}).click();
       await cart.locator('#schedule-cart-results').getByText(/Újrafoglalás/).waitFor();
+      await cart.getByRole('button',{name:'Bezárás'}).click();
+      const beforeAutoRefresh=monthRefreshes;
+      const autoRefresh=page.waitForResponse(response=>{
+        const url=new URL(response.url());
+        return url.pathname==='/api/schedule-month-brief'&&url.searchParams.get('refresh')==='1';
+      });
+      await page.clock.fastForward(61000);
+      await autoRefresh;
+      assert.equal(monthRefreshes,beforeAutoRefresh+1);
       assert.deepEqual(errors,[]);
       await page.close();
     }

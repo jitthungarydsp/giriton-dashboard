@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
-const c={URL,Request,Response,fetch,TextEncoder,TextDecoder,Intl,Date,AbortSignal,atob,console};vm.createContext(c);
+const c={URL,URLSearchParams,Request,Response,fetch,TextEncoder,TextDecoder,Intl,Date,AbortSignal,atob,console};vm.createContext(c);
 vm.runInContext(fs.readFileSync(path.join(root,'jitt_hub/worker.js'),'utf8').replace('export default','const worker ='),c);
 const now=new Date('2026-11-16T10:00:00Z'),date='2026-11-16';
 const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-11-16T09:59:00Z',courier_json:{plannedStartAt:'2026-11-16T05:00:00Z'}}],detail:[{route_id:'42',fetched_at:'2026-11-16T09:59:00Z',response_json:{routeId:'42',stops:[{sequence:1,state:'COMPLETED',address:'First'},{sequence:2,state:'PENDING',address:'Next'}]}}],bookings:[{work_date:date,slot_from:'12:00',active:false},{work_date:'2026-11-17',slot_from:'05:00',active:true}],attendance:[]};
@@ -149,6 +149,27 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   const brief=await c.buildScheduleMonthBrief('2026-12',{});
   assert.equal(JSON.stringify(brief.warehouses.BUD1[0].differences.map(row=>[row.time,row.name,row.source])),
     JSON.stringify([['06:30','Első Futár','Hub'],['10:30','Második Futár','MűszakPro'],['12:00','Második Futár','MűszakPro']]));
+  const boxCsv=[
+    ['Időpont','Felhasználó','Művelet','Adatok'],
+    ['2026.12.03. 09:00:00','operator@example.test','FOGLALÁS (BOX)',
+      'Dátum: 2026-12-17, Műszak: BUD1_06:30, Raktár: BUD1, Box: BOX_BUD1_20261217_08 (Futár: id@example.test)'],
+    ['2026.12.03. 09:00:00','operator@example.test','FOGLALÁS (BOX)',
+      'Dátum: 2026-12-17, Műszak: BUD1_07:45, Raktár: BUD1, Box: BOX_BUD1_20261217_08 (Futár: id@example.test)'],
+    ['2026.12.03. 10:00:00','operator@example.test','TÖRLÉS (BOX)',
+      'Dátum: 2026-12-17, Műszak: BUD1_07:45, Raktár: BUD1, Box: BOX_BUD1_20261217_08 (Futár: id@example.test)'],
+    ['2026.12.03. 11:00:00','operator@example.test','BOX RENDSZÁM CSERE',
+      'Dátum: 2026-12-17, Műszak: BUD1_07:45, Raktár: BUD1, Box: BOX_BUD1_20261217_08 (Futár: id@example.test)'],
+  ].map(row=>row.map(cell=>`"${cell}"`).join(',')).join('\n');
+  c.fetch=async value=>{
+    assert.equal(new URL(value).searchParams.get('gid'),'1961182696');
+    return new Response(boxCsv);
+  };
+  const activeBox=await c.loadMonthlyBoxBookings('2026-12');
+  assert.equal(activeBox.length,1);
+  assert.equal(activeBox[0].shift_text,'BUD1_06:30');
+  const mergedBrief=await c.buildScheduleMonthBrief('2026-12',{});
+  assert.equal(mergedBrief.boxLogAvailable,true);
+  assert.deepEqual(Array.from(mergedBrief.warehouses.BUD1[0].differences,row=>row.time),['10:30','12:00']);
   const readBrief=c.buildScheduleMonthBrief;
   const nameVersion=vm.runInContext('scheduleBriefNameVersion',c);
   let rebuilt=0;
