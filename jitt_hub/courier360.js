@@ -1076,6 +1076,7 @@ async function c360OpenDay(button) {
   freshness.textContent = '';
   body.innerHTML = '<p role="status">Napi adatok betöltése…</p>';
   if (!dialog.open) dialog.show();
+  body.scrollTop = 0;
   dialog.querySelector('[data-c360-close-day]').focus();
   try {
     const payload = await api('/api/courier360?' + new URLSearchParams({courier:id,date,month,scope:'day'}));
@@ -1165,7 +1166,7 @@ function renderCourier360(){
     <dialog id="c360-day-dialog" class="c360-profile-dialog c360-day-dialog" aria-labelledby="c360-day-title">
       <header><div><h2 id="c360-day-title"></h2><p>${esc(p.courier.name)} · #${esc(p.courier.id)}</p><p id="c360-day-freshness" class="c360-source"></p></div>
         <button type="button" class="c360-button" data-c360-close-day>Bezárás</button></header>
-      <div id="c360-day-data"></div>
+      <div id="c360-day-data" role="region" aria-label="Napi részletek" tabindex="0"></div>
     </dialog>
     <dialog id="c360-profile-dialog" class="c360-profile-dialog" aria-labelledby="c360-profile-dialog-title">
       <header><h2 id="c360-profile-dialog-title">Futár adatlapja</h2><form method="dialog"><button class="c360-button" autofocus>Bezárás</button></form></header>

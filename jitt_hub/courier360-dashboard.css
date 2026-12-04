@@ -402,6 +402,20 @@
 }
 
 .c360-day-dialog header p { color:var(--muted);font-size:12px;margin-top:4px }
+#c360-day-dialog[open] {
+  display:flex;
+  flex-direction:column;
+  box-sizing:border-box;
+  max-height:calc(100dvh - clamp(88px,16vh,190px) - 18px);
+  overflow:hidden;
+}
+#c360-day-dialog > header { flex:none }
+#c360-day-data {
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  scrollbar-gutter:stable;
+}
 #c360-day-data section { margin-top:14px }
 #c360-day-data h3 { font-size:14px }
 
