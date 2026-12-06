@@ -41,6 +41,7 @@ class QualityComplaintTest(unittest.TestCase):
         self.assertEqual(calls[0][1], 'pwa_quality_complaints')
         self.assertEqual(calls[0][2]['payload']['courier_id'], '6498')
         self.assertEqual(calls[0][2]['payload']['affected_items'][0]['date'], '2026-10-13')
+        self.assertTrue(calls[0][2]['payload']['affected_items'][0]['courierWritten'])
 
     def test_retry_reads_existing_record(self):
         calls = []
@@ -61,6 +62,7 @@ class QualityComplaintTest(unittest.TestCase):
         self.assertEqual(record['courier_id'], '7644')
         self.assertEqual(record['courier_name'], 'Kiválasztott futár')
         self.assertEqual(record['created_by'], 'Admin')
+        self.assertFalse(record['affected_items'][0]['courierWritten'])
 
     def test_courier_cannot_submit_for_another_courier(self):
         fn = self.function(lambda *a, **k: self.fail('Unauthorized DB write'))

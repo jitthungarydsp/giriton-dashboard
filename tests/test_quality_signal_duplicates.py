@@ -111,6 +111,13 @@ class DuplicateSignalTest(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
         self.assertFalse(any(table == 'pwa_quality_complaints' for table, _ in self.writes))
 
+    def test_december_duplicate_uses_its_own_month(self):
+        self.signal['created_at'] = '2026-12-01T04:30:00Z'
+        self.assertTrue(self.close()['ok'])
+        self.assertEqual(self.records[0]['document_month'], '2026-12-01')
+        data = self.ns['admin_route_signals'](0, None)
+        self.assertEqual(data['alerts'][0]['resolution']['reason'], 'duplicate')
+
     def test_existing_day_case_opens_without_new_complaint_or_signal_write(self):
         self.day_case = {'id': 'daily-original', 'affected_items': [{'date': '2026-11-11','routeId':'1602226'}], 'status': 'forwarded'}
         result = self.ns['route_signal_to_complaint']('route', '123', None)

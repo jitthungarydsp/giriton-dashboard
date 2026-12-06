@@ -39,12 +39,14 @@ def build_payload(complaint, category='', route_id='', license_plate='', *, desc
     if not draft and category == 'Jármű' and not license_plate:
         raise ValueError('Járműpanaszhoz rendszám szükséges.')
     message = str(complaint.get('message') or '').strip()
-    if len(message) < 5:
+    is_route_note = len(items) == 1 and items[0].get('signalKind') == 'note'
+    if not message or (len(message) < 5 and not is_route_note):
         raise ValueError('Hiányzó reklamációindoklás.')
     if description is None:
         description = f"JITT reklamáció: {complaint['id']}\nDátum: {dates[0]}\nFutár: {name} (#{courier_id})\nRoute ID: {route_id or 'Nincs megadva'}\n\n{message}"
         for row in items:
-            description += f"\n{row.get('label', '')} · {row.get('note', '')}"
+            if row.get('signalKind') != 'note':
+                description += f"\n{row.get('label', '')} · {row.get('note', '')}"
     else:
         description = description.strip()
         if len(description) < 5:

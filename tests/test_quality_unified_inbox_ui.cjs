@@ -180,6 +180,32 @@ const section=html.slice(html.indexOf('<div id="quality-complaints-content"'),ht
     await page.locator('[data-complaint-id="created-route"][open]').waitFor();
     assert.equal(await page.locator('#quality-complaints-filter').inputValue(),'pending-forward');
     assert.equal(await page.locator('[data-complaint-id="created-route"]').getByRole('button',{name:'Továbbítás',exact:true}).isEnabled(),true);
+    await page.evaluate(()=>{
+      const note={id:112,courier_id:'9224',courier_name:'Teszt Futár',work_date:'2026-11-05',route_id:'1594903',note:'Autót kellett cserélni.',updated_at:'2026-11-07T18:57:00Z'};
+      const complaint={id:'created-note',courier_id:note.courier_id,courier_name:note.courier_name,status:'open',message:note.note,affected_items:[{date:note.work_date,routeId:note.route_id,signalKind:'note',signalId:'112',courierWritten:true}]};
+      let converted=false;
+      window.api=async(url,options)=>{
+        if(options?.method==='POST'){
+          writes.push(url);
+          converted=true;
+          return {ok:true,item:complaint};
+        }
+        if(url.includes('/complaints?'))return {items:converted?[complaint]:[],canManage:true};
+        return {notes:[note]};
+      };
+      document.querySelector('#quality-complaints-filter').value='courier-written';
+      return loadQualityComplaints();
+    });
+    const noteCard=page.locator('[data-signal-id="signal:note:112"]');
+    assert.equal(await page.locator('#quality-complaints-status').textContent(),'1 futár által írt szöveges jelzés');
+    await noteCard.locator('summary').click();
+    assert.match(await noteCard.innerText(), /1594903[\s\S]*Autót kellett cserélni/);
+    await noteCard.getByRole('button',{name:'Reklamáció kezelése / Google-űrlap'}).click();
+    await page.locator('dialog[data-complaint-dialog="created-note"][open]').waitFor();
+    assert.equal(await page.evaluate(()=>writes.at(-1)),'/api/quality/route-signals/note/112/complaint');
+    await page.locator('dialog').evaluate(dialog=>dialog.remove());
+    await page.locator('[data-complaint-id="created-note"][open]').waitFor();
+    assert.equal(await noteCard.count(),0);
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true);
     if(process.env.QUALITY_ROUTE_SCREENSHOT)await page.screenshot({path:process.env.QUALITY_ROUTE_SCREENSHOT});

@@ -62,6 +62,65 @@ class RouteSignalTests(unittest.TestCase):
         with self.assertRaises(HttpError) as caught:ns['route_signal_to_complaint']('route','123',None)
         self.assertEqual(caught.exception.status_code,403)
 
+    def test_note_conversion_prefills_existing_google_form_with_original_tour(self):
+        path = Path(__file__).resolve().parents[1] / 'resources/quality_form_forwarding.py'
+        spec = importlib.util.spec_from_file_location('quality_form_forwarding', path)
+        forwarding = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(forwarding)
+
+        note = {'id': 112, 'courier_id': '42', 'courier_name': 'Teszt Futár',
+                'work_date': '2026-10-28', 'route_id': '1594903',
+                'note': 'Autót kellett cserélnem a túra közben.', 'created_at': '2026-11-07T18:57:00Z'}
+        stored = []
+        calls = []
+
+        def rest(method, table, params=None, payload=None, prefer=None):
+            calls.append((method, table))
+            if table == 'pwa_courier_route_notes':
+                self.assertEqual(params['id'], 'eq.112')
+                return [note]
+            if table == 'rpc/pwa_find_quality_route_complaint':
+                self.assertEqual(payload, {'p_route_id': '1594903', 'p_courier_id': '42'})
+                return []
+            if table == 'pwa_quality_complaints':
+                if method == 'POST':
+                    stored.append({'id': 'draft', **payload})
+                return stored
+            self.fail(f'Unexpected database call to {table}')
+
+        ns = load_functions(rest)
+        ns['quality_complaint_manager'] = lambda user: True
+        first = ns['route_signal_to_complaint']('note', '112', None)['item']
+        second = ns['route_signal_to_complaint']('note', '112', None)['item']
+        draft = forwarding.build_payload(first, draft=True)
+        self.assertEqual(first, second)
+        self.assertEqual(first['status'], 'open')
+        self.assertEqual(first['work_month'], '2026-10-01')
+        self.assertEqual(first['affected_items'][0]['signalKind'], 'note')
+        self.assertEqual(draft['work_date'], note['work_date'])
+        self.assertEqual(draft['courier_name'], note['courier_name'])
+        self.assertEqual(draft['route_id'], note['route_id'])
+        self.assertEqual(draft['description'].count(note['note']), 1)
+        self.assertEqual(calls.count(('POST', 'pwa_quality_complaints')), 1)
+
+    def test_note_uses_existing_route_complaint_without_creating_another(self):
+        existing = {'id': 'existing', 'status': 'open'}
+
+        def rest(method, table, params=None, payload=None):
+            if method == 'GET' and table == 'pwa_quality_complaints':
+                return []
+            if table == 'pwa_courier_route_notes':
+                return [{'id': 112, 'courier_id': '42', 'work_date': '2026-11-05',
+                         'route_id': '1594903', 'note': 'Autót kellett cserélni.'}]
+            if table == 'rpc/pwa_find_quality_route_complaint':
+                return [existing]
+            self.fail(f'Unexpected database call to {table}')
+
+        ns = load_functions(rest)
+        ns['quality_complaint_manager'] = lambda user: True
+        self.assertEqual(ns['route_signal_to_complaint']('note', '112', None),
+                         {'ok': True, 'item': existing, 'alreadyExists': True})
+
     def test_admin_list_requires_management_permission(self):
         ns=load_functions(lambda *a,**k:self.fail('Must reject before reading data'))
         with self.assertRaises(HttpError) as caught:ns['admin_route_signals'](0,None)

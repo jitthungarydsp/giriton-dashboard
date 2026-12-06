@@ -22924,8 +22924,13 @@ def list_quality_complaints(
     manager = quality_complaint_manager(user)
     if status not in {"all", "open", "forwarded", "closed"} and not (manager and status == "forwarded-history"):
         raise HTTPException(status_code=422, detail="Ismeretlen státusz.")
-    params = {"select": "*", "order": "created_at.desc,id.desc", "limit": "51", "offset": str(offset),
-              "work_month": f"gte.{QUALITY_COMPLAINT_MONTH.isoformat()}"}
+    params = {"select": "*", "order": "created_at.desc,id.desc", "limit": "51", "offset": str(offset)}
+    first_month = QUALITY_COMPLAINT_MONTH.isoformat()
+    if manager:
+        note_filter = r'"[{\"signalKind\":\"note\"}]"'
+        params["and"] = f"(or(work_month.gte.{first_month},affected_items.cs.{note_filter}))"
+    else:
+        params["work_month"] = f"gte.{first_month}"
     if manager and courier:
         params["courier_id"] = f"eq.{courier}"
     if work_date:
@@ -23093,18 +23098,16 @@ def admin_route_signals(
     if not quality_complaint_manager(user):
         raise HTTPException(status_code=403, detail="Reklamációkezelő jogosultság szükséges.")
     start = QUALITY_COMPLAINT_MONTH
-    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
     lower = datetime.combine(start, datetime.min.time(), tzinfo=LOCAL_TIMEZONE).isoformat()
-    upper = datetime.combine(end, datetime.min.time(), tzinfo=LOCAL_TIMEZONE).isoformat()
     alerts = supabase_rest("GET", "courier_route_alerts", params={
         "select": "id,courier_id,courier_name,route_id,alert_type,message,status,created_at,dispatcher_notified",
         "alert_type": "in.(delay,bag_missing,problem)", "order": "created_at.desc,id.desc",
-        "created_at": f"gte.{lower}", "and": f"(created_at.lt.{upper})",
+        "created_at": f"gte.{lower}",
         "offset": str(offset), "limit": "51"})
     shifts = supabase_rest("GET", "courier_shift_checkins", params={
         "select": "id,courier_id,courier_name,work_date,start_time,end_time,warehouse,event_type,shift_name,created_at",
         "event_type": "in.(shift_late,coordinator_shift_late)", "order": "created_at.desc,id.desc",
-        "work_date": f"gte.{start.isoformat()}", "and": f"(work_date.lt.{end.isoformat()})",
+        "work_date": f"gte.{start.isoformat()}",
         "offset": str(offset), "limit": "51"})
     notes = supabase_rest("GET", "pwa_courier_route_notes", params={
         "select": "id,courier_id,courier_name,work_date,route_id,note,updated_at,created_at",
@@ -23118,15 +23121,25 @@ def admin_route_signals(
     for alert in alerts[:50]:
         alert["photos"] = [r["id"] for r in photos if str(r["alert_id"]) == str(alert["id"])]
     from uuid import uuid5, NAMESPACE_URL
-    signals = [("route", r) for r in alerts[:50]] + [("shift", r) for r in shifts[:50]]
-    if signals:
-        keys = {str(uuid5(NAMESPACE_URL, f"jitt:route-signal-complaint:{kind}:{r['id']}")): r for kind, r in signals}
+    for kind, rows in (("route", alerts), ("shift", shifts), ("note", notes)):
+        if not rows:
+            continue
+        keys = {str(uuid5(NAMESPACE_URL, f"jitt:route-signal-complaint:{kind}:{r['id']}")): r for r in rows[:50]}
         complaints = supabase_rest("GET", "pwa_quality_complaints", params={
             "select": "id,request_id,status,forwarded_at,closed_at,admin_response", "request_id": "in.(" + ",".join(keys) + ")"})
         for complaint in complaints:
             keys[str(complaint["request_id"])]["complaint"] = complaint
     from resources.quality_signal_duplicates import attach_resolutions
-    attach_resolutions(supabase_rest, alerts[:50], shifts[:50], start)
+    resolution_months = {}
+    for index, rows in enumerate((alerts, shifts)):
+        for row in rows[:50]:
+            work_date = row.get("work_date")
+            if not work_date and row.get("created_at"):
+                work_date = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00")).astimezone(LOCAL_TIMEZONE).date().isoformat()
+            month = date.fromisoformat(work_date).replace(day=1) if work_date else start
+            resolution_months.setdefault(month, ([], []))[index].append(row)
+    for month, (month_alerts, month_shifts) in resolution_months.items():
+        attach_resolutions(supabase_rest, month_alerts, month_shifts, month)
     return {"alerts": alerts[:50], "shifts": shifts[:50], "notes": notes[:50],
             "hasMore": any(len(rows) > 50 for rows in (alerts, shifts, notes))}
 
@@ -23153,9 +23166,10 @@ def close_duplicate_quality_signal(kind: str, signal_id: str,
     work_date = str(row.get("work_date") or "")[:10]
     if not work_date:
         work_date = datetime.fromisoformat(str(row["created_at"]).replace("Z", "+00:00")).astimezone(LOCAL_TIMEZONE).date().isoformat()
-    if work_date[:7] != QUALITY_COMPLAINT_MONTH.isoformat()[:7]:
-        raise HTTPException(status_code=422, detail="Csak az aktuális reklamációs hónap jelzése zárható le itt.")
-    current = read_resolution(supabase_rest, kind, row, QUALITY_COMPLAINT_MONTH)
+    month = date.fromisoformat(work_date).replace(day=1)
+    if month < QUALITY_COMPLAINT_MONTH:
+        raise HTTPException(status_code=422, detail="A jelzés a kezelhető reklamációs időszak előtt érkezett.")
+    current = read_resolution(supabase_rest, kind, row, month)
     if current:
         return {"ok": True, "resolution": current}
     request_id = str(uuid5(NAMESPACE_URL, f"jitt:route-signal-complaint:{kind}:{row['id']}"))
@@ -23163,7 +23177,7 @@ def close_duplicate_quality_signal(kind: str, signal_id: str,
     if linked:
         raise HTTPException(status_code=409, detail="A jelzéshez már reklamáció tartozik. A reklamáció kezelőfelületén zárd le.")
     try:
-        resolution = close_duplicate(supabase_rest, kind, row, QUALITY_COMPLAINT_MONTH, str(user.get("username") or "admin"))
+        resolution = close_duplicate(supabase_rest, kind, row, month, str(user.get("username") or "admin"))
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"ok": True, "resolution": resolution}
@@ -23179,31 +23193,38 @@ def route_signal_to_complaint(
     if not quality_complaint_manager(user):
         raise HTTPException(status_code=403, detail="Reklamációkezelő jogosultság szükséges.")
     from resources.quality_signal_duplicates import action_key, read_resolution, find_existing_day_complaint
-    try:
-        action_key(kind, signal_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    is_note = kind == "note"
+    if is_note:
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", signal_id) or int(signal_id) > 2**63 - 1:
+            raise HTTPException(status_code=422, detail="Érvénytelen túramegjegyzés-azonosító.")
+    else:
+        try:
+            action_key(kind, signal_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     request_id = str(uuid5(NAMESPACE_URL, f"jitt:route-signal-complaint:{kind}:{signal_id}"))
     existing = supabase_rest("GET", "pwa_quality_complaints", params={
         "select": "*", "request_id": f"eq.{request_id}", "limit": "1"})
     if existing:
         return {"ok": True, "item": existing[0]}
-    table = "courier_route_alerts" if kind == "route" else "courier_shift_checkins"
+    table = {"route": "courier_route_alerts", "shift": "courier_shift_checkins", "note": "pwa_courier_route_notes"}[kind]
     rows = supabase_rest("GET", table, params={"select": "*", "id": f"eq.{signal_id}", "limit": "1"})
     if not rows:
         raise HTTPException(status_code=404, detail="A jelzés nem található.")
     row = rows[0]
     if kind == "route" and row.get("alert_type") not in {"delay", "bag_missing", "problem"} or kind == "shift" and row.get("event_type") not in {"shift_late", "coordinator_shift_late"}:
         raise HTTPException(status_code=422, detail="Ez a jelzéstípus nem továbbítható.")
-    if read_resolution(supabase_rest, kind, row, QUALITY_COMPLAINT_MONTH):
-        raise HTTPException(status_code=409, detail="A jelzés duplikációként már le van zárva.")
     work_date = str(row.get("work_date") or "")[:10]
     if not work_date:
         work_date = datetime.fromisoformat(str(row["created_at"]).replace("Z", "+00:00")).astimezone(LOCAL_TIMEZONE).date().isoformat()
-    if work_date[:7] != QUALITY_COMPLAINT_MONTH.isoformat()[:7]:
-        raise HTTPException(status_code=422, detail="Csak 2026. novemberi jelzésből készíthető reklamáció.")
+    month = date.fromisoformat(work_date).replace(day=1)
+    if not is_note and month < QUALITY_COMPLAINT_MONTH:
+        raise HTTPException(status_code=422, detail="A jelzés a kezelhető reklamációs időszak előtt érkezett.")
+    if not is_note and read_resolution(supabase_rest, kind, row, month):
+        raise HTTPException(status_code=409, detail="A jelzés duplikációként már le van zárva.")
+    complaint_kind = "route" if is_note else kind
     try:
-        daily = find_existing_day_complaint(supabase_rest, kind, row, work_date)
+        daily = find_existing_day_complaint(supabase_rest, complaint_kind, row, work_date)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if daily:
@@ -23211,6 +23232,11 @@ def route_signal_to_complaint(
     bag = row.get("alert_type") == "bag_missing"
     label = "Táskahiány" if bag else "Műszakkésés" if kind == "shift" else "Menet közben jelzett probléma" if row.get("alert_type") == "problem" else "Túra alatti késés"
     message = str(row.get("message") or row.get("shift_name") or label).strip()
+    if is_note:
+        label = "Túramegjegyzés"
+        message = str(row.get("note") or "").strip()
+        if not message:
+            raise HTTPException(status_code=422, detail="A túramegjegyzés szövege hiányzik.")
     attachments = []
     if kind == "route":
         photos = supabase_rest("GET", "courier_route_alert_photos", params={
@@ -23226,19 +23252,22 @@ def route_signal_to_complaint(
     complaint_payload = {
         "request_id": request_id, "courier_id": str(row["courier_id"]), "courier_name": row.get("courier_name") or "Futár",
         "topic": "lateShift" if kind == "shift" else "uncleanedTimeWindowLate",
-        "work_month": work_date[:7] + "-01", "status": "open", "message": message[:5000],
+        "work_month": month.isoformat(), "status": "open", "message": message[:5000],
         "created_by": str(user.get("username") or "admin"), "attachments": attachments,
         "affected_items": [{"date": work_date, "label": label, "note": message[:500],
             "routeId": str(row.get("route_id") or ""), "category": "Futárbüntetés" if bag else "Műszak" if kind == "shift" else "Túra alatti késés",
             "signalKind": kind, "signalId": signal_id, "signalCreatedAt": row.get("created_at"),
-            "signalOrigin": "automatic" if row.get("status") == "auto" else "courier"}]
+            "signalOrigin": "automatic" if row.get("status") == "auto" else "courier",
+            "courierWritten": is_note or (kind == "route" and row.get("status") != "auto" and bool(str(row.get("message") or "").strip()))}]
     }
     try:
         saved = supabase_rest("POST", "pwa_quality_complaints", params={"on_conflict": "request_id"}, payload=complaint_payload,
                               prefer="resolution=ignore-duplicates,return=representation")
     except HTTPException as exc:
         if exc.status_code == 409:
-            daily = find_existing_day_complaint(supabase_rest, kind, row, work_date)
+            existing = supabase_rest("GET", "pwa_quality_complaints", params={
+                "select": "*", "request_id": f"eq.{request_id}", "limit": "1"})
+            daily = existing[0] if existing else find_existing_day_complaint(supabase_rest, complaint_kind, row, work_date)
             if daily:
                 return {"ok": True, "item": daily, "alreadyExists": True}
         raise
@@ -23370,8 +23399,9 @@ def create_quality_complaint(
     giriton_pwa_session: str | None = Cookie(default=None),
 ):
     user = require_user(giriton_pwa_session)
+    manager = quality_complaint_manager(user)
     target_courier = str(payload.courier or "").strip()
-    if target_courier and not quality_complaint_manager(user):
+    if target_courier and not manager:
         raise HTTPException(status_code=403, detail="Másik futár nevében csak admin küldhet be reklamációt.")
     view_user, _preview = workflow_view_user(user, target_courier)
     if payload.topic not in {"lateShift", "uncleanedTimeWindowLate", "cleanedTimeWindowLate", "noShow"}:
@@ -23402,6 +23432,7 @@ def create_quality_complaint(
         items.append({key: str(item.get(key) or "")[:500] for key in
                       ("date", "label", "note", "routeId", "giritonLoginAt", "queueStartedAt")})
         items[-1]["category"] = category
+        items[-1]["courierWritten"] = not manager
     if not items or len({item["date"] for item in items}) != 1:
         raise HTTPException(status_code=422, detail="Egy reklamáció egy naphoz tartozhat. A napokat külön küldd be.")
     if payload.topic in {"cleanedTimeWindowLate", "uncleanedTimeWindowLate"}:

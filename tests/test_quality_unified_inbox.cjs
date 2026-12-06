@@ -23,7 +23,13 @@ test('saved route notes appear in courier signals and keep their route, date and
  Object.assign(ctx,{state:{},escapeHtml:value=>String(value??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),shortDateTime:value=>value});
  const html=ctx.renderQualityInboxSignal(item);
  for(const text of ['Túramegjegyzés','Mentett megjegyzés','2026-12-01','1625227','Első sor\n&lt;script&gt;'])assert.ok(html.includes(text),text);
- assert.ok(!html.includes('data-route-signal-complaint'));
+ assert.ok(html.includes('data-route-signal-complaint="112" data-signal-kind="note"'));
+ assert.ok(html.includes('Reklamáció kezelése / Google-űrlap'));
+ assert.ok(!html.includes('data-signal-close-duplicate'));
+ const draft={id:'complaint',status:'open',affected_items:[{signalKind:'note',signalId:'112'}]};
+ const [linked]=ctx.mergeQualityInbox([draft],[],[],[note]);
+ assert.equal(linked.id,draft.id);
+ assert.equal(ctx.qualityInboxTopic(linked),'Túramegjegyzés');
 });
 
 test('Juhász sibling signals match the submitted route only; another tour stays independent',()=>{
@@ -114,10 +120,32 @@ test('duplicate closures hide only resolved raw signals and keep their source re
   assert.equal(raw[0].status,'auto');
 });
 
+test('courier-written filter combines original text across categories and states',()=>{
+  const ctx=setup();
+  const complaints=[
+    {id:'prepared',status:'open',delivery:{state:'prepared'},message:'Kérem a késés törlését.',created_by:'Teszt Futár',courier_name:'Teszt Futár'},
+    {id:'forwarded',status:'forwarded',message:'Késett a rakodás.',affected_items:[{courierWritten:true}]},
+    {id:'linked',status:'closed',message:'Autócsere miatt késtem.',affected_items:[{signalKind:'route',signalId:'1'}]},
+    {id:'admin',status:'open',message:'Nem mentesített címkésés ellenőrzése.',created_by:'Admin',courier_name:'Teszt Futár'},
+    {id:'staff',status:'open',message:'Admin által felvett kérés.',affected_items:[{courierWritten:false}]},
+    {id:'reply',status:'closed',message:' ',admin_response:'Admin válasza',affected_items:[{courierWritten:true}]},
+  ];
+  const alerts=[{id:1,status:'new',message:'Autócsere miatt késtem.'},
+    {id:2,status:'auto',message:'Automatikusan rögzített késés.'},{id:3,status:'new',message:'  '},
+    {id:4,status:'new',message:'Futár szövege egy lezárt jelzésen.',resolution:{reason:'duplicate'}},
+    {id:5,status:'new',message:'Futár írta a menet közbeni jelzést.'}];
+  const shifts=[{id:6,event_type:'shift_late',shift_name:'BUD1-07:00'}];
+  const notes=[{id:7,note:'A kocsit kicserélték.'}];
+  const items=ctx.mergeQualityInbox(complaints,alerts,shifts,notes);
+  assert.deepEqual(Array.from(ctx.filterQualityInbox(items,'courier-written'),item=>item.id).sort(),
+    ['forwarded','linked','prepared','signal:note:7','signal:route:4','signal:route:5']);
+  assert.ok(!ctx.filterQualityInbox(items,'all').some(item=>item.id==='signal:route:4'));
+});
+
 test('page has only one source filter and a shared list without paging or extra panels',()=>{
   const html=fs.readFileSync(path.join(__dirname,'../pwa/index.html'),'utf8');
   const section=html.slice(html.indexOf('<div id="quality-complaints-content"'),html.indexOf('<div id="today-workers-content"'));
-  for(const option of ['all','courier','in-transit','time-window'])assert.ok(section.includes(`value="${option}"`));
+  for(const option of ['all','courier','courier-written','in-transit','time-window'])assert.ok(section.includes(`value="${option}"`));
   assert.ok(section.includes('quality-complaints-list'));
   assert.ok(section.includes('quality-complaints-search'));
   assert.ok(!section.includes('value="automatic"'));
