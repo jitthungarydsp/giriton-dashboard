@@ -142,10 +142,24 @@ test('courier-written filter combines original text across categories and states
   assert.ok(!ctx.filterQualityInbox(items,'all').some(item=>item.id==='signal:route:4'));
 });
 
+test('open written signals omit active deliveries, sent or closed cases and linked raw duplicates',()=>{
+  const ctx=setup();
+  const item={status:'open',hasCourierText:true};
+  const written=[{...item,id:'note',inboxSignal:{signalKind:'note'}},{...item,id:'new'},
+    {...item,id:'forwarded',status:'forwarded'},{...item,id:'timestamp',forwarded_at:'2026-12-06'},
+    {...item,id:'closed',status:'closed'},{...item,id:'duplicate',inboxSignal:{resolution:{reason:'duplicate'}}},
+    {...item,id:'related',relatedComplaint:{status:'open',delivery:{state:'sent'}}},
+    {...item,id:'linked',inboxSignal:{complaint:{status:'open',forwarded_at:'2026-12-06'}}},
+    ...['queued','processing','prepared','uncertain','sent','failed','login_required'].map(state=>({...item,id:state,delivery:{state}}))];
+  const ids=result=>Array.from(result,row=>row.id);
+  assert.deepEqual(ids(ctx.filterQualityInbox(written,'courier-written-open')),['note','new','failed','login_required']);
+  assert.equal(ctx.filterQualityInbox(written,'courier-written').length,written.length);
+});
+
 test('page has only one source filter and a shared list without paging or extra panels',()=>{
   const html=fs.readFileSync(path.join(__dirname,'../pwa/index.html'),'utf8');
   const section=html.slice(html.indexOf('<div id="quality-complaints-content"'),html.indexOf('<div id="today-workers-content"'));
-  for(const option of ['all','courier','courier-written','in-transit','time-window'])assert.ok(section.includes(`value="${option}"`));
+  for(const option of ['all','courier','courier-written','courier-written-open','in-transit','time-window'])assert.ok(section.includes(`value="${option}"`));
   assert.ok(section.includes('quality-complaints-list'));
   assert.ok(section.includes('quality-complaints-search'));
   assert.ok(!section.includes('value="automatic"'));

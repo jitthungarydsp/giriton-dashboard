@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v315";
+const APP_VERSION = "v316";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -2026,9 +2026,17 @@ function mergeQualityInbox(complaints, alerts, shifts, notes = []) {
   return items.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || String(a.id).localeCompare(String(b.id)));
 }
 
+function qualityComplaintIsOpenForReview(item) {
+  return item.status === 'open' && !item.forwarded_at && !item.closed_at &&
+    !['queued', 'processing', 'prepared', 'uncertain', 'sent'].includes(item.delivery?.state);
+}
+
 function filterQualityInbox(items, filter) {
   if (filter === 'forwarded') return items.filter(item => !item.inboxSignal && (item.status === 'forwarded' || item.forwarded_at));
   if (filter === 'courier-written') return items.filter(item => item.hasCourierText);
+  if (filter === 'courier-written-open') return items.filter(item => item.hasCourierText && qualityComplaintIsOpenForReview(item) &&
+    item.inboxSignal?.resolution?.reason !== 'duplicate' &&
+    [item.relatedComplaint, item.inboxSignal?.complaint].every(complaint => !complaint || qualityComplaintIsOpenForReview(complaint)));
   const open = items.filter(item => item.status === 'open' && item.delivery?.state !== 'sent' &&
     !(item.inboxSignal && (item.inboxOrigin === 'automatic' || item.inboxSignal.resolution?.reason === 'duplicate')) &&
     (!item.relatedComplaint || item.relatedComplaint.status === 'open'));
@@ -2254,13 +2262,17 @@ function renderQualityComplaints(payload, filter, target, status, openItems, all
       </div>
     </details>`;
   };
+  const emptyLabel = {forwarded: 'Nincs továbbított reklamáció.', 'courier-written': 'Nincs futár által írt szöveg.',
+    'courier-written-open': 'Nincs nyitott, futár által írt szöveges jelzés.'}[filter] || 'Nincs nyitott jelzés.';
+  const countLabel = {forwarded: 'továbbított reklamáció', 'courier-written': 'futár által írt szöveges jelzés',
+    'courier-written-open': 'nyitott, futár által írt szöveges jelzés'}[filter] || 'nyitott jelzés';
   target.innerHTML = (filter === 'all' ? groups.map(courier => {
     const heading = `<strong>${escapeHtml(courier.name)}<small class="quality-route-id">ID ${escapeHtml(courier.id)}</small></strong><span>${courier.open} nyitott</span><span>${courier.submitted} beküldve</span>`;
     const focused = query || courier.items.some(item => String(item.id) === (state.qualityComplaintFocus || state.qualityInboxOpen));
     return courier.items.length
       ? `<details class="quality-inbox-item" ${focused ? 'open' : ''}><summary class="quality-inbox-courier">${heading}</summary><div class="quality-inbox-body">${courier.items.map(renderItem).join('')}</div></details>`
       : `<div class="quality-inbox-item quality-inbox-courier">${heading}</div>`;
-  }).join('') : items.slice(0, visibleCount).map(renderItem).join('')) || `<div class="empty-card">${query ? 'Nincs találat.' : filter === 'forwarded' ? 'Nincs továbbított reklamáció.' : filter === 'courier-written' ? 'Nincs futár által írt szöveg.' : 'Nincs nyitott jelzés.'}</div>`;
+  }).join('') : items.slice(0, visibleCount).map(renderItem).join('')) || `<div class="empty-card">${query ? 'Nincs találat.' : emptyLabel}</div>`;
   if (visibleCount < items.length) {
     target.insertAdjacentHTML('beforeend', '<button type="button" class="secondary" data-quality-inbox-more>További reklamációk</button>');
     target.querySelector('[data-quality-inbox-more]').onclick = () => {
@@ -2268,7 +2280,7 @@ function renderQualityComplaints(payload, filter, target, status, openItems, all
       renderQualityComplaints(payload, filter, target, status, openItems, allGroups, query);
     };
   }
-  status.textContent = `${filter === 'all' ? `${groups.length} kolléga · ` : ''}${items.length} ${filter === 'forwarded' ? 'továbbított reklamáció' : filter === 'courier-written' ? 'futár által írt szöveges jelzés' : 'nyitott jelzés'}`;
+  status.textContent = `${filter === 'all' ? `${groups.length} kolléga · ` : ''}${items.length} ${countLabel}`;
   if (filter === 'all' && !state.couriers?.length) status.textContent += state.couriersLoadingPromise
     ? ' · Futárnévsor betöltése…' : ' · A futárnévsor nem érhető el.';
   if (filter === 'unrecorded') status.textContent += ` · ${new Set(items.map(item => `${item.courier_id}:${qualityComplaintRoutes(item)[0]}`)).size} külön túra · reklamáció még nincs rögzítve`;
