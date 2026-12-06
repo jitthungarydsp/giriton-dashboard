@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v317";
+const APP_VERSION = "v318";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -2116,7 +2116,7 @@ async function loadQualityInboxPages(isCurrent = () => true, forwarded = false) 
   return {...complaints, items: mergeQualityInbox(complaints.items, signals.alerts, signals.shifts, signals.notes)};
 }
 
-function renderQualityInboxSignal(item) {
+function renderQualityInboxSignal(item, batchCheckbox = '') {
   const row = item.inboxSignal;
   const isNote = row.signalKind === 'note';
   const duplicate = row.resolution?.reason === 'duplicate';
@@ -2129,6 +2129,7 @@ function renderQualityInboxSignal(item) {
     ${row.signalKind === 'shift' && row.work_date ? `<p>${escapeHtml(row.start_time || '')}–${escapeHtml(row.end_time || '')} · ${escapeHtml(row.warehouse || '')}</p>` : ''}
     ${item.relatedComplaint ? `<div class="notice">Ehhez a Route ID-hoz már van reklamáció: ${escapeHtml(qualityComplaintStatus(item.relatedComplaint.status))}. Ügy: ${escapeHtml(item.relatedComplaint.id)}. A meglévő ügy nyitható meg, új beküldés nem készül.</div>` : ''}
     <p class="complaint-text">${escapeHtml(item.message)}</p>
+    ${batchCheckbox}
     ${row.event_type === 'coordinator_shift_late' ? '<p class="muted">Koordinátor által rögzítve</p>' : ''}
     ${(row.photos || []).map((id, i) => `<a class="secondary" href="/api/quality/route-signals/${encodeURIComponent(row.id)}/photos/${encodeURIComponent(id)}?courier=${encodeURIComponent(row.courier_id)}" target="_blank" rel="noopener">Csatolt kép ${i + 1}</a>`).join(' ')}
     ${row.complaint?.admin_response ? `<p class="complaint-text">Válasz: ${escapeHtml(row.complaint.admin_response)}</p>` : ''}
@@ -2224,6 +2225,50 @@ async function loadQualityComplaints({reuse = false} = {}) {
   }
 }
 
+function canQueueQualityComplaint(item) {
+  if (item.excelSubmission || !qualityComplaintIsOpenForReview(item)) return false;
+  const signal = item.inboxSignal;
+  return !signal || (item.inboxOrigin !== 'automatic' && !signal.resolution && !signal.complaint &&
+    !item.relatedComplaint && (signal.signalKind === 'shift' || Boolean(String(signal.route_id ?? '').trim())));
+}
+
+async function queueSelectedQualityComplaints(items, selection, progress) {
+  const errors = [];
+  let queued = 0;
+  for (const [index, item] of items.entries()) {
+    progress(`Jóváhagyás ${index + 1} / ${items.length}`);
+    let id = String(item.id);
+    try {
+      const signal = item.inboxSignal;
+      if (signal) {
+        const result = await api(`/api/quality/route-signals/${encodeURIComponent(signal.signalKind)}/${encodeURIComponent(signal.id)}/complaint`,
+          {method:'POST', body:'{}', silentLoading:true});
+        if (!result.ok || !result.item?.id) throw Error('A reklamáció mentése nem igazolható.');
+        selection.delete(id);
+        if (result.alreadyExists) throw Error('A túrához már tartozik reklamáció. Nyisd meg az ügyet az ellenőrzéshez.');
+        id = String(result.item.id);
+        selection.add(id);
+      }
+      const base = `/api/quality/complaints/${encodeURIComponent(id)}`;
+      const {formPayload, deliveryState} = await api(`${base}/form-draft`, {silentLoading:true});
+      if (deliveryState && !['failed', 'login_required'].includes(deliveryState)) {
+        selection.delete(id);
+        throw Error('Az ügyhöz már tartozik továbbítási folyamat.');
+      }
+      const {category, route_id, license_plate, description} = formPayload;
+      const result = await api(`${base}/approve`, {method:'POST', silentLoading:true,
+        body:JSON.stringify({category, route_id, license_plate, description})});
+      if (!result.ok || !['queued', 'processing', 'sent'].includes(result.state)) throw Error('A robot indítása nem igazolható.');
+      selection.delete(id);
+      queued++;
+    } catch (error) {
+      const label = [item.courier_name, qualityComplaintRouteLabel(item)].filter(Boolean).join(' · ');
+      errors.push(`${label} – ${error.message}`);
+    }
+  }
+  return {queued, errors};
+}
+
 function renderQualityComplaints(payload, filter, target, status, openItems, allGroups, query) {
   const groups = query ? allGroups.flatMap(courier => {
     if (qualityInboxSearchText(courier.name).includes(query)) return [courier];
@@ -2233,8 +2278,18 @@ function renderQualityComplaints(payload, filter, target, status, openItems, all
   const items = filter === 'all' ? groups.flatMap(courier => courier.items)
     : query ? openItems.filter(item => qualityInboxMatches(item, query)) : openItems;
   const visibleCount = filter === 'forwarded' ? state.qualityForwardedVisible || 50 : items.length;
+  const batchEnabled = payload.canManage && payload.forwardingEnabled && filter !== 'forwarded';
+  const selection = state.qualityBatchSelection ||= new Set();
+  const eligible = batchEnabled ? payload.items.filter(canQueueQualityComplaint) : [];
+  if (batchEnabled) {
+    const ids = new Set(eligible.map(item => String(item.id)));
+    for (const id of selection) if (!ids.has(id)) selection.delete(id);
+  }
   const renderItem = (item) => {
-    if (item.inboxSignal) return renderQualityInboxSignal(item);
+    const id = String(item.id);
+    const checkbox = batchEnabled && canQueueQualityComplaint(item) ?
+      `<label class="checkbox-line"><input type="checkbox" data-quality-batch-id="${escapeHtml(id)}" ${selection.has(id) ? 'checked' : ''}>Átnéztem, továbbítható a robottal</label>` : '';
+    if (item.inboxSignal) return renderQualityInboxSignal(item, checkbox);
     const delivery = item.delivery;
     const deliveryLabels = {queued:"Jóváhagyva · kitöltésre vár", processing:"Google-űrlap kitöltése folyamatban", prepared:"Jóváhagyva · kézi beküldésre vár", login_required:"Google-bejelentkezés szükséges", failed:"Kitöltési hiba · nem indult beküldés", uncertain:"Beküldés ellenőrzése szükséges · automatikusan nem ismételjük", sent:"Google-beküldés igazolva"};
     const blocked = ["processing", "uncertain"].includes(delivery?.state);
@@ -2246,6 +2301,7 @@ function renderQualityComplaints(payload, filter, target, status, openItems, all
       ${item.sourceFilename ? `<p class="muted">Forrás: ${escapeHtml(item.sourceFilename)}${item.sourceRow ? ` · ${escapeHtml(item.sourceRow)}. sor` : ''}</p>` : ''}
       <p><strong>${escapeHtml(qualityComplaintRouteLabel(item))}</strong>${item.delivery?.route_id && !qualityComplaintRoutes(item).includes(String(item.delivery.route_id).trim()) ? ' · Eltérés: az eredeti tétel Route ID-ja más vagy hiányzik; ellenőrzés szükséges.' : ''}</p>
       ${item.message ? `<p class="complaint-text">${escapeHtml(item.message)}</p>` : ''}
+      ${checkbox}
       ${filter === 'forwarded' ? renderQualityForwardingTimeline(item, payload.partnerDecisionsAvailable !== false) : ''}
       ${renderQualityPartnerDecision(item)}
       ${renderComplaintShiftDetails(item)}
@@ -2275,6 +2331,51 @@ function renderQualityComplaints(payload, filter, target, status, openItems, all
       ? `<details class="quality-inbox-item" ${focused ? 'open' : ''}><summary class="quality-inbox-courier">${heading}</summary><div class="quality-inbox-body">${courier.items.map(renderItem).join('')}</div></details>`
       : `<div class="quality-inbox-item quality-inbox-courier">${heading}</div>`;
   }).join('') : items.slice(0, visibleCount).map(renderItem).join('')) || `<div class="empty-card">${query ? 'Nincs találat.' : emptyLabel}</div>`;
+  if (batchEnabled && (eligible.length || state.qualityBatchResult)) {
+    target.insertAdjacentHTML('afterbegin', `<div class="quality-inbox-actions">
+      <button type="button" class="secondary" data-quality-batch-clear>Kijelölés törlése</button>
+      <button type="button" class="primary" data-quality-batch-submit></button></div><div data-quality-batch-result role="status" aria-live="polite"></div>`);
+    const submit = target.querySelector('[data-quality-batch-submit]');
+    const clear = target.querySelector('[data-quality-batch-clear]');
+    const output = target.querySelector('[data-quality-batch-result]');
+    const updateButton = () => {
+      submit.textContent = `Kijelöltek átadása a robotnak (${selection.size})`;
+      submit.disabled = !selection.size || Boolean(state.qualityBatchBusy);
+      clear.disabled = submit.disabled;
+    };
+    updateButton();
+    if (state.qualityBatchResult) {
+      const {queued, errors} = state.qualityBatchResult;
+      output.innerHTML = `<p>${queued} ügy jóváhagyva a robotnak.${errors.length ? ` ${errors.length} ügy ellenőrzést igényel.` : ''}</p>` +
+        (errors.length ? `<ul>${errors.map(message => `<li>${escapeHtml(message)}</li>`).join('')}</ul>` : '');
+    }
+    target.querySelectorAll('[data-quality-batch-id]').forEach(input => {
+      input.disabled = Boolean(state.qualityBatchBusy);
+      input.addEventListener('change', () => {
+        if (input.checked) selection.add(input.dataset.qualityBatchId);
+        else selection.delete(input.dataset.qualityBatchId);
+        updateButton();
+      });
+    });
+    clear.addEventListener('click', () => {
+      selection.clear();
+      target.querySelectorAll('[data-quality-batch-id]').forEach(input => { input.checked = false; });
+      updateButton();
+    });
+    submit.addEventListener('click', async () => {
+      if (state.qualityBatchBusy || !selection.size) return;
+      const selectedItems = eligible.filter(item => selection.has(String(item.id)));
+      state.qualityBatchBusy = true;
+      updateButton();
+      target.querySelectorAll('[data-quality-batch-id]').forEach(input => { input.disabled = true; });
+      try {
+        state.qualityBatchResult = await queueSelectedQualityComplaints(selectedItems, selection, message => { output.textContent = message; });
+      } finally {
+        state.qualityBatchBusy = false;
+        if (!$('#quality-complaints-content')?.classList.contains('hidden')) await loadQualityComplaints();
+      }
+    });
+  }
   if (visibleCount < items.length) {
     target.insertAdjacentHTML('beforeend', '<button type="button" class="secondary" data-quality-inbox-more>További reklamációk</button>');
     target.querySelector('[data-quality-inbox-more]').onclick = () => {

@@ -210,6 +210,41 @@ const section=html.slice(html.indexOf('<div id="quality-complaints-content"'),ht
     await page.locator('dialog').evaluate(dialog=>dialog.remove());
     await page.locator('[data-complaint-id="created-note"][open]').waitFor();
     assert.equal(await noteCard.count(),0);
+    await page.evaluate(()=>{
+      const makeCase=(id,name)=>({id,courier_id:id,courier_name:name,status:'open',message:'Átnézendő reklamáció',affected_items:[{courierWritten:true}]});
+      const cases=[makeCase('batch-a','Első futár'),makeCase('batch-b','Második futár')];
+      const note={id:115,courier_id:'batch-c',courier_name:'Harmadik futár',work_date:'2026-11-05',route_id:'1594904',note:'Átnézendő túramegjegyzés'};
+      const converted={...makeCase('batch-c',note.courier_name),affected_items:[{signalKind:'note',signalId:'115',courierWritten:true}]};
+      window.batchRequests=[];
+      const queued=new Set();
+      let failed=false;
+      window.api=async(url,options)=>{
+        if(url.includes('/complaints?'))return {items:cases.map(item=>({...item,delivery:queued.has(item.id)?{state:'queued'}:null})),canManage:true,forwardingEnabled:true};
+        if(url.endsWith('/note/115/complaint')){cases.push(converted);return {ok:true,item:converted};}
+        if(url.endsWith('/form-draft'))return {formPayload:{category:'Műszak',route_id:'',license_plate:'',description:'Az űrlap jóváhagyott szövege.'}};
+        if(url.endsWith('/approve')){
+          const id=url.split('/').at(-2);
+          batchRequests.push({id,description:JSON.parse(options.body).description});
+          if(id==='batch-c'&&!failed){failed=true;throw Error('Átmeneti hiba');}
+          queued.add(id);
+          return {ok:true,state:'queued'};
+        }
+        return {notes:[note]};
+      };
+      return loadQualityComplaints();
+    });
+    await page.locator('[data-complaint-id="batch-a"] > summary').click();
+    await page.locator('[data-quality-batch-id="batch-a"]').check();
+    await page.locator('[data-signal-id="signal:note:115"] > summary').click();
+    await page.locator('[data-quality-batch-id="signal:note:115"]').check();
+    assert.deepEqual(await page.evaluate(()=>batchRequests),[]);
+    await page.getByRole('button',{name:'Kijelöltek átadása a robotnak (2)'}).click();
+    await page.locator('[data-quality-batch-result]').filter({hasText:'Átmeneti hiba'}).waitFor();
+    assert.deepEqual((await page.evaluate(()=>batchRequests)).map(row=>row.id),['batch-a','batch-c']);
+    assert.equal(await page.locator('[data-quality-batch-id="batch-c"]').evaluate(input=>input.checked),true);
+    await page.getByRole('button',{name:'Kijelöltek átadása a robotnak (1)'}).click();
+    await page.locator('[data-quality-batch-result]').filter({hasText:'1 ügy jóváhagyva a robotnak.'}).waitFor();
+    assert.deepEqual((await page.evaluate(()=>batchRequests)).map(row=>row.id),['batch-a','batch-c','batch-c']);
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true);
     if(process.env.QUALITY_ROUTE_SCREENSHOT)await page.screenshot({path:process.env.QUALITY_ROUTE_SCREENSHOT});
