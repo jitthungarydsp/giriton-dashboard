@@ -22925,7 +22925,7 @@ def list_quality_complaints(
     if status not in {"all", "open", "forwarded", "closed"} and not (manager and status == "forwarded-history"):
         raise HTTPException(status_code=422, detail="Ismeretlen státusz.")
     params = {"select": "*", "order": "created_at.desc,id.desc", "limit": "51", "offset": str(offset),
-              "work_month": f"eq.{QUALITY_COMPLAINT_MONTH.isoformat()}"}
+              "work_month": f"gte.{QUALITY_COMPLAINT_MONTH.isoformat()}"}
     if manager and courier:
         params["courier_id"] = f"eq.{courier}"
     if work_date:
@@ -23382,8 +23382,9 @@ def create_quality_complaint(
     if category not in {"Túra alatti késés", "Futárbüntetés", "Pénztárca/tankolás", "Elszámolás", "Jármű", "Műszak"}:
         raise HTTPException(status_code=422, detail="Ismeretlen reklamációkategória.")
     month = parse_month(payload.month)
-    if month != QUALITY_COMPLAINT_MONTH:
-        raise HTTPException(status_code=422, detail="Csak 2026. novemberi napra rögzíthető reklamáció.")
+    current_month = datetime.now(LOCAL_TIMEZONE).date().replace(day=1)
+    if not QUALITY_COMPLAINT_MONTH <= month <= current_month:
+        raise HTTPException(status_code=422, detail="A kiválasztott hónapra nem rögzíthető reklamáció.")
     message = payload.message.strip()
     if len(message) < 5:
         raise HTTPException(status_code=422, detail="Legalább 5 karakteres indoklást adj meg.")

@@ -5,7 +5,8 @@ const test = require('node:test');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../pwa/app.js'), 'utf8');
 function setup() {
   const node = {};
-  const context = { state: { statistics: { month: '2026-11' }, user: {} }, $: () => node, QUALITY_COMPLAINT_MONTH:'2026-11',
+  const context = { state: { statistics: { month: '2026-11' }, user: {} }, $: () => node, QUALITY_COMPLAINT_START_MONTH:'2026-11',
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : ['2026-12-06T09:00:00Z'])); } },
     URLSearchParams, encodeURIComponent, shortDateTime: String,
     escapeHtml: value => String(value || '').replaceAll('<', '&lt;').replaceAll('>', '&gt;') };
   vm.runInNewContext(source.slice(source.indexOf('function qualityComplaintStatus('), source.indexOf('async function loadQualityComplaints(')), context);
@@ -41,11 +42,25 @@ test('an old month response cannot overwrite current month data', async () => {
   assert.equal(node.innerHTML, undefined);
 });
 
-test('complaints are only fetched for the November review period', async () => {
+test('complaints before the opening month are not fetched', async () => {
   const { context } = setup();
   context.state.statistics = {month:'2026-10'};
-  context.api = () => assert.fail('Outside November');
+  context.api = () => assert.fail('Before opening month');
   await context.refreshCourierQualityComplaints();
+});
+
+test('December is open for complaints and January has not started yet', async () => {
+  const { context } = setup();
+  assert.equal(context.qualityComplaintMonthIsOpen('2026-12'),true);
+  assert.equal(context.qualityComplaintMonthIsOpen('2027-01'),false);
+  context.state.statistics = {month:'2026-12'};
+  const topic = 'uncleanedTimeWindowLate';
+  const details = {[topic]: [{date:'2026-12-04',routeId:'1629393',label:'Route 1629393'}]};
+  assert.match(context.renderQualitySummaryDetails(topic,details,context.state.statistics),/data-quality-reclamation-topic/);
+  const urls = [];
+  context.api = async url => { urls.push(url); return {items:[]}; };
+  await context.refreshCourierQualityComplaints();
+  assert.ok(urls.some(url => url.includes('/complaints/mine?month=2026-12')));
 });
 
 test('route and shift signals appear with safe text and owned photo links', () => {

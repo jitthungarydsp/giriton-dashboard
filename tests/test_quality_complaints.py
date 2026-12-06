@@ -1,6 +1,6 @@
 import ast
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,6 +17,7 @@ class QualityComplaintTest(unittest.TestCase):
         node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'create_quality_complaint')
         node.decorator_list = []
         ns = dict(QualityComplaintRequest=Any, Cookie=lambda **k: None, date=date,
+                  datetime=SimpleNamespace(now=lambda tz: datetime(2026, 12, 6, tzinfo=tz)), LOCAL_TIMEZONE=timezone.utc,
                   require_user=lambda _: user or {'username': 'courier', 'courierId': '6498'},
                   quality_complaint_manager=lambda u: u.get('role') in {'admin', 'superadmin'},
                   workflow_view_user=lambda u, target: (dict(u, courierId=target, username='Kiválasztott futár'), True) if target else (u, False),
@@ -81,6 +82,22 @@ class QualityComplaintTest(unittest.TestCase):
         with self.assertRaises(ApiError) as error:
             fn(self.payload(items=[{'date': '2026-10-13'}, {'date': '2026-10-14'}]))
         self.assertEqual(error.exception.status_code, 422)
+
+    def test_december_route_complaint_is_saved_and_future_month_is_rejected(self):
+        calls = []
+        def db(method, table, **kwargs):
+            calls.append(kwargs["payload"])
+            return [{"id": "saved"}]
+        fn = self.function(db)
+        result = fn(self.payload(month="2026-12", topic="uncleanedTimeWindowLate",
+                                 items=[{"date": "2026-12-04", "routeId": "1629393"}]))
+        self.assertTrue(result["ok"])
+        self.assertEqual(calls[0]["work_month"], "2026-12-01")
+        self.assertEqual(calls[0]["affected_items"][0]["routeId"], "1629393")
+        with self.assertRaises(ApiError) as error:
+            fn(self.payload(month="2027-01", items=[{"date": "2027-01-01"}]))
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertEqual(len(calls), 1)
 
     def test_multiple_routes_same_day_rejected_before_write(self):
         calls = []

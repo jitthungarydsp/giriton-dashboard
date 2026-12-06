@@ -121,8 +121,8 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v313";
-const QUALITY_COMPLAINT_MONTH = "2026-11";
+const APP_VERSION = "v314";
+const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
 const ROUTE_REPORT_FIELDS = [
@@ -1655,7 +1655,7 @@ function renderQualitySummaryChart(payload = {}) {
           `;
         }).join("")}
       </div>
-      ${(payload.month || state.statisticsMonth) === QUALITY_COMPLAINT_MONTH ? `<div id="courier-quality-complaints" aria-live="polite">${renderCourierQualityComplaints(payload)}</div>` : ""}
+      ${qualityComplaintMonthIsOpen(payload.month || state.statisticsMonth) ? `<div id="courier-quality-complaints" aria-live="polite">${renderCourierQualityComplaints(payload)}</div>` : ""}
     </section>
   `;
 }
@@ -1708,9 +1708,17 @@ function renderCourierQualityComplaintCards(payload = {}) {
   }).join("")}</div>${payload.qualityComplaintsHasMore ? '<p class="muted">A legutóbbi 200 reklamációt mutatjuk.</p>' : ""}</section>`;
 }
 
+function qualityComplaintMonthIsOpen(month) {
+  const currentMonth = new Intl.DateTimeFormat("sv-SE", {
+    year: "numeric", month: "2-digit", timeZone: "Europe/Budapest",
+  }).format(new Date());
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(month) &&
+    month >= QUALITY_COMPLAINT_START_MONTH && month <= currentMonth;
+}
+
 async function refreshCourierQualityComplaints() {
   const payload = state.statistics;
-  if (!payload || (payload.month || state.statisticsMonth) !== QUALITY_COMPLAINT_MONTH) return;
+  if (!payload || !qualityComplaintMonthIsOpen(payload.month || state.statisticsMonth)) return;
   const sequence = (state.courierComplaintRequest || 0) + 1;
   state.courierComplaintRequest = sequence;
   const params = new URLSearchParams({ month: payload.month || state.statisticsMonth });
@@ -1791,7 +1799,7 @@ function renderQualitySummaryDetails(topic, details = {}, payload = {}) {
     noShow: "Vizsgálandó no-show műszakok",
   };
   const rows = Array.isArray(details[topic]) ? details[topic] : [];
-  const canComplain = (payload.month || state.statisticsMonth) === QUALITY_COMPLAINT_MONTH;
+  const canComplain = qualityComplaintMonthIsOpen(payload.month || state.statisticsMonth);
   return `
     <div class="quality-detail-list" data-quality-summary-details>
       <h4>${escapeHtml(labels[topic] || "Vizsgálandó tételek")}</h4>
@@ -2694,7 +2702,7 @@ function syncQualityComplaintDayControls(dialog) {
 
 function openQualityReclamation(topic) {
   const month = state.statistics?.month || state.statisticsMonth;
-  if (month !== QUALITY_COMPLAINT_MONTH) return;
+  if (!qualityComplaintMonthIsOpen(month)) return;
   const dialog = ensureQualityReclamationDialog();
   if (dialog.complaintContext?.submitting) return;
   const details = state.statistics?.qualitySummary?.details || {};
