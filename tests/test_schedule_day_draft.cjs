@@ -60,7 +60,9 @@ test('weekly and monthly views open the same day draft without saving changes', 
         if(url.pathname==='/api/schedule-day-draft'){
           const warehouse=url.searchParams.get('warehouse'), selectedDay=url.searchParams.get('date');
           reads.push([selectedDay,warehouse]);
-          return reply({date:selectedDay,warehouse,slots:slots.map(slot=>({...slot,date:selectedDay})),
+          return reply({date:selectedDay,warehouse,hubSource:'live',slots:slots.map(slot=>({...slot,date:selectedDay})),
+            muszakpro:[{start:'10:30',people:[{name:'Teszt Béla',boxOnly:true}]},
+              {start:'12:00',people:[{name:'Teszt Cecília'}]}],
             fixed:[{date:'2026-12-05',start:'00:30',end:'02:00',warehouse:'BUD2',people:[anna.id]}]});
         }
         if(url.pathname.startsWith('/api/'))return reply({error:'Mock data unavailable'},503);
@@ -90,6 +92,15 @@ test('weekly and monthly views open the same day draft without saving changes', 
       const target=id=>editor.locator(`[data-draft-target="${id}"]`);
       const person=id=>zone(id).getByRole('button',{name:'Teszt Anna',exact:true});
       await person('late').waitFor();
+      const overlay=editor.getByRole('checkbox',{name:'MűszakPro-foglalások'});
+      assert.equal(await overlay.isChecked(),false);
+      assert.equal(await zone('near').getByText('Teszt Béla · BOX').isVisible(),false);
+      await overlay.check();
+      assert.equal(await zone('near').getByText('Teszt Béla · BOX').isVisible(),true);
+      assert.equal(await editor.getByText('Teszt Cecília').isVisible(),true);
+      assert.equal(await zone('near').locator('[draggable=true]').count(),0);
+      assert.match(await editor.locator('#schedule-draft-source').textContent(),/Élő Hub/);
+      await overlay.uncheck();
       const freeOnly=editor.getByRole('checkbox',{name:/Csak szabad műszakok/});
       assert.match(await zone('near').textContent(),/1 szabad hely/);
       assert.match(await zone('closed').textContent(),/Nem foglalható/);

@@ -300,6 +300,12 @@
 .schedule-draft-target small{margin-left:auto;color:var(--jitt-sub)}
 .schedule-draft-target:focus-visible,.schedule-draft-person:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .schedule-draft-people{display:flex;flex-wrap:wrap;gap:.28rem}
+.schedule-draft-overlay{margin-top:.45rem}
+#schedule-draft-board:not(.show-muszakpro) [data-draft-overlay]{display:none}
+.schedule-draft-overlay small{display:block;color:var(--jitt-sub);margin-bottom:.2rem}
+.schedule-draft-overlay-person{display:inline-block;padding:.28rem .4rem;background:#453016;color:#ffe1a6;border:1px solid #8b6a36;border-radius:.35rem;overflow-wrap:anywhere}
+.schedule-draft-overlay-separate{grid-column:1/-1}
+.schedule-draft-overlay-separate .schedule-draft-people{align-items:center;margin-top:.3rem}
 .schedule-draft-person{display:inline-block;padding:.28rem .4rem;background:#252744;border-color:#393c5d;overflow-wrap:anywhere;cursor:grab}
 .schedule-draft-person small{color:var(--jitt-sub)}
 .schedule-draft-person[aria-pressed="true"]{border-color:var(--blue)}

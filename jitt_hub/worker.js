@@ -2547,6 +2547,36 @@ async function buildScheduleMonthBrief(month,sources) {
 
 const scheduleCourierMonthReads=new Map();
 
+async function readScheduleDraftHubDay(env, date, warehouse) {
+  const headers = await courier360SharedHeaders(env);
+  const url = `https://courier-hub.kifli.hu/services/courier-hub-service/external/warehouses/${warehouse.slice(-1)}/dsps/8/shift-blocks?`+
+    new URLSearchParams({dateFrom:date,dateTo:date});
+  for (const candidate of headers) {
+    try {
+      const response=await fetch(url,{headers:{accept:'application/json',...candidate},redirect:'error',signal:AbortSignal.timeout(5500)});
+      if(!response.ok)continue;
+      const payload=await response.json();
+      if(!Array.isArray(payload) || payload.some(row=>!row.blockKey || (row.date&&row.date!==date) || !Array.isArray(row.assignments)))continue;
+      const blocks=[],bookings=[];
+      for(const row of payload){
+        const block={id:row.blockKey,block_key:row.blockKey,work_date:date,warehouse_code:warehouse,dsp_id:8,
+          template_name:row.templateName,slot_from:row.slotFrom,slot_to:row.slotTo,status:row.status,
+          assigned:row.assigned,opened:row.opened,subscribe_locked:row.subscribeLocked};
+        blocks.push(block);
+        for(const assignment of row.assignments){
+          if(assignment.active===false||scheduleIsCancelled(assignment))continue;
+          const courier=assignment.courier||{};
+          bookings.push({...block,active:true,courier_id:assignment.courierId??courier.courierId??assignment.courier_id??courier.courier_id,
+            courier_name:courier.name||courier.courierName||courier.fullName||assignment.name||assignment.courierName,
+            email:courier.email||courier.emailAddress||assignment.email||assignment.emailAddress});
+        }
+      }
+      return {blocks,bookings};
+    }catch{}
+  }
+  return null;
+}
+
 async function scheduleDayDraft(request, env) {
   const params=new URL(request.url).searchParams;
   const date=key(params.get('date')), warehouse=key(params.get('warehouse'));
@@ -2556,20 +2586,27 @@ async function scheduleDayDraft(request, env) {
   const offset=days=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
   const range={and:`(work_date.gte.${offset(-1)},work_date.lte.${offset(1)})`,order:'id.asc',limit:3500};
   const read=(table,query)=>supabaseFetch(source,PUBLIC_SCHEMA,table,{...range,...query});
-  const [blocks,hub,bookings,users]=await Promise.all([
+  const [blocks,hub,bookings,users,boxBookings,live]=await Promise.all([
     read('courier_hub_shift_blocks_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
       select:'id,work_date,dsp_id,warehouse_code,block_key,template_name,slot_from,slot_to,assigned,opened,free_slots,status,subscribe_locked'}),
     read('courier_hub_shift_bookings_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
-      select:'work_date,dsp_id,warehouse_code,block_key,slot_from,slot_to,shift_text,courier_id,courier_name,email,active'}),
-    read('raw_muszakpro_bookings',{or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
-      select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
+      select:'work_date,dsp_id,warehouse_code,block_key,slot_from,slot_to,shift_text,courier_id,courier_name,email,status,active'}),
+    supabaseFetch(source,PUBLIC_SCHEMA,'raw_muszakpro_bookings',{work_date:'eq.'+date,warehouse:`ilike.${warehouse}*`,order:'id.asc',limit:3500,
+      select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'})
+      .then(rows=>rows.length<3500?rows:null).catch(()=>null),
     loadScheduleUserSheetIndex().catch(()=>null),
+    loadBoxBookings(date).catch(()=>null),
+    readScheduleDraftHubDay(source,date,warehouse),
   ]);
-  if([blocks,hub,bookings].some(rows=>rows.length>=range.limit))throw Error('Incomplete schedule data');
+  if([blocks,hub].some(rows=>rows.length>=range.limit))throw Error('Incomplete schedule data');
+  const kept=row=>!live || row.work_date!==date || row.warehouse_code!==warehouse;
+  const hubBlocks=[...blocks.filter(kept),...(live?.blocks||[])];
+  const hubBookings=[...hub.filter(row=>kept(row)&&!scheduleIsCancelled(row)),...(live?.bookings||[])];
+  const overlayBookings=[...(bookings||[]),...(boxBookings||[]).filter(row=>row.warehouse===warehouse)];
   const byEmail=new Map();
-  const namedIds=[...new Set([...hub,...bookings].map(row=>key(row.courier_id)).filter(id=>/^\d{1,12}$/.test(id)))];
+  const namedIds=[...new Set([...hubBookings,...overlayBookings].map(row=>key(row.courier_id)).filter(id=>/^\d{1,12}$/.test(id)))];
   const names=await loadScheduleBriefNames(source,namedIds);
-  for(const row of [...hub,...bookings]){
+  for(const row of [...hubBookings,...overlayBookings]){
     const id=key(row.courier_id), email=scheduleEmail(row.email), name=scheduleBriefName(row.courier_name);
     if(!id)continue;
     if(email)byEmail.set(email,byEmail.has(email)&&byEmail.get(email)!==id?'':id);
@@ -2580,13 +2617,12 @@ async function scheduleDayDraft(request, env) {
     const id=key(row.courier_id)||byEmail.get(email)||alias?.id||'';
     return {...row,courier_id:id,courier_name:names.get(id)||scheduleBriefName(row.courier_name)||alias?.name||''};
   };
-  const hubRows=hub.map(resolve), bookingRows=bookings.map(resolve);
+  const hubRows=hubBookings.map(resolve), bookingRows=overlayBookings.map(resolve);
   const slots=[], fixed=[];
   for(const code of ['BUD1','BUD2']){
-    const warehouseBlocks=blocks.filter(row=>row.warehouse_code===code);
+    const warehouseBlocks=hubBlocks.filter(row=>row.warehouse_code===code);
     const byId=new Map(warehouseBlocks.map(row=>[row.id,row]));
-    const {days}=buildScheduleWeek(code,warehouseBlocks,hubRows.filter(row=>row.warehouse_code===code),
-      bookingRows.filter(row=>key(row.warehouse).toUpperCase().startsWith(code)),[],[],[],true);
+    const {days}=buildScheduleWeek(code,warehouseBlocks,hubRows.filter(row=>row.warehouse_code===code),[],[],[],[],true);
     for(const [day,shifts] of Object.entries(days)){
       for(const shift of shifts){
         const block=byId.get(shift.id);
@@ -2606,7 +2642,20 @@ async function scheduleDayDraft(request, env) {
       }
     }
   }
-  return jsonResponse({date,warehouse,slots,fixed});
+  const {days}=buildScheduleWeek(warehouse,[],[],bookingRows,[],[],[],true);
+  const overlay=new Map();
+  for(const shift of days[date]||[]){
+    if(!overlay.has(shift.time))overlay.set(shift.time,new Map());
+    const people=overlay.get(shift.time);
+    for(const person of shift.people){
+      const name=person.name||(person.id?'#'+person.id:person.email||'Azonosítatlan futár');
+      const id=person.id||person.email||name;
+      if(!people.has(id)||!person.boxOnly)people.set(id,{name,boxOnly:!!person.boxOnly});
+    }
+  }
+  const muszakpro=[...overlay].map(([start,people])=>({start,people:[...people.values()]}));
+  return jsonResponse({date,warehouse,slots,fixed,hubSource:live?'live':'saved',
+    muszakpro,muszakproPartial:bookings===null||boxBookings===null||Boolean(boxBookings?.length&&!users)});
 }
 
 async function scheduleBookingPreview(request, env) {
