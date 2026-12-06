@@ -1,4 +1,5 @@
 import importlib.util
+from io import BytesIO
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
@@ -49,13 +50,20 @@ class PayloadTest(unittest.TestCase):
 
 
 class WorkerTest(unittest.TestCase):
- def run_job(self,fill_error=None,start_rows=True,finish_error=False,confirmation_error=False):
+ def run_job(self,fill_error=None,start_rows=True,finish_error=False,confirmation_error=False,legacy_state=None):
   events=[]
   class DB:
+   def delivery_state(self,complaint_id,lease_token):
+    self_identity=(complaint_id,lease_token)
+    events.append(('delivery_state',self_identity))
+    return legacy_state
    def rpc(self,name,payload):
     events.append((name,payload.copy()))
     if name=='pwa_start_quality_auto_submission':return [{}] if start_rows else []
     if finish_error:raise OSError('Lost acknowledgement')
+    if name=='pwa_finish_quality_delivery' and payload['p_state']=='sent' and legacy_state:
+     raise worker.HTTPError('https://example.test',400,'Bad Request',None,BytesIO(b'{"code":"P0001","message":"Invalid transition"}'))
+    if name=='pwa_manage_quality_complaint':return [{'status':'forwarded'}]
     return [{}]
   class Page:
    def fill(self,payload):
@@ -75,6 +83,17 @@ class WorkerTest(unittest.TestCase):
  def test_login_never_clicks(self):
   state,events=self.run_job(fill_error=worker.LoginRequired())
   self.assertEqual(state,'login_required');self.assertNotIn('click',[x[0] for x in events])
+ def test_verified_receipt_updates_deployed_legacy_database_without_resending(self):
+  state,events=self.run_job(legacy_state='processing')
+  self.assertEqual(state,'sent')
+  self.assertEqual([x[0] for x in events].count('click'),1)
+  self.assertEqual(events[-2][1]['p_state'],'uncertain')
+  self.assertEqual(events[-1],('pwa_manage_quality_complaint',dict(p_id='abc',p_action='forward',p_message='',
+    p_actor='google-form-worker',p_reference='Google Forms receipt')))
+ def test_already_saved_receipt_does_not_repeat_the_transition(self):
+  state,events=self.run_job(legacy_state='sent')
+  self.assertEqual(state,'sent')
+  self.assertNotIn('pwa_manage_quality_complaint',[x[0] for x in events])
  def test_fill_failure_can_be_retried_without_clicking(self):
   state,events=self.run_job(fill_error=ValueError())
   self.assertEqual(state,'failed');self.assertNotIn('click',[x[0] for x in events])

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +44,14 @@ class Database:
             'Authorization':'Bearer '+self.key,'Content-Type':'application/json'},method='POST')
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response)
+
+    def delivery_state(self, complaint_id, lease_token):
+        params = urlencode({'select':'state', 'complaint_id':'eq.'+complaint_id, 'lease_token':'eq.'+lease_token})
+        request = urllib.request.Request(self.url+'/rest/v1/pwa_quality_complaint_deliveries?'+params,
+            headers={'apikey':self.key, 'Authorization':'Bearer '+self.key})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            rows = json.load(response)
+        return rows[0]['state'] if rows else None
 
 
 def profile_path(value):
@@ -346,6 +355,30 @@ class GoogleForm:
         return f'Google Forms: {receipt} | {datetime.now(timezone.utc).isoformat()}'
 
 
+def finish_job(db, identity, state, confirmation):
+    try:
+        return db.rpc('pwa_finish_quality_delivery', {**identity, 'p_state':state, 'p_confirmation':confirmation})
+    except HTTPError as exc:
+        if state != 'sent' or exc.code != 400:
+            raise
+        error = json.load(exc)
+        if error.get('code') != 'P0001' or error.get('message') != 'Invalid transition':
+            raise
+        current = db.delivery_state(identity['p_id'], identity['p_token'])
+        if current == 'sent':
+            return True
+        if current == 'processing':
+            # Older deployments only support the admin forwarding transition.
+            stopped = db.rpc('pwa_finish_quality_delivery', {**identity, 'p_state':'uncertain', 'p_confirmation':''})
+            if not stopped:
+                raise RuntimeError('A robot állapotváltása nem igazolható.') from exc
+        elif current != 'uncertain':
+            raise
+        saved = db.rpc('pwa_manage_quality_complaint', {'p_id':identity['p_id'], 'p_action':'forward',
+            'p_message':'', 'p_actor':'google-form-worker', 'p_reference':confirmation})
+        return bool(saved and saved[0]['status'] == 'forwarded')
+
+
 def process_job(db,job,make_form):
     identity={'p_id':job['complaint_id'],'p_token':job['lease_token']}
     started=False
@@ -365,7 +398,7 @@ def process_job(db,job,make_form):
     except Exception as exc:
         state='uncertain' if started else 'failed'
         print(f'Google Forms ({state}): {type(exc).__name__}',file=sys.stderr,flush=True)
-    result=db.rpc('pwa_finish_quality_delivery',{**identity,'p_state':state,'p_confirmation':confirmation})
+    result=finish_job(db,identity,state,confirmation)
     if not result:raise RuntimeError('A robot eredményének adatbázis-mentése nem igazolható.')
     return state
 

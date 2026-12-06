@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v316";
+const APP_VERSION = "v317";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -1858,7 +1858,9 @@ function qualityDecisionForSignal(payload, kind, signal) {
 
 function qualityComplaintDisplayStatus(item) {
   const decision = qualityPartnerDecision(item);
-  return decision ? ({accepted: 'Kifli elfogadta', rejected: 'Kifli elutasította', partially_accepted: 'Kifli részben elfogadta'})[decision.status] : qualityComplaintStatus(item.status);
+  if (decision) return ({accepted: 'Kifli elfogadta', rejected: 'Kifli elutasította', partially_accepted: 'Kifli részben elfogadta'})[decision.status];
+  const forwarded = item.status === 'open' && (item.forwarded_at || item.delivery?.state === 'sent');
+  return qualityComplaintStatus(forwarded ? 'forwarded' : item.status);
 }
 
 function renderQualityPartnerDecision(item) {
@@ -2454,6 +2456,7 @@ async function openQualityInboxAction(item, action, robotEnabled = false) {
     const sequence = ++deliveryRead;
     const result = await api(`${base}/form-draft`, {silentLoading:true});
     if (!dialog.open || sequence !== deliveryRead) return;
+    const wasSent = deliveryState === "sent";
     deliveryState = result.deliveryState || "";
     prepared = deliveryState === "prepared";
     showApproved(result.formPayload);
@@ -2464,6 +2467,7 @@ async function openQualityInboxAction(item, action, robotEnabled = false) {
       statusTimer = setTimeout(() => syncDelivery().catch(error => { status.textContent = error.message; }), 4000);
     } else if (deliveryState === "sent") {
       status.textContent = "A Google visszaigazolta a beküldést.";
+      if (!wasSent) await loadQualityComplaints();
     } else if (prepared) {
       status.textContent = "Az űrlap elő van készítve. A Google visszaigazolása után kattints a Beküldtem gombra.";
     } else {
