@@ -16,6 +16,7 @@ const advanceStatuses = {plan: 'Aktív törlesztési terv', requested: 'Előlegi
 let dailyTasksPayload = null;
 let dailyTaskGroup = 'roster';
 let dailyTasksSequence = 0;
+let dailySettlementMonthOverride = '';
 let dailyRosterSort = {column: 'name', direction: 'ascending'};
 const dailyRosterExpanded = new Set();
 
@@ -34,6 +35,7 @@ function openDailyTasksPanel() {
 function clearDailyTasks() {
   dailyTasksSequence++;
   dailyTasksPayload = null;
+  dailySettlementMonthOverride = '';
   dailyTaskGroup = 'roster';
   dailyRosterSort = {column: 'name', direction: 'ascending'};
   dailyRosterExpanded.clear();
@@ -43,6 +45,8 @@ function clearDailyTasks() {
   $('#daily-task-roster').replaceChildren();
   $('#daily-task-refresh').disabled = false;
   $('#daily-task-search').value = '';
+  $('#daily-task-operational-month').value = '';
+  $('#daily-task-settlement-month').value = '';
   $('#daily-task-status').textContent = '';
   $('#daily-task-note').hidden = true;
   $('#daily-task-cart-open').hidden = true;
@@ -50,6 +54,10 @@ function clearDailyTasks() {
 }
 
 async function loadDailyTasks() {
+  const operational = $('#daily-task-operational-month');
+  const settlement = $('#daily-task-settlement-month');
+  if (!operational.value) operational.value = c360Today().slice(0,7);
+  if (!operational.reportValidity() || !settlement.reportValidity()) return;
   const sequence = ++dailyTasksSequence;
   const status = $('#daily-task-status');
   const button = $('#daily-task-refresh');
@@ -58,13 +66,16 @@ async function loadDailyTasks() {
   $('#daily-task-rows').setAttribute('aria-busy', 'true');
   $('#daily-task-roster').setAttribute('aria-busy', 'true');
   try {
-    const payload = await api('/api/daily-tasks');
+    const params = new URLSearchParams({operationalMonth:operational.value});
+    if (dailySettlementMonthOverride) params.set('settlementMonth',dailySettlementMonthOverride);
+    const payload = await api('/api/daily-tasks?'+params);
     if (sequence !== dailyTasksSequence) return;
     dailyTasksPayload = payload;
+    settlement.value = payload.settlementMonth || '';
     const date = new Date(payload.date + 'T12:00:00Z');
     const label = date.toLocaleDateString('hu-HU', {timeZone: 'Europe/Budapest', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'});
     const time = new Date(payload.generatedAt).toLocaleTimeString('hu-HU', {timeZone: 'Europe/Budapest', hour: '2-digit', minute: '2-digit'});
-    status.textContent = `${label} · Frissítve ${time}`;
+    status.textContent = `${label} · Frissítve ${time}${payload.settlementMonth === null ? ' · Válassz elszámolási hónapot.' : ''}`;
     renderDailyTasks();
   } catch {
     if (sequence !== dailyTasksSequence) return;
@@ -227,6 +238,21 @@ document.addEventListener('DOMContentLoaded', () => {
     $('[data-view="daily"]').append($('#daily-task-content'));
   });
   $('#daily-task-refresh').onclick = loadDailyTasks;
+  const changeMonth = () => {
+    dailyTasksPayload = null;
+    renderDailyTasks();
+    loadDailyTasks();
+  };
+  $('#daily-task-operational-month').onchange = changeMonth;
+  $('#daily-task-settlement-month').onchange = event => {
+    dailySettlementMonthOverride = event.target.value;
+    changeMonth();
+  };
+  $('#daily-task-latest-settlement').onclick = () => {
+    dailySettlementMonthOverride = '';
+    $('#daily-task-settlement-month').value = '';
+    changeMonth();
+  };
   $('#daily-task-search').oninput = renderDailyTasks;
   $$('[data-daily-group]').forEach(button => {
     button.onclick = () => {
@@ -267,7 +293,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       const date = dailyTasksPayload.date;
       const advance = group === 'advances';
-      const month = (advance ? row.nextPeriod || row.start_date : date).slice(0, 7);
+      const month = (advance ? row.periodStart || row.start_date : date).slice(0, 7);
       const backLabel = panel.open && $('[data-view="daily"]').hidden ? 'Vissza az előző nézethez' : 'Vissza a napi feladatokhoz';
       closeWorkPanel(panel);
       openCourier360(row.courier_id, {date, month, tab: advance ? 'finance' : 'shifts', backLabel});

@@ -2019,7 +2019,10 @@ async function monthlyRecordedAbsences(env, month) {
     identityPartial: !directory || directory.length >= directoryLimit});
 }
 
-async function dailySalaryAdvances(env) {
+async function dailySalaryAdvances(env, periodStart) {
+  const end = new Date(`${periodStart}T00:00:00Z`);
+  end.setUTCMonth(end.getUTCMonth()+1);
+  const periodEnd = end.toISOString().slice(0,10);
   const [plans, installments, requests] = await Promise.all([
     supabaseFetch(env, SETTLEMENT_SCHEMA, 'courier_salary_advance_plan', {
       select: 'id,courier_id,courier_name,requested_amount_huf,start_date',
@@ -2031,30 +2034,57 @@ async function dailySalaryAdvances(env) {
     }),
     supabaseFetch(env, SETTLEMENT_SCHEMA, 'courier_salary_advance_request', {
       select: 'id,courier_id,courier_name,requested_amount_huf,start_date,status',
-      status: 'in.(requested,approved,paid)', plan_id: 'is.null', order: 'start_date.asc,id.asc', limit: 10000,
+      status: 'in.(requested,approved,paid)', plan_id: 'is.null',
+      and: `(start_date.gte.${periodStart},start_date.lt.${periodEnd})`,
+      order: 'start_date.asc,id.asc', limit: 10000,
     }),
   ]);
   const balances = new Map();
   for (const row of installments) {
-    if (!balances.has(row.plan_id)) balances.set(row.plan_id, {remaining: 0, nextPeriod: row.period_start});
-    balances.get(row.plan_id).remaining += money(row.amount_huf);
+    if (!balances.has(row.plan_id)) balances.set(row.plan_id, {remaining: 0, nextPeriod: row.period_start, hasPeriod: false});
+    const balance = balances.get(row.plan_id);
+    balance.remaining += money(row.amount_huf);
+    balance.hasPeriod ||= row.period_start === periodStart;
   }
   return [
-    ...plans.map(row => ({...row, status: 'plan', ...balances.get(row.id)})),
+    ...plans.flatMap(row => {
+      const balance = balances.get(row.id);
+      if (balance ? !balance.hasPeriod : row.start_date?.slice(0,7) !== periodStart.slice(0,7)) return [];
+      return [{...row, status: 'plan', periodStart, remaining: balance?.remaining, nextPeriod: balance?.nextPeriod}];
+    }),
     ...requests,
   ];
 }
 
-async function dailyOpenSettlements(env) {
+async function latestDailySettlementMonth(env) {
+  const [run] = await supabaseFetch(env, SETTLEMENT_SCHEMA, 'processing_run', {
+    select: 'session_id', status: 'in.(completed,completed_with_warnings)', finished_at: 'not.is.null',
+    order: 'finished_at.desc,id.desc', limit: 1,
+  });
+  if (!run?.session_id) return null;
+  const [configured] = await supabaseFetch(env, SETTLEMENT_SCHEMA, 'mobile_settlement_period_config', {
+    select: 'period_start', session_id: `eq.${run.session_id}`, order: 'period_start.desc', limit: 1,
+  });
+  if (configured?.period_start) return configured.period_start.slice(0,7);
+  const [summary] = await supabaseFetch(env, SETTLEMENT_SCHEMA, 'courier_settlement_summary', {
+    select: 'period_start', session_id: `eq.${run.session_id}`, period_start: 'not.is.null',
+    order: 'period_start.desc,id.desc', limit: 1,
+  });
+  return summary?.period_start?.slice(0,7) || null;
+}
+
+async function dailyOpenSettlements(env, periodStart) {
   const [workflows, closures] = await Promise.all([
     supabaseFetch(env, SETTLEMENT_SCHEMA, 'vw_admin_settlement_dashboard_fast', {
       select: 'courier_id,courier_name,period_start,dashboard_status_label,payable_huf',
       invoice_payment_done: 'eq.false',
+      period_start: `eq.${periodStart}`,
       or: '(has_settlement_document.eq.true,settlement_started.eq.true,session_id.not.is.null,has_tig_document.eq.true,invoice_submit_done.eq.true,invoice_check_done.eq.true)',
       order: 'period_start.desc,courier_id.asc', limit: 10000,
     }),
     supabaseFetch(env, SETTLEMENT_SCHEMA, 'courier_monthly_closure', {
-      select: 'courier_id,period_start', status: 'eq.done', order: 'period_start.desc,courier_id.asc', limit: 10000,
+      select: 'courier_id,period_start', status: 'eq.done', period_start: `eq.${periodStart}`,
+      order: 'courier_id.asc', limit: 10000,
     }),
   ]);
   if (workflows.length >= 10000 || closures.length >= 10000) throw new Error('Settlement list incomplete');
@@ -2062,20 +2092,28 @@ async function dailyOpenSettlements(env) {
   return workflows.filter(row => !closed.has(`${row.courier_id}|${row.period_start}`));
 }
 
-async function dailyTasks(env, user, now = new Date()) {
+async function dailyTasks(env, user, now = new Date(), months = {}) {
   const date = budapestDay(now);
+  const operationalMonth = months.operational || date.slice(0,7);
   const canManageQuality = ['admin', 'superadmin'].includes(user.role.toLowerCase());
   const sourceEnv = {...env, SUPABASE_READ_KEY: env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY};
+  const settlementMonth = months.settlement ? Promise.resolve(months.settlement) : latestDailySettlementMonth(sourceEnv).catch(() => null);
+  const forSettlement = read => settlementMonth.then(month => {
+    if (!month) throw new Error('Nincs elérhető elszámolási időszak.');
+    return read(`${month}-01`);
+  });
   const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows] = await Promise.allSettled([
     canManageQuality ? supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'pwa_quality_complaints', {
       select: 'id,courier_id,courier_name,topic,status,created_at,affected_items',
       status: 'in.(new,open,in_review)', forwarded_at: 'is.null',
+      work_month: `eq.${operationalMonth}-01`,
       order: 'created_at.asc,id.asc', limit: 10000,
     }) : null,
-    supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_complaints', {
+    forSettlement(periodStart => supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_complaints', {
       select: 'id,courier_id,courier_name,document_month,document_type,status,created_at',
+      document_month: `eq.${periodStart}`,
       status: 'in.(new,open,in_progress)', order: 'created_at.asc,id.asc', limit: 10000,
-    }),
+    })),
     supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'vw_muszakpro_hub_shift_time_mismatch', {
       select: 'courier_id,courier_name,warehouse_code,muszakpro_shift_start_time,hub_booking_shift_start_time,comparison_reason,comparison_status',
       work_date: `eq.${date}`, comparison_status: 'neq.PONTOS',
@@ -2083,12 +2121,13 @@ async function dailyTasks(env, user, now = new Date()) {
       limit: 10000,
     }),
     dailyAbsences(sourceEnv, date),
-    supabaseFetch(sourceEnv, SETTLEMENT_SCHEMA, 'vw_admin_settlement_dashboard_fast', {
+    forSettlement(periodStart => supabaseFetch(sourceEnv, SETTLEMENT_SCHEMA, 'vw_admin_settlement_dashboard_fast', {
       select: 'courier_id,courier_name,period_start,warehouse,payable_huf',
       dashboard_status_label: 'eq.Kifizetésre vár', payable_huf: 'gt.0',
+      period_start: `eq.${periodStart}`,
       order: 'period_start.asc,courier_id.asc', limit: 10000,
-    }),
-    dailySalaryAdvances(sourceEnv),
+    })),
+    forSettlement(periodStart => dailySalaryAdvances(sourceEnv,periodStart)),
     supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'courier_hub_shift_blocks_raw', {
       select: 'warehouse_code,slot_from,free_slots,status,subscribe_locked',
       work_date: `eq.${date}`, dsp_id: 'eq.8', order: 'id.asc', limit: 1000,
@@ -2096,7 +2135,7 @@ async function dailyTasks(env, user, now = new Date()) {
     supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'courier_master', {
       select: 'courier_id,courier_name', order: 'courier_id.asc', limit: 10000,
     }),
-    dailyOpenSettlements(sourceEnv),
+    forSettlement(periodStart => dailyOpenSettlements(sourceEnv,periodStart)),
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
   const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
@@ -2106,7 +2145,7 @@ async function dailyTasks(env, user, now = new Date()) {
     hubPlaceAvailable: freeStarts.has(row.warehouse_code+'@'+scheduleTime(row.muszakpro_shift_start_time)),
   }));
   return jsonResponse({
-    date, generatedAt: now.toISOString(),
+    date, operationalMonth, settlementMonth: await settlementMonth, generatedAt: now.toISOString(),
     quality: canManageQuality ? section(quality) : {error: 'Reklamációkezelő jogosultság szükséges.'},
     settlement: section(settlement),
     shifts: shiftSection,
@@ -2999,7 +3038,10 @@ export default {
       if (request.method !== 'GET') return jsonResponse({error: 'Csak olvasási kérés támogatott.'}, 405);
       const access = await requireDashboardUser(request, env);
       if (access.error) return access.error;
-      return dailyTasks(env, access.user);
+      const operational=url.searchParams.get('operationalMonth'), settlement=url.searchParams.get('settlementMonth');
+      if ([operational,settlement].some(month => month !== null && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)))
+        return jsonResponse({error:'Érvénytelen hónap.'},400);
+      return dailyTasks(env, access.user, undefined, {operational,settlement});
     }
 
     if (url.pathname === '/api/courier-reki') {

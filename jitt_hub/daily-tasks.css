@@ -40,6 +40,9 @@
 .daily-task-tools {
   margin-bottom: 14px;
 }
+.daily-task-periods { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.daily-task-periods label { display: grid; gap: 5px; }
+.daily-task-periods input { max-width: 100%; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 
 .daily-task-groups {
   display: grid;

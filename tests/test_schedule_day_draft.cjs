@@ -51,6 +51,7 @@ test('weekly and monthly views open the same day draft without saving changes', 
           ]});
         }
         if(url.pathname==='/api/daily-tasks')return reply({date,generatedAt:'2026-12-03T08:30:00Z',
+          operationalMonth:url.searchParams.get('operationalMonth'),settlementMonth:url.searchParams.get('settlementMonth')||'2026-10',
           roster:{rows:[{courier_id:123,courier_name:'Teszt Anna'},{courier_id:456,courier_name:'Teszt Béla'}]},
           workflows:{rows:[{courier_id:123,period_start:'2026-11-01',dashboard_status_label:'Elszámolás elfogadásra vár'}]},
           settlement:{rows:[{id:'settlement-a',courier_id:123,status:'open',document_type:'settlement',document_month:'2026-11-01'}]},
@@ -195,6 +196,24 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await page.locator('#daily-task-dock').click();
       const daily=page.locator('#daily-task-float');
       const roster=daily.getByRole('table',{name:'Futárok nyitott ügyei'});
+      await roster.waitFor();
+      assert.equal(await daily.getByLabel('Operatív hónap').inputValue(),'2026-12');
+      assert.equal(await daily.getByLabel('Elszámolási hónap').inputValue(),'2026-10');
+      const monthChange = page.waitForRequest(request => {
+        const url=new URL(request.url());
+        return url.pathname==='/api/daily-tasks'&&url.searchParams.get('settlementMonth')==='2026-09'&&url.searchParams.get('operationalMonth')==='2026-12';
+      });
+      await daily.getByLabel('Elszámolási hónap').fill('2026-09');
+      await monthChange;
+      await roster.waitFor();
+      await daily.getByRole('button',{name:'Utolsó session'}).click();
+      await page.waitForFunction(()=>document.querySelector('#daily-task-settlement-month').value==='2026-10');
+      const operationalChange = page.waitForRequest(request => {
+        const url=new URL(request.url());
+        return url.pathname==='/api/daily-tasks'&&url.searchParams.get('operationalMonth')==='2026-11'&&!url.searchParams.has('settlementMonth');
+      });
+      await daily.getByLabel('Operatív hónap').fill('2026-11');
+      await operationalChange;
       await roster.waitFor();
       const annaRow=roster.locator('[data-daily-roster-toggle="123"]').locator('xpath=../..');
       assert.equal(await annaRow.locator('[data-status="open"]').count(),4);

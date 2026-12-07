@@ -82,11 +82,22 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   c.supabaseFetch=async(_env,_schema,table,params)=>{
     if(table==='vw_admin_settlement_dashboard_fast'){
       assert.equal(params.invoice_payment_done,'eq.false');
-      return [{courier_id:123,period_start:'2026-11-01'},{courier_id:'123',period_start:'2026-10-01'}];
+      assert.equal(params.period_start,'eq.2026-11-01');
+      return [{courier_id:123,period_start:'2026-11-01'},{courier_id:'456',period_start:'2026-11-01'}];
     }
-    return [{courier_id:'123',period_start:'2026-10-01'}];
+    assert.equal(params.period_start,'eq.2026-11-01');
+    return [{courier_id:'456',period_start:'2026-11-01'}];
   };
-  assert.deepEqual(Array.from(await c.dailyOpenSettlements({})),[{courier_id:123,period_start:'2026-11-01'}]);
+  assert.deepEqual(Array.from(await c.dailyOpenSettlements({},'2026-11-01')),[{courier_id:123,period_start:'2026-11-01'}]);
+  c.supabaseFetch=async(_env,_schema,table,params)=>{
+    if(table==='processing_run'){
+      assert.match(params.order,/^finished_at.desc/);
+      return [{session_id:'latest'}];
+    }
+    assert.equal(params.session_id,'eq.latest');
+    return table==='mobile_settlement_period_config' ? [{period_start:'2026-10-01'}] : [];
+  };
+  assert.equal(await c.latestDailySettlementMonth({}),'2026-10');
   c.supabaseFetch=productionFetch;
   const worker=vm.runInContext('worker',c);
   const previewRequest=new Request('https://test/api/schedule-booking-preview?work_date=2026-12-17&courier_id=9996');
