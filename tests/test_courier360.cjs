@@ -205,21 +205,26 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   const draftRequest=new Request('https://test/api/schedule-day-draft?date=2026-12-17&warehouse=BUD1');
   assert.equal((await worker.fetch(draftRequest,{})).status,401);
   const shift={id:25,work_date:'2026-12-17',warehouse_code:'BUD1',dsp_id:8,block_key:'morning',
-    slot_from:'05:30:00',slot_to:'10:00:00',assigned:1,opened:2,status:'OPEN'};
+    slot_from:'05:30:00',slot_to:'10:00:00',assigned:1,opened:2,free_slots:1,status:'OPEN'};
   const night={...shift,id:26,work_date:'2026-12-16',warehouse_code:'BUD2',block_key:'night',
     slot_from:'21:30:00',slot_to:'01:00:00'};
   c.supabaseFetch=async(_env,_schema,table)=>{
     if(table==='courier_hub_shift_blocks_raw')return [shift,night];
     if(table==='courier_hub_shift_bookings_raw')return [shift,night].map(row=>({...row,active:true,courier_id:9996,email:courierEmail}));
     if(table==='courier_master')return [{courier_id:9996,courier_name:'Teszt Futár'}];
-    if(table==='raw_muszakpro_bookings')return [{id:1,work_date:shift.work_date,warehouse:'BUD1',
-      shift_text:'05:30 – 10:00',email:courierEmail}];
+    if(table==='raw_muszakpro_bookings')return [
+      {id:1,work_date:shift.work_date,warehouse:'BUD1',shift_text:'05:30 – 10:00',email:courierEmail},
+      {id:2,work_date:shift.work_date,warehouse:'BUD1',shift_text:'05:30 – 10:00',courier_id:456,courier_name:'Teszt Béla'},
+    ];
     return [];
   };
+  c.loadBoxBookings=async()=>[];
   const dayDraft=await (await c.scheduleDayDraft(draftRequest,{})).json();
+  c.loadBoxBookings=originalBoxBookings;
   assert.deepEqual(dayDraft.slots.map(({end,capacity,people})=>({end,capacity,people})),
     [{end:'10:00',capacity:2,people:[{id:'id:9996',name:'Teszt Futár'}]}]);
   assert.deepEqual(dayDraft.fixed,[{date:'2026-12-16',start:'21:30',end:'01:00',warehouse:'BUD2',people:['id:9996']}]);
+  assert.deepEqual(dayDraft.differences,[{time:'05:30',name:'Teszt Béla',courierId:'456',source:'MűszakPro',uncertain:false,available:true}]);
   c.supabaseFetch=productionFetch;
   c.loadScheduleUserSheetIndex=originalSheetIndex;
   for(const endpoint of ['courier360','courier360-document'])assert.equal((await worker.fetch(new Request('https://test/api/'+endpoint),{})).status,401);

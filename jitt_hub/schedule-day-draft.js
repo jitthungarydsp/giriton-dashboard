@@ -1,5 +1,27 @@
 let scheduleDraft = null;
 
+function scheduleDraftSearchTerms(){
+  return rekiText($('#schedule-draft-search').value).trim().split(/\s+/).filter(Boolean);
+}
+
+function scheduleDraftMatches(value,terms){
+  const text=rekiText(value);
+  return terms.every(term=>text.includes(term));
+}
+
+function renderScheduleDraftDifferences(terms){
+  const {date,warehouse,differences,muszakproPartial}=scheduleDraft;
+  const rows=differences.filter(row=>scheduleDraftMatches(`${row.name} ${row.courierId} ${row.time}`,terms));
+  const offered=new Set();
+  $('#schedule-draft-difference-count').textContent=terms.length?`(${rows.length} / ${differences.length})`:`(${differences.length})`;
+  $('#schedule-draft-difference-results').innerHTML=
+    (muszakproPartial?'<p>A MűszakPro-foglalások egy része most nem ellenőrizhető.</p>':'')+
+    (rows.length?`<ul class="schedule-brief-differences">${rows.map(row=>
+      renderScheduleDifference(row,date,warehouse,offered,row.available)
+    ).join('')}</ul>`:`<p>${terms.length?'A keresésre nincs eltérés.':'Nincs rögzített eltérés.'}</p>`);
+  renderScheduleBookingAttempts();
+}
+
 function draftInterval(slot) {
   const minutes = value => {
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return NaN;
@@ -50,7 +72,8 @@ function renderScheduleDraft() {
   const bySlot = new Map([...slots.keys(), 'bench'].map(id => [id, []]));
   for (const card of cards) bySlot.get(card.slot).push(card);
   const chips = list => list.map(card => `<button type="button" class="schedule-draft-person" draggable="true"
-    data-draft-card="${card.id}" aria-pressed="false">${esc(card.name)}${card.slot === 'bench'
+    data-draft-card="${card.id}" data-draft-search="${esc(`${card.name} ${card.person.replace(/^id:/,'')}${card.slot==='bench'?' '+slots.get(card.original).start:''}`)}"
+    aria-pressed="false">${esc(card.name)}${card.slot === 'bench'
       ? ` <small>${esc(slots.get(card.original).start)}</small>` : ''}</button>`).join('');
   const bench = bySlot.get('bench');
   for (const zone of dialog.querySelectorAll('.schedule-draft-bench')) {
@@ -60,12 +83,12 @@ function renderScheduleDraft() {
   const hubStarts = new Map();
   for (const slot of slots.values()) hubStarts.set(slot.start,(hubStarts.get(slot.start)||0)+1);
   const overlayByStart = new Map(muszakpro.map(item=>[item.start,item.people]));
-  const overlayChips = people => people.map(person => `<span class="schedule-draft-overlay-person">${esc(person.name)}${person.boxOnly?' · BOX':''}</span>`).join('');
+  const overlayChips = people => people.map(person => `<span class="schedule-draft-overlay-person" data-draft-search="${esc(`${person.name} ${person.courierId||''}`)}">${esc(person.name)}${person.boxOnly?' · BOX':''}</span>`).join('');
   const separate = muszakpro.filter(item=>hubStarts.get(item.start)!==1);
   $('#schedule-draft-slots').innerHTML = [...slots.values()].map(slot => {
     const people = bySlot.get(slot.id);
     const free = draftFreePlaces(slot, people.length);
-    return `<section class="schedule-draft-slot" data-draft-zone="${esc(slot.id)}" data-free-places="${free}">
+    return `<section class="schedule-draft-slot" data-draft-zone="${esc(slot.id)}" data-free-places="${free}" data-draft-start="${esc(slot.start)}">
       <button type="button" class="schedule-draft-target" data-draft-target="${esc(slot.id)}">
         <strong>${esc(slot.start || '—')}${slot.end ? '–'+esc(slot.end) : ''}</strong>
         <span>${esc(slot.name)}</span><small>${people.length}${slot.capacity ? ' / '+slot.capacity : ''} futár</small>
@@ -82,7 +105,7 @@ function renderScheduleDraft() {
       ${muszakproPartial ? '<p>A MűszakPro-foglalások egy része most nem ellenőrizhető.</p>' : ''}
       ${!muszakpro.length&&!muszakproPartial ? '<p>Nincs MűszakPro-foglalás erre a napra.</p>' : ''}
       ${separate.length ? `<h3>Hub-műszakhelyhez nem párosított MűszakPro-kezdések</h3>${separate.map(item=>
-        `<div class="schedule-draft-people"><strong>${esc(item.start)}</strong>${overlayChips(item.people)}</div>`).join('')}` : ''}
+        `<div class="schedule-draft-people" data-draft-unpaired="${esc(item.start)}"><strong>${esc(item.start)}</strong>${overlayChips(item.people)}</div>`).join('')}` : ''}
     </section>` : '');
   dialog.querySelector('[data-draft-park]').disabled = bench.length === cards.length;
   dialog.querySelector('[data-draft-reset]').disabled = !cards.some(card => card.slot !== card.original);
@@ -92,22 +115,34 @@ function renderScheduleDraft() {
 
 function toggleScheduleDraftOverlay() {
   $('#schedule-draft-board').classList.toggle('show-muszakpro',$('#schedule-draft-muszakpro').checked);
+  if(scheduleDraft?.slots)filterScheduleDraft();
 }
 
 function filterScheduleDraft() {
   const slots = $('#schedule-draft-slots');
   const freeOnly = $('#schedule-draft-free-only').checked;
+  const showOverlay = $('#schedule-draft-muszakpro').checked;
+  const terms = scheduleDraftSearchTerms();
+  const hasMatch=(element,start)=>scheduleDraftMatches(start,terms)||[...element.querySelectorAll('[data-draft-search]')]
+    .some(chip=>(showOverlay||!chip.closest('[data-draft-overlay]'))&&scheduleDraftMatches(`${start} ${chip.dataset.draftSearch}`,terms));
   const all = slots.querySelectorAll('[data-free-places]');
-  let free = 0;
+  let free = 0, visible = 0, other = false;
   for (const slot of all) {
     const hasFree = Number(slot.dataset.freePlaces) > 0;
     if (hasFree) free++;
-    slot.hidden = freeOnly && !hasFree;
+    slot.hidden = freeOnly&&!hasFree||terms.length>0&&!scheduleDraft.selected&&!hasMatch(slot,slot.dataset.draftStart);
+    if(!slot.hidden)visible++;
   }
+  for(const item of slots.querySelectorAll('[data-draft-unpaired]')){
+    item.hidden=terms.length>0&&!hasMatch(item,item.dataset.draftUnpaired);
+    if(showOverlay&&!item.hidden)other=true;
+  }
+  for(const chip of $('#schedule-draft-board').querySelectorAll('.schedule-draft-bench [data-draft-search]'))
+    chip.hidden=Boolean(!scheduleDraft.selected&&!scheduleDraftMatches(chip.dataset.draftSearch,terms));
   $('#schedule-draft-free-count').textContent = `(${free})`;
   const empty = $('#schedule-draft-empty-slots');
-  empty.hidden = freeOnly ? free > 0 : all.length > 0;
-  empty.textContent = freeOnly ? 'A tervezetben nincs szabad műszak.' : 'Erre a napra nincs műszak.';
+  empty.hidden=visible>0||other;
+  empty.textContent=terms.length?'Nincs megjeleníthető műszak a kereséshez.':freeOnly?'A tervezetben nincs szabad műszak.':'Erre a napra nincs műszak.';
 }
 
 function highlightScheduleDraft() {
@@ -129,6 +164,7 @@ function highlightScheduleDraft() {
 
 function selectDraftCard(card) {
   scheduleDraft.selected = card;
+  filterScheduleDraft();
   highlightScheduleDraft();
   if (!card) {
     draftStatus('');
@@ -158,7 +194,7 @@ async function openScheduleDraft(button) {
   const date = button.dataset.draftDate, warehouse = button.dataset.draftWarehouse;
   const dialog = $('#schedule-day-draft'), board = $('#schedule-draft-board');
   scheduleDraft?.controller.abort();
-  const state = {controller:new AbortController()};
+  const state = {controller:new AbortController(),date,warehouse};
   scheduleDraft = state;
   board.hidden = true;
   dialog.querySelector('[data-draft-park]').disabled = true;
@@ -166,6 +202,11 @@ async function openScheduleDraft(button) {
   $('#schedule-draft-gap').value = '0';
   const freeOnly = $('#schedule-draft-free-only');
   const overlay = $('#schedule-draft-muszakpro'), source = $('#schedule-draft-source');
+  const search = $('#schedule-draft-search'), differences = $('#schedule-draft-differences');
+  search.disabled = true;
+  search.value = '';
+  differences.hidden = true;
+  differences.open = true;
   freeOnly.disabled = true;
   freeOnly.checked = false;
   overlay.disabled = true;
@@ -184,11 +225,15 @@ async function openScheduleDraft(button) {
     state.fixed = data.fixed;
     state.muszakpro = data.muszakpro || [];
     state.muszakproPartial = data.muszakproPartial;
+    state.differences = data.differences || [];
     state.cards = data.slots.flatMap(slot => slot.people.map(person => ({
       person:person.id,name:person.name,original:slot.id,slot:slot.id,
     })));
     state.cards.forEach((card,index) => { card.id = String(index); });
     renderScheduleDraft();
+    renderScheduleDraftDifferences([]);
+    differences.hidden = false;
+    search.disabled = false;
     freeOnly.disabled = false;
     overlay.disabled = false;
     source.textContent = data.hubSource==='live'?'Beosztás · Élő Hub':
@@ -219,6 +264,11 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#schedule-draft-gap').addEventListener('input', highlightScheduleDraft);
   $('#schedule-draft-free-only').addEventListener('change', filterScheduleDraft);
   $('#schedule-draft-muszakpro').addEventListener('change', toggleScheduleDraftOverlay);
+  $('#schedule-draft-search').addEventListener('input',()=>{
+    if(!scheduleDraft?.slots)return;
+    renderScheduleDraftDifferences(scheduleDraftSearchTerms());
+    filterScheduleDraft();
+  });
   dialog.querySelector('[data-draft-park]').onclick = () => {
     for (const card of scheduleDraft.cards) card.slot = 'bench';
     scheduleDraft.selected = null;

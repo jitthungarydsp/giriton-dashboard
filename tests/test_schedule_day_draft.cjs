@@ -114,6 +114,8 @@ test('weekly and monthly views open the same day draft without saving changes', 
           const warehouse=url.searchParams.get('warehouse'), selectedDay=url.searchParams.get('date');
           reads.push([selectedDay,warehouse]);
           return reply({date:selectedDay,warehouse,hubSource:'live',slots:slots.map(slot=>({...slot,date:selectedDay})),
+            differences:[{name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00',boxOnly:true,available:false},
+              {name:'Teszt Anna',courierId:'123',source:'Hub',time:'18:00',available:false}],
             muszakpro:[{start:'10:30',people:[{name:'Teszt Béla',boxOnly:true}]},
               {start:'12:00',people:[{name:'Teszt Cecília'}]}],
             fixed:[{date:'2026-12-05',start:'00:30',end:'02:00',warehouse:'BUD2',people:[anna.id]}]});
@@ -154,6 +156,22 @@ test('weekly and monthly views open the same day draft without saving changes', 
       const target=id=>editor.locator(`[data-draft-target="${id}"]`);
       const person=id=>zone(id).getByRole('button',{name:'Teszt Anna',exact:true});
       await person('late').waitFor();
+      const differences=editor.locator('#schedule-draft-differences');
+      const search=editor.getByRole('searchbox',{name:'Keresés'});
+      assert.equal(await differences.locator('li').count(),2);
+      await search.fill('bela 456');
+      assert.equal(await differences.locator('li').count(),1);
+      await differences.getByRole('button',{name:'Teszt Béla',exact:true}).click();
+      await shiftLog.getByText('Ehhez a kezdéshez nincs naplózott foglalási próbálkozás.').waitFor();
+      await shiftLog.getByRole('button',{name:'Bezárás'}).click();
+      await search.fill('18:00');
+      assert.equal(await differences.getByRole('button',{name:'Teszt Anna',exact:true}).count(),1);
+      await search.fill('anna');
+      assert.equal(await zone('closed').isVisible(),false);
+      await person('late').click();
+      assert.equal(await zone('closed').isVisible(),true);
+      await person('late').click();
+      await search.clear();
       const overlay=editor.getByRole('checkbox',{name:'MűszakPro-foglalások'});
       assert.equal(await overlay.isChecked(),false);
       assert.equal(await zone('near').getByText('Teszt Béla · BOX').isVisible(),false);

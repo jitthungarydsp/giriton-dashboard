@@ -294,6 +294,11 @@
 .schedule-draft-toolbar label{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem}
 .schedule-draft-toolbar input[type="number"]{width:5.7rem;padding:.42rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:.4rem;font:inherit}
 .schedule-draft-toolbar input[type="checkbox"]{accent-color:var(--blue)}
+.schedule-draft-toolbar input[type="search"]{width:min(17rem,100%);padding:.42rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:.4rem;font:inherit}
+#schedule-draft-differences{border:1px solid var(--line);border-radius:.5rem;padding:.45rem .65rem}
+#schedule-draft-differences summary{cursor:pointer;font-weight:700}
+#schedule-draft-difference-results{overflow:auto;max-height:18dvh;margin-top:.35rem}
+#schedule-draft-difference-results ul{margin:0}
 #schedule-draft-board:not([hidden]){display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:.6rem;min-height:0}
 #schedule-draft-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.5rem;overflow:auto;align-content:start}
 .schedule-draft-slot,.schedule-draft-bench{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:.55rem;padding:.45rem}

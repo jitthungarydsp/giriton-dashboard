@@ -2774,6 +2774,17 @@ async function loadBoxBookings(period) {
   return [...latest.values()].filter(event=>event.booked&&event.order>(deletions.get(event.shiftKey)??-Infinity)).map(event=>event.row);
 }
 
+function scheduleDifferences(shifts,names,hubUncertain) {
+  return shifts.flatMap(shift=>shift.people.filter(person=>Boolean(person.hub)!==Boolean(person.muszakpro)).map(person=>{
+    const name=scheduleBriefName(person.name)||names.get(person.id);
+    const id=/^\d{1,12}$/.test(person.id)?person.id:'';
+    const email=scheduleEmail(person.email||(person.name?.includes('@')?person.name:''));
+    return {name,id,email,row:{time:shift.time,name:name||(id?'#'+id:email||person.name)||'Azonosítatlan futár',
+      courierId:id,source:person.hub?'Hub':'MűszakPro',...(person.boxOnly?{boxOnly:true}:{}),
+      uncertain:Boolean(shift.uncertain||!id||(person.hub&&hubUncertain))}};
+  }));
+}
+
 async function buildScheduleMonthBrief(month,sources) {
   const start=month+'-01',end=new Date(start+'T00:00:00Z');
   end.setUTCMonth(end.getUTCMonth()+1);
@@ -2828,16 +2839,10 @@ async function buildScheduleMonthBrief(month,sources) {
     const capacity=buildScheduleDaySummary(warehouseBlocks,days,null);
     warehouses[warehouse]=Object.entries(days).sort(([a],[b])=>a.localeCompare(b)).map(([date,shifts])=>({
       date,free:capacity[date].free,
-      differences:shifts.flatMap(shift=>shift.people.filter(person=>Boolean(person.hub)!==Boolean(person.muszakpro)).map(person=>{
-        const name=scheduleBriefName(person.name)||namesFromBookings.get(person.id);
-        const id=/^\d{1,12}$/.test(person.id)?person.id:'';
-        const email=scheduleEmail(person.email || (person.name?.includes('@') ? person.name : ''));
-        const row={time:shift.time,name:name||(person.id?'#'+person.id:email||person.name)||'Azonosítatlan futár',courierId:id,
-          source:person.hub?'Hub':'MűszakPro',...(person.boxOnly?{boxOnly:true}:{}),
-          uncertain:Boolean(shift.uncertain||!person.id||(person.hub&&!boxLogAvailable))};
+      differences:scheduleDifferences(shifts,namesFromBookings,!boxLogAvailable).map(({id,email,row,name})=>{
         if((!name&&(id||email))||(!id&&email))unnamed.push({id,email,row,name});
         return row;
-      })),
+      }),
     }));
   }
   const names=await loadScheduleBriefNames(sources,[...new Set(unnamed.map(person=>person.id).filter(Boolean))]);
@@ -2968,12 +2973,19 @@ async function scheduleDayDraft(request, env) {
     for(const person of shift.people){
       const name=person.name||(person.id?'#'+person.id:person.email||'Azonosítatlan futár');
       const id=person.id||person.email||name;
-      if(!people.has(id)||!person.boxOnly)people.set(id,{name,boxOnly:!!person.boxOnly});
+      if(!people.has(id)||!person.boxOnly)people.set(id,{name,courierId:person.id,boxOnly:!!person.boxOnly});
     }
   }
   const muszakpro=[...overlay].map(([start,people])=>({start,people:[...people.values()]}));
+  const muszakproPartial=bookings===null||boxBookings===null||Boolean(boxBookings?.length&&!users);
+  const dayBlocks=hubBlocks.filter(row=>row.warehouse_code===warehouse&&row.work_date===date);
+  const dayHub=hubRows.filter(row=>row.warehouse_code===warehouse&&row.work_date===date);
+  const combined=buildScheduleWeek(warehouse,dayBlocks,dayHub,bookingRows,[],[],[],true);
+  const free=new Set(dayBlocks.filter(scheduleHasFreePlaces).map(row=>scheduleTime(row.slot_from)));
+  const differences=scheduleDifferences(combined.days[date]||[],names,muszakproPartial)
+    .map(({row})=>({...row,available:row.source==='MűszakPro'&&free.has(row.time)}));
   return jsonResponse({date,warehouse,slots,fixed,hubSource:live?'live':'saved',
-    muszakpro,muszakproPartial:bookings===null||boxBookings===null||Boolean(boxBookings?.length&&!users)});
+    muszakpro,muszakproPartial,differences});
 }
 
 async function scheduleBookingPreview(request, env) {

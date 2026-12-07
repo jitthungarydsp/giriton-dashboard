@@ -288,25 +288,9 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
     const renderDay=(day,date,warehouse,offered)=>day&&(day.free.length||day.differences.length)?`
       ${day.free.length?`<h4>Szabad kezdések</h4><ul class="schedule-brief-slots">${day.free.map(row=>
         `<li><b>${esc(row.time)}</b> <span>${nf.format(row.slots)} hely</span></li>`).join('')}</ul>`:''}
-      ${day.differences.length?`<h4>Hub–MűszakPro eltérések</h4><ul class="schedule-brief-differences">${day.differences.map(row=>{
-        const fromMuszakpro=row.source==='MűszakPro';
-        const available=fromMuszakpro&&day.free.some(slot=>slot.time===row.time&&Number(slot.slots)>0);
-        const canBook=fromMuszakpro && /^[1-9]\d{0,11}$/.test(row.courierId) && !offered.has(row.courierId);
-        if(canBook)offered.add(row.courierId);
-        return `<li><time>${esc(row.time)}</time>
-          <button type="button" class="schedule-brief-courier" data-schedule-brief-courier="${esc(row.courierId)}"
-            data-name="${esc(row.name)}" data-date="${esc(date)}" data-warehouse="${esc(warehouse)}" data-time="${esc(row.time)}"
-            data-source="${esc(row.source)}" data-box="${Boolean(row.boxOnly)}" data-available="${available}"
-            aria-haspopup="dialog">${esc(row.name)}</button>
-          ${fromMuszakpro?scheduleAvailabilityMark(available):''}
-          <span class="schedule-brief-source" data-source="${esc(row.source)}">Csak ${esc(row.source)}</span>
-          ${row.boxOnly?'<span class="schedule-brief-source" data-source="MűszakPro">BOX</span>':''}
-          ${row.uncertain?'<span class="schedule-brief-check">Ellenőrizendő</span>':''}
-          ${canBook?`<button type="button" class="c360-button" data-courier-day-booking data-booking-date="${esc(date)}"
-            data-booking-courier="${esc(row.courierId)}" data-booking-name="${esc(row.name)}"
-            aria-label="${esc(row.name)} napi foglalása" aria-haspopup="dialog">Napi foglalás</button>`:''}
-          ${available?scheduleQuickCartButton(date,warehouse,row.time,row.courierId,row.name):''}</li>`;
-      }).join('')}</ul>`:''}
+      ${day.differences.length?`<h4>Hub–MűszakPro eltérések</h4><ul class="schedule-brief-differences">${day.differences.map(row=>
+        renderScheduleDifference(row,date,warehouse,offered,day.free.some(slot=>slot.time===row.time&&Number(slot.slots)>0))
+      ).join('')}</ul>`:''}
     `:'<p class="schedule-brief-empty">Nincs szabad kezdés vagy eltérés.</p>';
     const scrollTop=sameMonth?content.scrollTop:0;
     content.innerHTML=
@@ -435,6 +419,26 @@ function scheduleSelectFirstMatch() {
   if (match) scheduleState.day = match;
 }
 
+function renderScheduleDifference(row,date,warehouse,offered,free){
+  const fromMuszakpro=row.source==='MűszakPro';
+  const available=fromMuszakpro&&free;
+  const canBook=fromMuszakpro&&/^[1-9]\d{0,11}$/.test(row.courierId)&&!offered.has(row.courierId);
+  if(canBook)offered.add(row.courierId);
+  return `<li><time>${esc(row.time)}</time>
+    <button type="button" class="schedule-brief-courier" data-schedule-brief-courier="${esc(row.courierId)}"
+      data-name="${esc(row.name)}" data-date="${esc(date)}" data-warehouse="${esc(warehouse)}" data-time="${esc(row.time)}"
+      data-source="${esc(row.source)}" data-box="${Boolean(row.boxOnly)}" data-available="${available}"
+      aria-haspopup="dialog">${esc(row.name)}</button>
+    ${fromMuszakpro?scheduleAvailabilityMark(available):''}
+    <span class="schedule-brief-source" data-source="${esc(row.source)}">Csak ${esc(row.source)}</span>
+    ${row.boxOnly?'<span class="schedule-brief-source" data-source="MűszakPro">BOX</span>':''}
+    ${row.uncertain?'<span class="schedule-brief-check">Ellenőrizendő</span>':''}
+    ${canBook?`<button type="button" class="c360-button" data-courier-day-booking data-booking-date="${esc(date)}"
+      data-booking-courier="${esc(row.courierId)}" data-booking-name="${esc(row.name)}"
+      aria-label="${esc(row.name)} napi foglalása" aria-haspopup="dialog">Napi foglalás</button>`:''}
+    ${available?scheduleQuickCartButton(date,warehouse,row.time,row.courierId,row.name):''}</li>`;
+}
+
 let scheduleAttemptSequence=0;
 
 function openScheduleLog(index) {
@@ -490,7 +494,7 @@ async function showScheduleShiftLog({person,date,warehouse,time,uncertain,logAva
 }
 
 document.addEventListener('DOMContentLoaded',()=>{
-  $('#schedule-month-brief').addEventListener('click',event=>{
+  document.addEventListener('click',event=>{
     const button=event.target.closest('[data-schedule-brief-courier]');
     if(!button)return;
     const {scheduleBriefCourier:id,name,date,warehouse,time,source,box,available}=button.dataset;

@@ -61,7 +61,7 @@
     #database-results td,#database-fields{overflow-wrap:anywhere}#database-status{margin:8px 0}#database-fields .c360-pair b{white-space:pre-wrap}
   </style>
   <link rel="stylesheet" href="/courier360-dashboard.css?v=courier-views">
-  <link rel="stylesheet" href="/schedule.css?v=booking-reasons">
+  <link rel="stylesheet" href="/schedule.css?v=draft-search">
   <link rel="stylesheet" href="/jobs.css?v=4">
   <link rel="stylesheet" href="/vehicle-calendar.css?v=vehicle-condition">
 </head>
@@ -381,12 +381,17 @@
         </label>
         <label><input id="schedule-draft-free-only" type="checkbox" disabled> Csak szabad műszakok <span id="schedule-draft-free-count"></span></label>
         <label><input id="schedule-draft-muszakpro" type="checkbox" disabled> MűszakPro-foglalások</label>
+        <label>Keresés <input id="schedule-draft-search" type="search" placeholder="Név, futárazonosító vagy kezdés" disabled></label>
         <button type="button" class="c360-button" data-draft-park disabled>Mindenki a kispadra</button>
         <button type="button" class="c360-button" data-draft-reset disabled>Eredeti beosztás</button>
       </div>
       <p class="schedule-summary">Húzz egy futárkártyát, vagy válaszd ki koppintással, majd válassz műszakot. A változtatások a bezárásig élnek.</p>
       <p class="schedule-summary" id="schedule-draft-source" hidden></p>
       <p id="schedule-draft-status" role="status"></p>
+      <details id="schedule-draft-differences" hidden>
+        <summary>Hub–MűszakPro eltérések <span id="schedule-draft-difference-count"></span></summary>
+        <div id="schedule-draft-difference-results"></div>
+      </details>
       <div id="schedule-draft-board">
         <section class="schedule-draft-bench" data-draft-zone="bench"></section>
         <div id="schedule-draft-slots"></div>
@@ -478,8 +483,8 @@
   <script src="/reki.js?v=google-note-confirmation"></script>
   <script src="/work-dock.js?v=monthly-absences"></script>
   <script src="/daily-tasks.js?v=written-complaints"></script>
-  <script src="/schedule.js?v=booking-reasons"></script>
-  <script src="/schedule-day-draft.js?v=draft-sources"></script>
+  <script src="/schedule.js?v=draft-search"></script>
+  <script src="/schedule-day-draft.js?v=draft-search"></script>
   <script src="/schedule-booking.js?v=slot-availability"></script>
   <script src="/database-search.js"></script>
   <script src="/vehicle-comparison.js?v=monthly-calendar" defer></script>
