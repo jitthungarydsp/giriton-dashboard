@@ -267,6 +267,10 @@
 .schedule-availability[data-available="false"]{background:#ed7d84}
 .schedule-brief-source,.schedule-brief-check{padding:.12rem .35rem;border-radius:.28rem;font-size:.72rem}
 .schedule-brief-source[data-source="Hub"]{background:#1e2e4a;color:#c1d7ff}
+.schedule-brief-hub-shifts{flex-basis:100%;display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .45rem;color:var(--jitt-sub);font-size:.76rem}
+.schedule-brief-hub-shift{padding:.12rem .38rem;border:1px solid #425a82;border-radius:.28rem;background:#1e2e4a;color:#d4e4ff;font-variant-numeric:tabular-nums}
+.schedule-brief-hub-clear{color:#ace4c5}
+.schedule-brief-standby{border:1px solid #786037;border-radius:.28rem;background:#453016;color:#ffe1a6;padding:.12rem .38rem;font-size:.74rem}
 .schedule-brief-source[data-source="MűszakPro"]{background:#342955;color:#ded0ff}
 .schedule-brief-check{background:#45301e;color:#ffd69e}
 .schedule-booking-trigger{background:#252142;color:var(--blue)}

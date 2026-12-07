@@ -224,7 +224,7 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.deepEqual(dayDraft.slots.map(({end,capacity,people})=>({end,capacity,people})),
     [{end:'10:00',capacity:2,people:[{id:'id:9996',name:'Teszt Futár'}]}]);
   assert.deepEqual(dayDraft.fixed,[{date:'2026-12-16',start:'21:30',end:'01:00',warehouse:'BUD2',people:['id:9996']}]);
-  assert.deepEqual(dayDraft.differences,[{time:'05:30',name:'Teszt Béla',courierId:'456',source:'MűszakPro',uncertain:false,available:true}]);
+  assert.deepEqual(dayDraft.differences,[{time:'05:30',name:'Teszt Béla',courierId:'456',source:'MűszakPro',uncertain:false,hubShifts:[],available:true}]);
   c.supabaseFetch=productionFetch;
   c.loadScheduleDirectory=originalDirectory;
   for(const endpoint of ['courier360','courier360-document'])assert.equal((await worker.fetch(new Request('https://test/api/'+endpoint),{})).status,401);
@@ -286,17 +286,23 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.equal(c.scheduleDirectoryMatch(users,'','ambiguous@example.test'),null);
   const bookingDate='2026-12-17';
   const slot={work_date:bookingDate,dsp_id:8,warehouse_code:'BUD1',block_key:'a',slot_from:'06:30'};
-  let boxEvents=[];
+  let boxEvents=[],reserveEvents=[];
   c.supabaseFetch=async(_env,schema,table,params)=>{
     if(table==='courier_master')return directoryRows;
     if(table==='events'){
       assert.equal(schema,'muszakpro');
+      if(params.booking_code==='ilike.TF-*')return reserveEvents;
       assert.match(params.or,/details_text\.ilike\.\*BOX_BUD1_202612\*/);
       return boxEvents;
     }
     if(!params.and?.includes('work_date.gte.2026-12-15'))return [];
     if(table==='courier_hub_shift_blocks_raw')return [{...slot,id:'block-one',assigned:1,updated_at:'2026-12-03T08:20:00Z'}];
-    if(table==='courier_hub_shift_bookings_raw')return [{...slot,courier_id:10033,active:true,updated_at:'2026-12-03T08:21:00Z'}];
+    if(table==='courier_hub_shift_bookings_raw')return [
+      {...slot,courier_id:10033,active:true,updated_at:'2026-12-03T08:21:00Z'},
+      {...slot,warehouse_code:'BUD2',block_key:'cross-warehouse',slot_from:'11:15',courier_id:9996,active:true},
+      {...slot,block_key:'cancelled',slot_from:'13:15',courier_id:9996,active:false},
+      {...slot,work_date:'2026-12-18',block_key:'next-day',slot_from:'13:30',courier_id:9996,active:true},
+    ];
     if(table==='bookings')return [
       {id:'email-only',work_date:bookingDate,warehouse:'BUD1',shift_text:'10:30',email:'email@example.test',updated_at:'2026-12-03T08:24:00Z'},
       {id:'id-only',work_date:bookingDate,warehouse:'BUD1',shift_text:'12:00',courier_id:9996},
@@ -309,6 +315,9 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.equal(brief.sourceUpdatedAt.muszakproBookings,'2026-12-03T08:24:00.000Z');
   assert.equal(JSON.stringify(brief.warehouses.BUD1[0].differences.map(row=>[row.time,row.name,row.source])),
     JSON.stringify([['06:30','Első Futár','Hub'],['10:30','Második Futár','MűszakPro'],['12:00','Második Futár','MűszakPro']]));
+  assert.equal(brief.warehouses.BUD1[0].differences[0].hubShifts,undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(brief.warehouses.BUD1[0].differences[1].hubShifts)),
+    [{warehouse:'BUD2',time:'11:15'}]);
   boxEvents=[
     ['2026.12.03. 09:00:00','operator@example.test','FOGLALÁS (BOX)',
       'Dátum: 2026-12-17, Műszak: BUD1_06:30, Raktár: BUD1, Box: BOX_BUD1_20261217_08 (Futár: id@example.test)'],
@@ -332,6 +341,19 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.equal(mergedBrief.boxLogAvailable,true);
   assert.deepEqual(Array.from(mergedBrief.warehouses.BUD1[0].differences,row=>row.time),['10:30','12:00','13:30']);
   assert.equal(mergedBrief.sourceUpdatedAt.muszakproBox,'2026-12-03T13:00:00Z');
+  const standbyRequest=(code,time)=>({booking_code:code,action_type:'MŰSZAKKÉRELEM (TF BOX)',
+    actor_email:'email@example.test',timestamp_text:'2026-12-03T08:30:00Z',
+    details_text:`Dátum: 2026-12-17 (BUD1) | Kör: BUD1_${time} (TF)`});
+  const cancelled=standbyRequest('TF-TEST2','16:00'),converted=standbyRequest('TF-TEST3','17:00');
+  reserveEvents=[standbyRequest('TF-TEST1','14:30'),cancelled,
+    {...cancelled,action_type:'TÖRLÉS (TF)',timestamp_text:'2026-12-03T09:30:00Z'},converted,
+    {...converted,action_type:'FOGLALÁS',timestamp_text:'2026-12-03T09:30:00Z'}];
+  const standbyBrief=await c.buildScheduleMonthBrief('2026-12',{});
+  const standbyRows=standbyBrief.warehouses.BUD1[0].differences.filter(row=>row.standby);
+  assert.equal(standbyRows.length,1);
+  assert.equal(standbyRows[0].time,'14:30');
+  assert.equal(standbyRows[0].courierId,'9996');
+  assert.equal(standbyRows[0].standbyOnly,true);
   const readBrief=c.buildScheduleMonthBrief;
   const nameVersion=vm.runInContext('scheduleBriefNameVersion',c);
   let rebuilt=0, cacheReads=0;

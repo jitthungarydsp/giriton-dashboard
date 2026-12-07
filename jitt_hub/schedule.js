@@ -279,7 +279,7 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
   try{
     const params=new URLSearchParams({month});
     if(force)params.set('refresh','1');
-    const {warehouses,generatedAt,boxLogAvailable,sourceUpdatedAt}=await api('/api/schedule-month-brief?'+params,{cache:'no-store'});
+    const {warehouses,generatedAt,boxLogAvailable,standbyAvailable,sourceUpdatedAt}=await api('/api/schedule-month-brief?'+params,{cache:'no-store'});
     if(scheduleMonthBriefRequest!==request||!dialog.open)return;
     const warehouseNames=['BUD1','BUD2'];
     const daysByWarehouse=warehouseNames.map(name=>new Map(warehouses[name].map(day=>[day.date,day])));
@@ -318,7 +318,10 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
       ['MűszakPro foglalások',sourceUpdatedAt?.muszakproBookings],
       ['MűszakPro BOX',sourceUpdatedAt?.muszakproBox],
     ].filter(([,at])=>at).map(([label,at])=>label+' '+c360Date(at)).join(' · ');
-    refreshStatus.textContent=boxLogAvailable===false?'A MűszakPro BOX-adatai most nem ellenőrizhetők teljes körűen.':'';
+    refreshStatus.textContent=[
+      boxLogAvailable===false?'A MűszakPro BOX-adatai most nem ellenőrizhetők teljes körűen.':'',
+      standbyAvailable===false?'A MűszakPro-tartalékosok listája most nem tölthető be.':'',
+    ].filter(Boolean).join(' ');
   }catch(error){
     if(scheduleMonthBriefRequest===request&&dialog.open){
       refreshStatus.textContent=sameMonth?'A frissítés nem sikerült. A korábbi összesítő maradt a képernyőn.':
@@ -422,22 +425,28 @@ function scheduleSelectFirstMatch() {
 
 function renderScheduleDifference(row,date,warehouse,offered,free){
   const fromMuszakpro=row.source==='MűszakPro';
-  const available=fromMuszakpro&&free;
-  const canBook=fromMuszakpro&&/^[1-9]\d{0,11}$/.test(row.courierId)&&!offered.has(row.courierId);
+  const bookable=fromMuszakpro&&!row.standbyOnly;
+  const available=bookable&&free;
+  const canBook=bookable&&/^[1-9]\d{0,11}$/.test(row.courierId)&&!offered.has(row.courierId);
   if(canBook)offered.add(row.courierId);
   return `<li><time>${esc(row.time)}</time>
     <button type="button" class="schedule-brief-courier" data-schedule-brief-courier="${esc(row.courierId)}"
       data-name="${esc(row.name)}" data-date="${esc(date)}" data-warehouse="${esc(warehouse)}" data-time="${esc(row.time)}"
-      data-source="${esc(row.source)}" data-box="${Boolean(row.boxOnly)}" data-available="${available}"
+      data-source="${esc(row.source)}" data-box="${Boolean(row.boxOnly)}" data-available="${available}" data-standby-only="${Boolean(row.standbyOnly)}"
       aria-haspopup="dialog">${esc(row.name)}</button>
-    ${fromMuszakpro?scheduleAvailabilityMark(available):''}
-    <span class="schedule-brief-source" data-source="${esc(row.source)}">Csak ${esc(row.source)}</span>
+    ${bookable?scheduleAvailabilityMark(available):''}
+    ${!row.standbyOnly?`<span class="schedule-brief-source" data-source="${esc(row.source)}">Csak ${esc(row.source)}</span>`:''}
+    ${row.standby?'<span class="schedule-brief-standby">MűszakPro · Tartalékos</span>':''}
     ${row.boxOnly?'<span class="schedule-brief-source" data-source="MűszakPro">BOX</span>':''}
     ${row.uncertain?'<span class="schedule-brief-check">Ellenőrizendő</span>':''}
     ${canBook?`<button type="button" class="c360-button" data-courier-day-booking data-booking-date="${esc(date)}"
       data-booking-courier="${esc(row.courierId)}" data-booking-name="${esc(row.name)}"
       aria-label="${esc(row.name)} napi foglalása" aria-haspopup="dialog">Napi foglalás</button>`:''}
-    ${available?scheduleQuickCartButton(date,warehouse,row.time,row.courierId,row.name):''}</li>`;
+    ${available?scheduleQuickCartButton(date,warehouse,row.time,row.courierId,row.name):''}
+    ${fromMuszakpro&&Array.isArray(row.hubShifts)?`<div class="schedule-brief-hub-shifts">${row.hubShifts.length
+      ? `<span>Aznap a Hubban</span>${row.hubShifts.map(shift=>`<span class="schedule-brief-hub-shift">${esc(shift.warehouse)} · ${esc(shift.time)}</span>`).join('')}`
+      : '<span class="schedule-brief-hub-clear"><span aria-hidden="true">✓</span> Nincs aznapi Hub-műszak</span>'}
+    </div>`:''}</li>`;
 }
 
 let scheduleAttemptSequence=0;
@@ -450,7 +459,7 @@ function openScheduleLog(index) {
     uncertain:row.uncertain,logAvailable:scheduleState.result.logAvailable});
 }
 
-async function showScheduleShiftLog({person,date,warehouse,time,uncertain,logAvailable,brief=false,box=false,available}){
+async function showScheduleShiftLog({person,date,warehouse,time,uncertain,logAvailable,brief=false,box=false,available,standbyOnly=false}){
   const set = (field,value) => { $('#schedule-log-'+field).textContent = value; };
   const timestamp = value => value && value.includes('T') ? c360Date(value) : value || 'Nincs rögzítve';
   set('title',person.name || 'Ismeretlen futár');
@@ -461,13 +470,14 @@ async function showScheduleShiftLog({person,date,warehouse,time,uncertain,logAva
     uncertain?'Ellenőrizendő':'Nincs felvezetve');
   $('#schedule-log-hub-note').hidden = !person.firstSeenAt;
   const capacity=$('#schedule-log-capacity');
-  capacity.hidden=!brief||!person.muszakpro;
+  capacity.hidden=!brief||!person.muszakpro||standbyOnly;
   capacity.textContent=available?'Ehhez a kezdéshez van szabad hely a Hubban.':'Ehhez a kezdéshez nincs szabad hely a Hubban.';
   $('#schedule-log-muszakpro-section').hidden=brief&&!person.muszakpro;
   $('#schedule-log-muszakpro-details').hidden=brief;
   const source=$('#schedule-log-muszakpro-source');
   source.hidden=!brief;
-  source.textContent=box?'BOX-foglalás. A rendszeres automatika kihagyja, célzott napi foglalással lehet megpróbálni.':'A műszak szerepel a MűszakPro-ban.';
+  source.textContent=standbyOnly?'Aktív tartalékos műszakkérelem a MűszakPro-ban.':box?
+    'BOX-foglalás. A rendszeres automatika kihagyja, célzott napi foglalással lehet megpróbálni.':'A műszak szerepel a MűszakPro-ban.';
   set('actor',person.log?.actor || 'Nincs rögzítve');
   set('booked-at',person.log?.at ? timestamp(person.log.at) : logAvailable === false ?
     'A napló nem elérhető' : person.muszakpro ? 'Nincs egyező naplóbejegyzés' : uncertain ? 'Ellenőrizendő' : 'Nincs foglalás');
@@ -498,9 +508,9 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('click',event=>{
     const button=event.target.closest('[data-schedule-brief-courier]');
     if(!button)return;
-    const {scheduleBriefCourier:id,name,date,warehouse,time,source,box,available}=button.dataset;
+    const {scheduleBriefCourier:id,name,date,warehouse,time,source,box,available,standbyOnly}=button.dataset;
     showScheduleShiftLog({person:{id,name,hub:source==='Hub',muszakpro:source==='MűszakPro'},
-      date,warehouse,time,brief:true,box:box==='true',available:available==='true'});
+      date,warehouse,time,brief:true,box:box==='true',available:available==='true',standbyOnly:standbyOnly==='true'});
   });
   $('#schedule-month-open').addEventListener('click',()=>openSelectedScheduleMonthBrief());
   $('#schedule-month-brief-refresh').addEventListener('click',()=>{

@@ -10,12 +10,13 @@ function scheduleDraftMatches(value,terms){
 }
 
 function renderScheduleDraftDifferences(terms){
-  const {date,warehouse,differences,muszakproPartial}=scheduleDraft;
-  const rows=differences.filter(row=>scheduleDraftMatches(`${row.name} ${row.courierId} ${row.time}`,terms));
+  const {date,warehouse,differences,muszakproPartial,standbyAvailable}=scheduleDraft;
+  const rows=differences.filter(row=>scheduleDraftMatches(`${row.name} ${row.courierId} ${row.time}${row.standby?' tartalékos':''}`,terms));
   const offered=new Set();
   $('#schedule-draft-difference-count').textContent=terms.length?`(${rows.length} / ${differences.length})`:`(${differences.length})`;
   $('#schedule-draft-difference-results').innerHTML=
     (muszakproPartial?'<p>A MűszakPro-foglalások egy része most nem ellenőrizhető.</p>':'')+
+    (standbyAvailable===false?'<p>A MűszakPro-tartalékosok listája most nem tölthető be.</p>':'')+
     (rows.length?`<ul class="schedule-brief-differences">${rows.map(row=>
       renderScheduleDifference(row,date,warehouse,offered,row.available)
     ).join('')}</ul>`:`<p>${terms.length?'A keresésre nincs eltérés.':'Nincs rögzített eltérés.'}</p>`);
@@ -225,6 +226,7 @@ async function openScheduleDraft(button) {
     state.fixed = data.fixed;
     state.muszakpro = data.muszakpro || [];
     state.muszakproPartial = data.muszakproPartial;
+    state.standbyAvailable = data.standbyAvailable;
     state.differences = data.differences || [];
     state.cards = data.slots.flatMap(slot => slot.people.map(person => ({
       person:person.id,name:person.name,original:slot.id,slot:slot.id,

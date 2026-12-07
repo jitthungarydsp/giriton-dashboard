@@ -50,8 +50,10 @@ test('weekly and monthly views open the same day draft without saving changes', 
           return reply({generatedAt:monthRefreshes?'2026-12-03T08:32:00Z':'2026-12-03T08:30:00Z',
             sourceUpdatedAt:{hubBookings:'2026-12-03T08:25:00Z',muszakproBookings:'2026-12-03T08:27:00Z'},
             warehouses:{BUD1:[{date,free:[{time:'06:00',slots:1}],differences:[
-            {name:'Teszt Anna',courierId:'123',source:'MűszakPro',time:'06:00'},
-            {name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00',boxOnly:true},
+            {name:'Teszt Anna',courierId:'123',source:'MűszakPro',time:'06:00',hubShifts:[]},
+            {name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00',boxOnly:true,
+              hubShifts:[{warehouse:'BUD2',time:'11:15'}]},
+            {name:'Teszt Tartalékos',courierId:'777',source:'MűszakPro',time:'08:30',standby:true,standbyOnly:true},
           ]}],BUD2:[]}});
         }
         if(url.pathname==='/api/schedule-booking-attempts'){
@@ -132,6 +134,11 @@ test('weekly and monthly views open the same day draft without saving changes', 
       const refresh=month.getByRole('button',{name:'Frissítés',exact:true});
       const freshness=month.locator('#schedule-month-brief-sources');
       await open.waitFor();
+      await month.getByText('BUD2 · 11:15',{exact:true}).waitFor();
+      await month.getByText('Nincs aznapi Hub-műszak').waitFor();
+      const standbyRow=month.locator('.schedule-brief-differences li').filter({hasText:'Teszt Tartalékos'});
+      await standbyRow.getByText('MűszakPro · Tartalékos').waitFor();
+      assert.equal(await standbyRow.locator('[data-courier-day-booking],[data-schedule-quick-cart]').count(),0);
       assert.match(await freshness.textContent(),/Összesítve.*09:30.*Hub-foglalások.*09:25.*MűszakPro foglalások.*09:27/);
       await month.getByRole('button',{name:'Teszt Anna',exact:true}).click();
       const shiftLog=page.locator('#schedule-booking-log');
