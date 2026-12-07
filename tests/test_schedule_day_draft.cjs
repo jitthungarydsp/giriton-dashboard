@@ -51,8 +51,17 @@ test('weekly and monthly views open the same day draft without saving changes', 
             sourceUpdatedAt:{hubBookings:'2026-12-03T08:25:00Z',muszakproBookings:'2026-12-03T08:27:00Z'},
             warehouses:{BUD1:[{date,free:[{time:'06:00',slots:1}],differences:[
             {name:'Teszt Anna',courierId:'123',source:'MűszakPro',time:'06:00'},
-            {name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00'},
+            {name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00',boxOnly:true},
           ]}],BUD2:[]}});
+        }
+        if(url.pathname==='/api/schedule-booking-attempts'){
+          assert.equal(url.searchParams.get('date'),date);
+          assert.equal(url.searchParams.get('warehouse'),'BUD1');
+          const anna=url.searchParams.get('courier')==='123';
+          assert.equal(url.searchParams.get('time'),anna?'06:00':'07:00');
+          return reply({attempts:anna?[{source:'Kifli Hub',at:'2026-12-03T08:25:00Z',
+            message:'A futárazonosító nincs a DSP névsorában.'}]:[],
+            relatedAttempts:anna?[]:[{time:'08:15',source:'Kifli Hub',message:'Műszakátfedés.'}],partial:false});
         }
         if(url.pathname==='/api/schedule-booking-preview'){
           const courierId=url.searchParams.get('courier_id');
@@ -122,6 +131,15 @@ test('weekly and monthly views open the same day draft without saving changes', 
       const freshness=month.locator('#schedule-month-brief-sources');
       await open.waitFor();
       assert.match(await freshness.textContent(),/Összesítve.*09:30.*Hub-foglalások.*09:25.*MűszakPro foglalások.*09:27/);
+      await month.getByRole('button',{name:'Teszt Anna',exact:true}).click();
+      const shiftLog=page.locator('#schedule-booking-log');
+      await shiftLog.getByText('A futárazonosító nincs a DSP névsorában.').waitFor();
+      await shiftLog.getByRole('button',{name:'Bezárás'}).click();
+      await month.getByRole('button',{name:'Teszt Béla',exact:true}).click();
+      await shiftLog.getByText('Ehhez a kezdéshez nincs naplózott foglalási próbálkozás.').waitFor();
+      await shiftLog.getByText(/BOX-foglalás/).waitFor();
+      await shiftLog.getByText('08:15',{exact:true}).waitFor();
+      await shiftLog.getByRole('button',{name:'Bezárás'}).click();
       failMonthRefresh=true;
       await refresh.click();
       await month.getByRole('status').getByText(/A frissítés nem sikerült/).waitFor();

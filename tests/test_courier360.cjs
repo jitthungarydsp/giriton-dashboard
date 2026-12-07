@@ -23,6 +23,18 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.equal(result.route.completedStops,null);
   assert.equal(result.route.active,false);
   const productionFetch=c.supabaseFetch;
+  const authorize=c.requireDashboardUser;
+  c.requireDashboardUser=async()=>({user:{role:'admin'}});
+  c.supabaseFetch=async(_env,_schema,table)=>table==='hub_autobooking_failures'?
+    [{muszakpro_shift_start:'05:30:00',hub_slot_from:'05:30:00',reason:'INVALID_SHIFT_STAFFING_REQUEST: Couriers are not on the roster of this DSP: [42]',run_at:'2026-11-16T08:00:00Z'},
+      {muszakpro_shift_start:'10:30:00',hub_slot_from:'05:30:00',reason:'no_free_slot block',run_at:'2026-11-16T09:00:00Z'}]:[];
+  const logResponse=await vm.runInContext('worker',c).fetch(new Request('https://test/api/schedule-booking-attempts?date=2026-11-16&warehouse=BUD1&courier=42&time=05:30'),{});
+  const log=await logResponse.json();
+  assert.equal(log.attempts.length,1);
+  assert.match(log.attempts[0].message,/nincs a DSP névsorában/);
+  assert.equal(log.relatedAttempts[0].time,'10:30');
+  assert.match(log.relatedAttempts[0].message,/nincs szabad hely/);
+  c.requireDashboardUser=authorize;
   const qualityCase=(id, message, affected, extra={})=>({id,courier_id:42,courier_name:'Teszt Futár',status:'open',
     topic:'uncleanedTimeWindowLate',message,affected_items:[affected],...extra});
   c.supabaseFetch=async(_env,_schema,table)=>({

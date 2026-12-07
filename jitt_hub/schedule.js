@@ -293,7 +293,11 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
         const available=fromMuszakpro&&day.free.some(slot=>slot.time===row.time&&Number(slot.slots)>0);
         const canBook=fromMuszakpro && /^[1-9]\d{0,11}$/.test(row.courierId) && !offered.has(row.courierId);
         if(canBook)offered.add(row.courierId);
-        return `<li><time>${esc(row.time)}</time><strong>${esc(row.name)}</strong>
+        return `<li><time>${esc(row.time)}</time>
+          <button type="button" class="schedule-brief-courier" data-schedule-brief-courier="${esc(row.courierId)}"
+            data-name="${esc(row.name)}" data-date="${esc(date)}" data-warehouse="${esc(warehouse)}" data-time="${esc(row.time)}"
+            data-source="${esc(row.source)}" data-box="${Boolean(row.boxOnly)}" data-available="${available}"
+            aria-haspopup="dialog">${esc(row.name)}</button>
           ${fromMuszakpro?scheduleAvailabilityMark(available):''}
           <span class="schedule-brief-source" data-source="${esc(row.source)}">Csak ${esc(row.source)}</span>
           ${row.boxOnly?'<span class="schedule-brief-source" data-source="MűszakPro">BOX</span>':''}
@@ -433,35 +437,52 @@ function scheduleSelectFirstMatch() {
 
 let scheduleAttemptSequence=0;
 
-async function openScheduleLog(index) {
+function openScheduleLog(index) {
   const row = scheduleVisibleShifts(scheduleState.day).find(row=>row.id === scheduleState.selectedId);
   const person = (row?.visiblePeople || row?.people)?.[index];
   if (!person) return;
+  showScheduleShiftLog({person,date:scheduleState.day,warehouse:scheduleState.warehouse,time:row.time,
+    uncertain:row.uncertain,logAvailable:scheduleState.result.logAvailable});
+}
+
+async function showScheduleShiftLog({person,date,warehouse,time,uncertain,logAvailable,brief=false,box=false,available}){
   const set = (field,value) => { $('#schedule-log-'+field).textContent = value; };
   const timestamp = value => value && value.includes('T') ? c360Date(value) : value || 'Nincs rögzítve';
   set('title',person.name || 'Ismeretlen futár');
-  set('context',[person.id ? '#'+person.id : '',scheduleState.warehouse,
-    scheduleDayLabel.format(scheduleDate(scheduleState.day)),row.time].filter(Boolean).join(' · '));
-  set('hub-field',person.firstSeenAt ? 'Először látható a Hubban' : 'Felvezetés ideje');
-  set('hub-time',person.hub ? timestamp(person.assignedAt || person.firstSeenAt) : row.uncertain ? 'Ellenőrizendő' : 'Nincs felvezetve');
+  set('context',[person.id ? '#'+person.id : '',warehouse,
+    scheduleDayLabel.format(scheduleDate(date)),time].filter(Boolean).join(' · '));
+  set('hub-field',brief?'Beosztás ezen a kezdésen':person.firstSeenAt?'Először látható a Hubban':'Felvezetés ideje');
+  set('hub-time',person.hub ? (brief?'Felvezetve':timestamp(person.assignedAt || person.firstSeenAt)) :
+    uncertain?'Ellenőrizendő':'Nincs felvezetve');
   $('#schedule-log-hub-note').hidden = !person.firstSeenAt;
+  const capacity=$('#schedule-log-capacity');
+  capacity.hidden=!brief||!person.muszakpro;
+  capacity.textContent=available?'Ehhez a kezdéshez van szabad hely a Hubban.':'Ehhez a kezdéshez nincs szabad hely a Hubban.';
+  $('#schedule-log-muszakpro-section').hidden=brief&&!person.muszakpro;
+  $('#schedule-log-muszakpro-details').hidden=brief;
+  const source=$('#schedule-log-muszakpro-source');
+  source.hidden=!brief;
+  source.textContent=box?'BOX-foglalás. A rendszeres automatika kihagyja, célzott napi foglalással lehet megpróbálni.':'A műszak szerepel a MűszakPro-ban.';
   set('actor',person.log?.actor || 'Nincs rögzítve');
-  set('booked-at',person.log?.at ? timestamp(person.log.at) : scheduleState.result.logAvailable === false ?
-    'A napló nem elérhető' : person.muszakpro ? 'Nincs egyező naplóbejegyzés' : row.uncertain ? 'Ellenőrizendő' : 'Nincs foglalás');
+  set('booked-at',person.log?.at ? timestamp(person.log.at) : logAvailable === false ?
+    'A napló nem elérhető' : person.muszakpro ? 'Nincs egyező naplóbejegyzés' : uncertain ? 'Ellenőrizendő' : 'Nincs foglalás');
   const dialog=$('#schedule-booking-log');
   const section=$('#schedule-attempts'),body=$('#schedule-attempts-data');
   const sequence=++scheduleAttemptSequence;
-  section.hidden=!person.id||person.hub===person.muszakpro;
-  body.textContent=section.hidden?'':'Foglalási napló betöltése…';
-  dialog.showModal();
-  if(section.hidden)return;
+  section.hidden=person.hub===person.muszakpro||(!person.id&&!brief);
+  body.textContent=section.hidden?'':person.id?'Foglalási napló betöltése…':'Az eltéréshez nincs azonosított Courier ID, ezért a napló nem kereshető.';
+  if(!dialog.open)dialog.showModal();
+  if(section.hidden||!person.id)return;
   try{
-    const params=new URLSearchParams({date:scheduleState.day,warehouse:scheduleState.warehouse,courier:person.id,time:row.time});
-    const {attempts,partial}=await api('/api/schedule-booking-attempts?'+params);
+    const params=new URLSearchParams({date,warehouse,courier:person.id,time});
+    const {attempts,relatedAttempts=[],partial}=await api('/api/schedule-booking-attempts?'+params);
     if(sequence!==scheduleAttemptSequence||!dialog.open)return;
     body.innerHTML=(attempts.length?c360Table(['Rendszer','Próbálkozás ideje','Eredmény'],attempts.map(attempt=>[
       esc(attempt.source),timestamp(attempt.at),esc(attempt.message),
-    ])):'<p>Ehhez a műszakhoz nincs mentett robotpróbálkozás.</p>')+
+    ])):'<p>Ehhez a kezdéshez nincs naplózott foglalási próbálkozás.</p>')+
+      (brief&&relatedAttempts.length?`<h4>A futár más kezdései ugyanitt</h4>${c360Table(['Kezdés','Rendszer','Legutóbbi eredmény'],relatedAttempts.map(attempt=>[
+        esc(attempt.time),esc(attempt.source),esc(attempt.message),
+      ]))}`:'')+
       (partial?'<p>A napló egyik forrása átmenetileg nem elérhető.</p>':'');
   }catch(error){
     if(sequence===scheduleAttemptSequence&&dialog.open)body.textContent=error.message;
@@ -469,6 +490,13 @@ async function openScheduleLog(index) {
 }
 
 document.addEventListener('DOMContentLoaded',()=>{
+  $('#schedule-month-brief').addEventListener('click',event=>{
+    const button=event.target.closest('[data-schedule-brief-courier]');
+    if(!button)return;
+    const {scheduleBriefCourier:id,name,date,warehouse,time,source,box,available}=button.dataset;
+    showScheduleShiftLog({person:{id,name,hub:source==='Hub',muszakpro:source==='MűszakPro'},
+      date,warehouse,time,brief:true,box:box==='true',available:available==='true'});
+  });
   $('#schedule-month-open').addEventListener('click',()=>openSelectedScheduleMonthBrief());
   $('#schedule-month-brief-refresh').addEventListener('click',()=>{
     if(scheduleBriefMonth)openScheduleMonthBrief(scheduleBriefMonth,false,true).catch(()=>{});

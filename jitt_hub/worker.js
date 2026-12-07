@@ -3567,21 +3567,34 @@ export default {
         return jsonResponse({error:'A foglalási naplók jelenleg nem érhetők el.'},502);
       const reason=value=>{
         const text=key(value).toLowerCase();
+        if(text.includes('not on the roster of this dsp'))return 'A Hub elutasította a foglalást, mert a futárazonosító nincs a DSP névsorában.';
         if(text.includes('overlap'))return 'A foglalást műszakátfedés miatt elutasították.';
         if(text.includes('already_assigned'))return 'A rendszer szerint a futár már be volt osztva.';
+        if(text.includes('missing_exact_hub_block'))return 'Ehhez a kezdéshez nincs pontos Hub-műszak.';
+        if(text.includes('hub_block_not_open'))return 'A Hub-műszak zárva van.';
+        if(text.includes('no_free_slot'))return 'A Hub-műszakban nincs szabad hely.';
+        if(text.includes('hub_assignment_uncertain'))return 'A Hub nem igazolta vissza a foglalást.';
+        if(text.includes('hub_booking_not_started'))return 'A Hub-foglalás nem indult el.';
+        if(text.includes('courier_not_found')||text.includes('courier not found'))return 'A foglalási rendszer nem találta a futárt.';
         if(text.includes('invalid_shift_staffing_request')||text.includes('invalid shift staffing'))return 'A Kifli API érvénytelennek minősítette a beosztási kérést.';
         if(text.includes('no_exact')||text.includes('no_matching'))return 'Nem talált azonos kezdésű foglalható műszakot.';
         if(text.includes('api_booking_failed'))return 'A Kifli API hibát adott a foglalásnál.';
         return /^[a-z0-9_]{3,80}$/.test(text)?text:'A foglalás sikertelen, részletes ok nincs megjeleníthető formában.';
       };
       const attempts=[
-        ...(hub.value||[]).filter(row=>[row.muszakpro_shift_start,row.hub_slot_from].some(v=>scheduleTime(v)===time))
-          .map(row=>({source:'Kifli Hub',at:row.run_at||row.last_seen_at,message:reason(row.reason)})),
-        ...(giriton.value||[]).filter(row=>[row.shift_start,row.shift_text].some(v=>scheduleTime(v)===time))
-          .map(row=>({source:'Giriton',at:row.created_at,message:row.status==='GIRITON_COMPLETED'
+        ...(hub.value||[]).map(row=>({source:'Kifli Hub',at:row.run_at||row.last_seen_at,
+          time:scheduleTime(row.muszakpro_shift_start)||scheduleTime(row.hub_slot_from),message:reason(row.reason)})),
+        ...(giriton.value||[]).map(row=>({source:'Giriton',at:row.created_at,
+          time:scheduleTime(row.shift_start)||scheduleTime(row.shift_text),message:row.status==='GIRITON_COMPLETED'
             ?'A Giriton-foglalási lépés lefutott.':reason(row.message||row.status)})),
-      ];
-      return jsonResponse({attempts:attempts.sort((a,b)=>key(b.at).localeCompare(key(a.at))).slice(0,10),
+      ].sort((a,b)=>key(b.at).localeCompare(key(a.at)));
+      const otherTimes=new Map();
+      for(const row of attempts) {
+        const key=row.time+'|'+row.source;
+        if(row.time&&row.time!==time&&!otherTimes.has(key))otherTimes.set(key,row);
+      }
+      return jsonResponse({attempts:attempts.filter(row=>row.time===time).slice(0,10),
+        relatedAttempts:[...otherTimes.values()].slice(0,20),
         partial:hub.status==='rejected'||giriton.status==='rejected'});
     }
 
