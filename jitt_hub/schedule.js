@@ -239,6 +239,17 @@ function renderScheduleCourierCalendar() {
 let scheduleMonthBriefRequest=null;
 let scheduleBriefMonth=null;
 let scheduleBriefRefreshTimer;
+let scheduleBriefWarehouses=null;
+let scheduleBriefFilter='all';
+const scheduleBriefFilters=[
+  {id:'all',label:'Összes',free:true,match:()=>true},
+  {id:'free',label:'Szabad kezdések',free:true},
+  {id:'hub',label:'Csak Hub',match:row=>row.source==='Hub'},
+  {id:'muszakpro',label:'Csak MűszakPro',match:row=>row.source==='MűszakPro'&&!row.standbyOnly},
+  {id:'standby',label:'Tartalékos',match:row=>row.standby},
+  {id:'no-hub-shift',label:'Hub-műszak nélkül',match:row=>Array.isArray(row.hubShifts)&&row.hubShifts.length===0},
+  {id:'check',label:'Ellenőrizendő',match:row=>row.uncertain},
+];
 
 function queueScheduleMonthRefresh() {
   clearTimeout(scheduleBriefRefreshTimer);
@@ -252,12 +263,66 @@ function queueScheduleMonthRefresh() {
   },60000);
 }
 
+function renderScheduleMonthBrief(scrollTop=0){
+  const content=$('#schedule-month-brief-content');
+  const warehouses=scheduleBriefWarehouses;
+  const warehouseNames=['BUD1','BUD2'];
+  const daysByWarehouse=warehouseNames.map(name=>new Map(warehouses[name].map(day=>[day.date,day])));
+  const today=scheduleToday();
+  const futureDays=warehouseNames.flatMap(name=>warehouses[name].filter(day=>day.date>today));
+  const filters=$('#schedule-month-brief-filters');
+  const focused=filters.contains(document.activeElement)?document.activeElement.dataset.briefFilter:null;
+  filters.hidden=false;
+  filters.innerHTML=scheduleBriefFilters.map(({id,label,free,match})=>{
+    const count=futureDays.reduce((sum,day)=>sum+(free?day.free.length:0)+(match?day.differences.filter(match).length:0),0);
+    return `<button type="button" class="c360-button schedule-brief-filter" data-brief-filter="${id}" data-kind="${id}"
+      aria-pressed="${scheduleBriefFilter===id}" aria-controls="schedule-month-brief-content">
+      <span>${label}</span><strong>${nf.format(count)}</strong></button>`;
+  }).join('');
+  if(focused)filters.querySelector(`[data-brief-filter="${focused}"]`)?.focus({preventScroll:true});
+  const filter=scheduleBriefFilters.find(item=>item.id===scheduleBriefFilter);
+  const dates=[...new Set(futureDays.filter(day=>filter.id==='all'||(filter.free&&day.free.length)||
+    (filter.match&&day.differences.some(filter.match))).map(day=>day.date))].sort();
+  const renderDay=(day,date,warehouse,offered)=>{
+    const free=filter.free?day?.free||[]:[];
+    const rows=filter.match?day?.differences.filter(filter.match)||[]:[];
+    if(!free.length&&!rows.length)return `<p class="schedule-brief-empty">${filter.id==='all'?
+      'Nincs szabad kezdés vagy eltérés.':'Nincs találat ebben a raktárban.'}</p>`;
+    return `
+    ${free.length?`<h4>Szabad kezdések</h4><ul class="schedule-brief-slots">${free.map(row=>
+      `<li><b>${esc(row.time)}</b> <span>${nf.format(row.slots)} hely</span></li>`).join('')}</ul>`:''}
+    ${rows.length?`<h4>Hub–MűszakPro eltérések</h4><ul class="schedule-brief-differences">${rows.map(row=>
+      renderScheduleDifference(row,date,warehouse,offered,day.free.some(slot=>slot.time===row.time&&Number(slot.slots)>0))
+    ).join('')}</ul>`:''}
+  `;
+  };
+  content.innerHTML=
+    (dates.length?`<div class="schedule-brief-columns schedule-brief-head">${warehouseNames.map(name=>`<strong>${name}</strong>`).join('')}</div>
+    ${dates.map(date=>{
+      const offered=new Set();
+      return `<div class="schedule-brief-columns schedule-brief-day">
+      <h3>${esc(scheduleDayLabel.format(scheduleDate(date)))}</h3>
+      ${daysByWarehouse.map((days,index)=>{
+        const warehouse=warehouseNames[index], label=scheduleDayLabel.format(scheduleDate(date));
+        return `<section class="schedule-brief-warehouse" aria-label="${warehouse}">
+          <div class="schedule-brief-warehouse-tools"><p>${warehouse}</p>
+            <button type="button" class="c360-button" data-draft-date="${esc(date)}" data-draft-warehouse="${warehouse}"
+              aria-label="${esc(label)} · ${warehouse} szerkesztése" aria-haspopup="dialog">Szerkesztés</button>
+          </div>${renderDay(days.get(date),date,warehouse,offered)}</section>`;
+      }).join('')}
+    </div>`;
+    }).join('')}`:`<p>${filter.id==='all'?'A kiválasztott hónap hátralévő részére nincs beosztás.':'A kiválasztott szűrőhöz nincs találat.'}</p>`);
+  content.scrollTop=scrollTop;
+  renderScheduleBookingAttempts();
+}
+
 async function openScheduleMonthBrief(month, modal=false, force=false) {
   const dialog=$('#schedule-month-brief'),content=$('#schedule-month-brief-content');
   const refresh=$('#schedule-month-brief-refresh'),sources=$('#schedule-month-brief-sources');
   const refreshStatus=$('#schedule-month-brief-refresh-status');
   const sameMonth=dialog.open && scheduleBriefMonth===month;
   if(sameMonth&&!force)return;
+  if(scheduleBriefMonth!==month)scheduleBriefFilter='all';
   scheduleBriefMonth=month;
   const request={};
   scheduleMonthBriefRequest=request;
@@ -265,6 +330,8 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
   $('#schedule-month-brief-title').textContent=title;
   $('#schedule-month-dock-title').textContent=title;
   if(!sameMonth){
+    scheduleBriefWarehouses=null;
+    $('#schedule-month-brief-filters').hidden=true;
     sources.textContent='';
     content.textContent='';
   }
@@ -281,36 +348,8 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
     if(force)params.set('refresh','1');
     const {warehouses,generatedAt,boxLogAvailable,standbyAvailable,sourceUpdatedAt}=await api('/api/schedule-month-brief?'+params,{cache:'no-store'});
     if(scheduleMonthBriefRequest!==request||!dialog.open)return;
-    const warehouseNames=['BUD1','BUD2'];
-    const daysByWarehouse=warehouseNames.map(name=>new Map(warehouses[name].map(day=>[day.date,day])));
-    const today=scheduleToday();
-    const dates=[...new Set(daysByWarehouse.flatMap(days=>[...days.keys()]))].filter(date=>date>today).sort();
-    const renderDay=(day,date,warehouse,offered)=>day&&(day.free.length||day.differences.length)?`
-      ${day.free.length?`<h4>Szabad kezdések</h4><ul class="schedule-brief-slots">${day.free.map(row=>
-        `<li><b>${esc(row.time)}</b> <span>${nf.format(row.slots)} hely</span></li>`).join('')}</ul>`:''}
-      ${day.differences.length?`<h4>Hub–MűszakPro eltérések</h4><ul class="schedule-brief-differences">${day.differences.map(row=>
-        renderScheduleDifference(row,date,warehouse,offered,day.free.some(slot=>slot.time===row.time&&Number(slot.slots)>0))
-      ).join('')}</ul>`:''}
-    `:'<p class="schedule-brief-empty">Nincs szabad kezdés vagy eltérés.</p>';
-    const scrollTop=sameMonth?content.scrollTop:0;
-    content.innerHTML=
-      (dates.length?`<div class="schedule-brief-columns schedule-brief-head">${warehouseNames.map(name=>`<strong>${name}</strong>`).join('')}</div>
-      ${dates.map(date=>{
-        const offered=new Set();
-        return `<div class="schedule-brief-columns schedule-brief-day">
-        <h3>${esc(scheduleDayLabel.format(scheduleDate(date)))}</h3>
-        ${daysByWarehouse.map((days,index)=>{
-          const warehouse=warehouseNames[index], label=scheduleDayLabel.format(scheduleDate(date));
-          return `<section class="schedule-brief-warehouse" aria-label="${warehouse}">
-            <div class="schedule-brief-warehouse-tools"><p>${warehouse}</p>
-              <button type="button" class="c360-button" data-draft-date="${esc(date)}" data-draft-warehouse="${warehouse}"
-                aria-label="${esc(label)} · ${warehouse} szerkesztése" aria-haspopup="dialog">Szerkesztés</button>
-            </div>${renderDay(days.get(date),date,warehouse,offered)}</section>`;
-        }).join('')}
-      </div>`;
-      }).join('')}`:'<p>A kiválasztott hónap hátralévő részére nincs beosztás.</p>');
-    content.scrollTop=scrollTop;
-    renderScheduleBookingAttempts();
+    scheduleBriefWarehouses=warehouses;
+    renderScheduleMonthBrief(sameMonth?content.scrollTop:0);
     sources.textContent=[
       ['Összesítve',generatedAt],
       ['Hub-foglalások',sourceUpdatedAt?.hubBookings],
@@ -389,6 +428,9 @@ async function openSchedule(force=false) {
 function clearSchedule() {
   scheduleMonthBriefRequest=null;
   scheduleBriefMonth=null;
+  scheduleBriefWarehouses=null;
+  scheduleBriefFilter='all';
+  $('#schedule-month-brief-filters').hidden=true;
   $('#schedule-month-brief-refresh').disabled=false;
   $('#schedule-month-brief-sources').textContent='';
   $('#schedule-month-brief-refresh-status').textContent='';
@@ -505,6 +547,12 @@ async function showScheduleShiftLog({person,date,warehouse,time,uncertain,logAva
 }
 
 document.addEventListener('DOMContentLoaded',()=>{
+  $('#schedule-month-brief-filters').addEventListener('click',event=>{
+    const button=event.target.closest('[data-brief-filter]');
+    if(!button||!scheduleBriefWarehouses||scheduleBriefFilter===button.dataset.briefFilter)return;
+    scheduleBriefFilter=button.dataset.briefFilter;
+    renderScheduleMonthBrief();
+  });
   document.addEventListener('click',event=>{
     const button=event.target.closest('[data-schedule-brief-courier]');
     if(!button)return;

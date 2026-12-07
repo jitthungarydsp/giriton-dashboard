@@ -224,6 +224,17 @@
 #schedule-month-brief h2,#schedule-month-brief h3{margin:0}
 #schedule-month-brief header,#schedule-target-form header{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
 #schedule-month-brief-content{overflow:auto;min-height:0}
+#schedule-month-brief-filters{display:flex;flex-wrap:wrap;gap:.45rem}
+.schedule-brief-filter{display:flex;align-items:center;justify-content:space-between;gap:.6rem;min-height:2.35rem}
+.schedule-brief-filter strong{font-variant-numeric:tabular-nums;color:var(--blue)}
+.schedule-brief-filter[data-kind="free"] strong,.schedule-brief-filter[data-kind="no-hub-shift"] strong{color:#ace4c5}
+.schedule-brief-filter[data-kind="standby"] strong,.schedule-brief-filter[data-kind="check"] strong{color:#ffd69e}
+.schedule-brief-filter[aria-pressed="true"]{border-color:var(--blue);background:#252142;color:var(--ink)}
+.schedule-brief-filter:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media(max-width:600px){
+  #schedule-month-brief-filters{flex-wrap:nowrap;overflow-x:auto;padding:.2rem .15rem .4rem}
+  .schedule-brief-filter{flex:none}
+}
 .schedule-brief-freshness{color:var(--jitt-sub);font-size:.86rem}
 .schedule-brief-freshness p{margin:0}
 .schedule-brief-freshness p:empty,.schedule-brief-freshness:not(:has(p:not(:empty))){display:none}
