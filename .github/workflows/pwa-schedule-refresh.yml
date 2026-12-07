@@ -11,6 +11,10 @@ on:
         required: true
       warehouse_ids:
         required: true
+      migrate_capacity_history:
+        description: Apply the Hub capacity history migration before syncing
+        type: boolean
+        default: false
 concurrency:
   group: pwa-schedule-refresh-${{ inputs.warehouse_ids }}
   cancel-in-progress: false
@@ -54,6 +58,25 @@ jobs:
           assert set(os.environ['WAREHOUSE_IDS'].split(',')) <= {'1', '2'}, 'Invalid warehouses'
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f'days={days}\n')
+          PY
+      - name: Apply Hub capacity history migration
+        if: inputs.migrate_capacity_history
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL || secrets.SUPABASE_DB_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          from contextlib import closing
+          from pathlib import Path
+          import psycopg2
+
+          dsn = os.environ.get("DATABASE_URL", "").strip()
+          if not dsn:
+              raise SystemExit("Set DATABASE_URL or SUPABASE_DB_URL to apply the migration.")
+          with closing(psycopg2.connect(dsn, connect_timeout=15)) as conn:
+              conn.autocommit = True
+              with conn.cursor() as cursor:
+                  cursor.execute(Path("sql/courier_hub_shift_capacity_history.sql").read_text(encoding="utf-8"))
           PY
       - name: Authenticate Courier Hub
         run: |
