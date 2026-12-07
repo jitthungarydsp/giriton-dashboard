@@ -2609,6 +2609,47 @@ function buildScheduleWeek(warehouse, blocks, hub, bookings, logs, sheetRows = [
 const scheduleBriefRefreshes=new Map();
 const scheduleBriefNameVersion=10;
 
+function scheduleMonthRange(month) {
+  const start=month+'-01', next=new Date(start+'T00:00:00Z');
+  next.setUTCMonth(next.getUTCMonth()+1);
+  return {start,end:new Date(+next-86400000).toISOString().slice(0,10)};
+}
+
+const scheduleHubRefreshes=new Map();
+async function scheduleMonthHubRefresh(request,env) {
+  const url=new URL(request.url), month=key(url.searchParams.get('month'));
+  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvényes hónap szükséges.'},400);
+  const {start,end}=scheduleMonthRange(month);
+  if(request.method==='GET'){
+    const requestId=url.searchParams.get('requestId')||'';
+    const prefix='jitt-hub-'+month+'-';
+    if(!requestId.startsWith(prefix)||!/^[a-f0-9-]{36}$/.test(requestId.slice(prefix.length)))
+      return jsonResponse({error:'Érvénytelen frissítés.'},400);
+    const {scheduleHubRefreshJob}=await import('./functions/jobs-api.mjs');
+    return jsonResponse({hubRefresh:await scheduleHubRefreshJob(env,month,start,end,requestId)});
+  }
+  if(request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+  if(!request.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'JSON kérés szükséges.'},415);
+  const cacheKey=JSON.stringify([env.SUPABASE_URL,month]);
+  let pending=scheduleHubRefreshes.get(cacheKey);
+  if(!pending){
+    pending=(async()=>{
+      const headers=await courier360SharedHeaders(env);
+      const hubs=await Promise.all(['BUD1','BUD2'].map(warehouse=>readScheduleHubRange(headers,start,end,warehouse)));
+      if(hubs.every(Boolean)){
+        return buildScheduleMonthBrief(month,{...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY},{
+          blocks:hubs.flatMap(result=>result.blocks),bookings:hubs.flatMap(result=>result.bookings),fetchedAt:new Date().toISOString(),
+        });
+      }
+      const {scheduleHubRefreshJob}=await import('./functions/jobs-api.mjs');
+      return {hubRefresh:await scheduleHubRefreshJob(env,month,start,end)};
+    })().finally(()=>scheduleHubRefreshes.delete(cacheKey));
+    scheduleHubRefreshes.set(cacheKey,pending);
+  }
+  const result=await pending;
+  return jsonResponse(result,result.hubRefresh?202:200);
+}
+
 async function scheduleMonthBrief(request,env,executionContext) {
   const params=new URL(request.url).searchParams;
   const month=key(params.get('month')), force=params.get('refresh')==='1';
@@ -2860,7 +2901,7 @@ function addScheduleHubShifts(row,date,hubShifts) {
   return row;
 }
 
-async function buildScheduleMonthBrief(month,sources) {
+async function buildScheduleMonthBrief(month,sources,liveHub) {
   const start=month+'-01',end=new Date(start+'T00:00:00Z');
   end.setUTCMonth(end.getUTCMonth()+1);
   const windows=[];
@@ -2876,9 +2917,9 @@ async function buildScheduleMonthBrief(month,sources) {
     return chunks.flat();
   }
   const [blocks,hub,bookings,boxBookings,standby]=await Promise.all([
-    read('courier_hub_shift_blocks_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
+    liveHub?.blocks ?? read('courier_hub_shift_blocks_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',
       select:'id,work_date,dsp_id,warehouse_code,block_key,template_name,slot_from,assigned,free_slots,status,subscribe_locked,updated_at'}),
-    read('courier_hub_shift_bookings_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
+    liveHub?.bookings ?? read('courier_hub_shift_bookings_raw',{warehouse_code:'in.(BUD1,BUD2)',dsp_id:'eq.8',active:'eq.true',
       select:'work_date,dsp_id,warehouse_code,block_key,slot_from,shift_text,courier_id,courier_name,email,active,updated_at'}),
     read('bookings',{or:'(warehouse.ilike.BUD1*,warehouse.ilike.BUD2*)',
       select:'id,work_date,warehouse,shift_text,email,courier_id,courier_name,status,event_type,cancelled_at,created_at,updated_at'}),
@@ -2955,28 +2996,39 @@ async function buildScheduleMonthBrief(month,sources) {
     const time=rows.reduce((latest,row)=>Math.max(latest,Date.parse(row.updated_at)||0),0);
     return time?new Date(time).toISOString():null;
   };
-  const sourceUpdatedAt={hubBookings:latestUpdate(hub),hubCapacity:latestUpdate(blocks),
+  const sourceUpdatedAt={hubBookings:liveHub?.fetchedAt||latestUpdate(hub),hubCapacity:liveHub?.fetchedAt||latestUpdate(blocks),
     muszakproBookings:latestUpdate(bookings),muszakproBox:boxBookings?.updatedAt||null};
-  return {month,warehouses,boxLogAvailable,standbyAvailable:standby!==null,sourceUpdatedAt,nameVersion:scheduleBriefNameVersion,generatedAt:new Date().toISOString()};
+  return {month,warehouses,boxLogAvailable,standbyAvailable:standby!==null,sourceUpdatedAt,
+    hubLiveAt:liveHub?.fetchedAt,nameVersion:scheduleBriefNameVersion,generatedAt:new Date().toISOString()};
 }
 
 const scheduleCourierMonthReads=new Map();
 
 async function readScheduleDraftHubDay(env, date, warehouse) {
   const headers = await courier360SharedHeaders(env);
+  return readScheduleHubRange(headers,date,date,warehouse).catch(()=>null);
+}
+
+async function readScheduleHubRange(headers,start,end,warehouse) {
   const url = `https://courier-hub.kifli.hu/services/courier-hub-service/external/warehouses/${warehouse.slice(-1)}/dsps/8/shift-blocks?`+
-    new URLSearchParams({dateFrom:date,dateTo:date});
+    new URLSearchParams({dateFrom:start,dateTo:end});
+  let failed=false;
   for (const candidate of headers) {
     try {
       const response=await fetch(url,{headers:{accept:'application/json',...candidate},redirect:'error',signal:AbortSignal.timeout(5500)});
-      if(!response.ok)continue;
+      if(response.status===401||response.status===403)continue;
+      if(!response.ok)throw Error('Hub request failed');
       const payload=await response.json();
-      if(!Array.isArray(payload) || payload.some(row=>!row.blockKey || (row.date&&row.date!==date) || !Array.isArray(row.assignments)))continue;
+      if(!Array.isArray(payload))throw Error('Invalid Hub data');
       const blocks=[],bookings=[];
       for(const row of payload){
+        const date=row?.date||(start===end?start:'');
+        if(!row?.blockKey||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<start||date>end||!Array.isArray(row.assignments))
+          throw Error('Invalid Hub shift');
         const block={id:row.blockKey,block_key:row.blockKey,work_date:date,warehouse_code:warehouse,dsp_id:8,
           template_name:row.templateName,slot_from:row.slotFrom,slot_to:row.slotTo,status:row.status,
-          assigned:row.assigned,opened:row.opened,subscribe_locked:row.subscribeLocked};
+          assigned:row.assigned,opened:row.opened,subscribe_locked:row.subscribeLocked,
+          free_slots:row.opened!=null&&row.assigned!=null?Math.max(0,Number(row.opened)-Number(row.assigned)):null};
         blocks.push(block);
         for(const assignment of row.assignments){
           if(assignment.active===false||scheduleIsCancelled(assignment))continue;
@@ -2987,8 +3039,9 @@ async function readScheduleDraftHubDay(env, date, warehouse) {
         }
       }
       return {blocks,bookings};
-    }catch{}
+    }catch{failed=true;}
   }
+  if(failed)throw Error('Hub shifts unavailable');
   return null;
 }
 
@@ -3701,6 +3754,14 @@ export default {
       return jsonResponse({attempts:attempts.filter(row=>row.time===time).slice(0,10),
         relatedAttempts:[...otherTimes.values()].slice(0,20),
         partial:hub.status==='rejected'||giriton.status==='rejected'});
+    }
+
+    if(url.pathname==='/api/schedule-month-brief/hub-refresh'){
+      if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Csak GET vagy POST kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      try{return await scheduleMonthHubRefresh(request,env);}
+      catch(error){return jsonResponse({error:error.publicMessage||'Az élő Hub-adatok most nem tölthetők be.'},502);}
     }
 
     if (['/api/schedule-week','/api/schedule-courier-month','/api/schedule-month-brief','/api/schedule-booking-preview','/api/schedule-day-draft'].includes(url.pathname)) {

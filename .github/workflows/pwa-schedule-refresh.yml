@@ -62,6 +62,7 @@ jobs:
             --cache-file "$COURIER_HUB_AUTH_CACHE_FILE" \
             --debug-dir results/pwa-schedule-refresh/auth \
             --probe-path "/services/courier-hub-service/external/warehouses/$FIRST_WAREHOUSE/dsps/8/shift-blocks?dateFrom=$START_DATE&dateTo=$END_DATE"
+          python scripts/shared_courier_hub_session.py "$COURIER_HUB_AUTH_CACHE_FILE"
       - name: Download latest Hub shift blocks, bookings and subscribers
         run: |
           python scripts/sync_courier_hub_shift_blocks.py \

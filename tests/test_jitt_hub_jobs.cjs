@@ -18,6 +18,38 @@ const post = (jobsRequest, job, inputs = {}, requestOrigin = origin, scope) => {
   return jobsRequest(request, url, { JITT_HUB_GITHUB_TOKEN: 'test-token' }, respond);
 };
 
+test('monthly Hub refresh starts the scoped login job and follows only its run', async t => {
+  const { scheduleHubRefreshJob } = await import('../jitt_hub/functions/jobs-api.mjs');
+  const env = { JITT_HUB_GITHUB_TOKEN: 'test-token' };
+  const dispatches = [];
+  let runs = [];
+  t.mock.method(globalThis, 'fetch', async (value, options) => {
+    const url = new URL(value);
+    assert.match(url.pathname, /\/pwa-schedule-refresh\.yml\/(runs|dispatches)$/);
+    if (options.method === 'POST') {
+      dispatches.push(JSON.parse(options.body));
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ workflow_runs: runs });
+  });
+  const refresh = requestId => scheduleHubRefreshJob(env, '2026-02', '2026-02-01', '2026-02-28', requestId);
+  const first = await refresh();
+  assert.match(first.requestId, /^jitt-hub-2026-02-/);
+  assert.equal(first.status, 'queued');
+  assert.deepEqual(dispatches, [{ ref: 'main', inputs: {
+    request_id: first.requestId, start_date: '2026-02-01', end_date: '2026-02-28', warehouse_ids: '1,2',
+  } }]);
+  assert.deepEqual(await refresh(), first);
+  runs = [{ display_title: 'PWA Hub refresh ' + first.requestId, status: 'in_progress' }];
+  assert.equal((await refresh()).status, 'in_progress');
+  assert.equal(dispatches.length, 1);
+  runs[0].status = 'completed';
+  runs[0].conclusion = 'success';
+  assert.equal((await refresh(first.requestId)).conclusion, 'success');
+  assert.equal((await refresh('different')).status, 'queued');
+  assert.equal(dispatches.length, 1);
+});
+
 test('job catalog, validated dispatch, exact run receipt and status', async t => {
   const { jobsRequest } = await import('../jitt_hub/functions/jobs-api.mjs');
   const calls = [];

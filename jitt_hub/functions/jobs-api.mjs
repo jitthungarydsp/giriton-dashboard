@@ -160,6 +160,35 @@ function githubError(error, { write = false, dispatchSent = false } = {}) {
     `A GitHub Actions futásai most nem olvashatók (${reason}).`;
 }
 
+const recentHubRefreshes=new Map();
+export async function scheduleHubRefreshJob(env,month,start,end,requestId) {
+  const token=String(env.JITT_HUB_GITHUB_TOKEN||'').trim();
+  if(!token)throw Object.assign(new Error('Missing Actions token'),{publicMessage:'A Hub-szinkron indításához szükséges GitHub Actions-kapcsolat nincs beállítva.'});
+  const path=workflowPath(catalogById.get('pwa-schedule-refresh'));
+  const title='PWA Hub refresh ';
+  const prefix=title+'jitt-hub-'+month+'-';
+  const response=(id,run)=>({requestId:id,status:run?.status||'queued',conclusion:run?.conclusion||null});
+  let dispatchSent=false;
+  try{
+    const {workflow_runs:runs=[]}=await githubRequest(token,path+'/runs?branch=main&event=workflow_dispatch&per_page=50');
+    if(requestId)return response(requestId,runs.find(run=>run.display_title===title+requestId));
+    const active=runs.find(run=>run.status!=='completed'&&run.display_title?.startsWith(prefix));
+    if(active)return response(active.display_title.slice(title.length),active);
+    const previous=recentHubRefreshes.get(month);
+    if(previous&&Date.now()<previous.until&&!runs.some(run=>run.display_title===title+previous.id))return response(previous.id);
+    const id=prefix.slice(title.length)+crypto.randomUUID();
+    dispatchSent=true;
+    await githubRequest(token,path+'/dispatches',{ref:'main',inputs:{
+      request_id:id,start_date:start,end_date:end,warehouse_ids:'1,2',
+    }});
+    for(const [key,refresh] of recentHubRefreshes)if(Date.now()>=refresh.until)recentHubRefreshes.delete(key);
+    recentHubRefreshes.set(month,{id,until:Date.now()+45000});
+    return response(id);
+  }catch(error){
+    throw Object.assign(error,{publicMessage:githubError(error,{write:dispatchSent,dispatchSent})});
+  }
+}
+
 async function workflowSummary(token, entry, runs) {
   const lastSuccess = runs.find(run => run.conclusion === 'success') ||
     (runs.length && (await githubRequest(token, workflowPath(entry) +

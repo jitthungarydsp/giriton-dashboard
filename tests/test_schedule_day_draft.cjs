@@ -26,11 +26,13 @@ test('weekly and monthly views open the same day draft without saving changes', 
       let manualConfirmed=false;
       let standaloneNote=false;
       let failMonthRefresh=false;
+      let hubJobFallback=false;
       page.on('pageerror',error=>errors.push(error.message));
       await page.route('https://hub.test/**',async route=>{
         const request = route.request(), url = new URL(request.url());
         const reply = (json,status=200) => route.fulfill({status,json});
-        if(request.method()!=='GET')writes.push(request.method()+' '+url.pathname);
+        const hubRefreshPath='/api/schedule-month-brief/hub-refresh';
+        if(request.method()!=='GET'&&url.pathname!==hubRefreshPath)writes.push(request.method()+' '+url.pathname);
         if(url.pathname==='/api/me')return reply({user:{role:'admin',email:'test@example.test'}});
         if(url.pathname==='/api/courier-attendance')return reply({date:'2026-12-03',couriers:[]});
         if(url.pathname==='/api/courier-reki'){
@@ -42,13 +44,22 @@ test('weekly and monthly views open the same day draft without saving changes', 
           '2026-12-04':{assigned:[{plate:'TEST456',warehouses:['BUD2']}],unassigned:[],missingWarehouses:[]},
         }});
         if(url.pathname==='/api/schedule-week')return reply({days:{},warehouse:'BUD2',daySummary:{},capacity:{}});
-        if(url.pathname==='/api/schedule-month-brief'){
-          if(url.searchParams.get('refresh')==='1'){
+        if(url.pathname===hubRefreshPath&&hubJobFallback){
+          const requestId='jitt-hub-2026-12-test';
+          if(request.method()==='POST')return reply({hubRefresh:{requestId,status:'queued'}},202);
+          assert.equal(url.searchParams.get('requestId'),requestId);
+          return reply({hubRefresh:{requestId,status:'completed',conclusion:'success'}});
+        }
+        if(url.pathname==='/api/schedule-month-brief'||url.pathname===hubRefreshPath){
+          if(url.pathname===hubRefreshPath)assert.equal(request.method(),'POST');
+          if(url.searchParams.get('refresh')==='1'||url.pathname===hubRefreshPath){
             monthRefreshes++;
             if(failMonthRefresh)return reply({error:'Fixture unavailable'},502);
           }
           return reply({generatedAt:monthRefreshes?'2026-12-03T08:32:00Z':'2026-12-03T08:30:00Z',
-            sourceUpdatedAt:{hubBookings:'2026-12-03T08:25:00Z',muszakproBookings:'2026-12-03T08:27:00Z'},
+            hubLiveAt:url.pathname===hubRefreshPath?'2026-12-03T08:32:00Z':undefined,
+            sourceUpdatedAt:{hubBookings:url.pathname===hubRefreshPath?'2026-12-03T08:32:00Z':'2026-12-03T08:25:00Z',
+              muszakproBookings:'2026-12-03T08:27:00Z'},
             warehouses:{BUD1:[{date,free:[{time:'06:00',slots:1}],differences:[
             {name:'Teszt Anna',courierId:'123',source:'MűszakPro',time:'06:00',hubShifts:[]},
             {name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00',boxOnly:true,
@@ -143,14 +154,28 @@ test('weekly and monthly views open the same day draft without saving changes', 
       const freeFilter=filters.getByRole('button',{name:'Szabad kezdések 1'});
       const standbyFilter=filters.getByRole('button',{name:'Tartalékos 1',exact:true});
       const allFilter=filters.getByRole('button',{name:'Összes 4'});
+      const differencesRows=month.locator('.schedule-brief-differences li');
+      const freeSlots=month.locator('.schedule-brief-slots li');
       await freeFilter.click();
       assert.equal(await freeFilter.getAttribute('aria-pressed'),'true');
-      assert.equal(await month.locator('.schedule-brief-differences li').count(),0);
+      assert.equal(await differencesRows.count(),0);
       await standbyFilter.click();
-      assert.equal(await month.locator('.schedule-brief-differences li').count(),1);
+      assert.equal(await freeFilter.getAttribute('aria-pressed'),'true');
+      assert.equal(await standbyFilter.getAttribute('aria-pressed'),'true');
+      assert.equal(await freeSlots.count(),1);
+      assert.equal(await differencesRows.count(),1);
       assert.equal(await standbyRow.isVisible(),true);
+      await freeFilter.click();
+      assert.equal(await freeSlots.count(),0);
+      assert.equal(await standbyFilter.getAttribute('aria-pressed'),'true');
+      await standbyFilter.click();
+      assert.equal(await allFilter.getAttribute('aria-pressed'),'true');
       await filters.getByRole('button',{name:'Csak Hub 0'}).click();
-      await month.getByText('A kiválasztott szűrőhöz nincs találat.').waitFor();
+      await month.getByText('Nincs találat a kijelölt szűrők alapján.').waitFor();
+      await allFilter.click();
+      await filters.getByRole('button',{name:'Csak MűszakPro 2'}).click();
+      await filters.getByRole('button',{name:'Hub-műszak nélkül 1'}).click();
+      assert.equal(await differencesRows.count(),2);
       await allFilter.click();
       assert.match(await freshness.textContent(),/Összesítve.*09:30.*Hub-foglalások.*09:25.*MűszakPro foglalások.*09:27/);
       await month.getByRole('button',{name:'Teszt Anna',exact:true}).click();
@@ -173,10 +198,22 @@ test('weekly and monthly views open the same day draft without saving changes', 
       assert.match(await freshness.textContent(),/Összesítve.*09:30/);
       failMonthRefresh=false;
       await standbyFilter.click();
+      await freeFilter.click();
       await refresh.click();
       await freshness.getByText(/Összesítve.*09:32/).waitFor();
+      await month.getByRole('status').getByText(/közvetlenül a Hubból frissültek/).waitFor();
       assert.equal(monthRefreshes,2);
       assert.equal(await standbyFilter.getAttribute('aria-pressed'),'true');
+      assert.equal(await freeFilter.getAttribute('aria-pressed'),'true');
+      hubJobFallback=true;
+      await refresh.click();
+      await month.getByRole('status').getByText(/A Hub-szinkron ütemezve/).waitFor();
+      await page.clock.fastForward(15001);
+      await freshness.getByText(/Összesítve.*09:32/).waitFor();
+      await page.waitForFunction(()=>!document.querySelector('#schedule-month-brief-refresh').disabled);
+      assert.equal(monthRefreshes,3);
+      assert.equal(await freeFilter.getAttribute('aria-pressed'),'true');
+      hubJobFallback=false;
       await allFilter.click();
       await open.click();
       const zone=id=>editor.locator(`[data-draft-zone="${id}"]`);

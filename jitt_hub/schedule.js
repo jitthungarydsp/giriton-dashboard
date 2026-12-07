@@ -240,7 +240,8 @@ let scheduleMonthBriefRequest=null;
 let scheduleBriefMonth=null;
 let scheduleBriefRefreshTimer;
 let scheduleBriefWarehouses=null;
-let scheduleBriefFilter='all';
+let scheduleBriefHubLiveAt;
+const scheduleBriefSelectedFilters=new Set();
 const scheduleBriefFilters=[
   {id:'all',label:'Összes',free:true,match:()=>true},
   {id:'free',label:'Szabad kezdések',free:true},
@@ -272,21 +273,24 @@ function renderScheduleMonthBrief(scrollTop=0){
   const futureDays=warehouseNames.flatMap(name=>warehouses[name].filter(day=>day.date>today));
   const filters=$('#schedule-month-brief-filters');
   const focused=filters.contains(document.activeElement)?document.activeElement.dataset.briefFilter:null;
+  const showAll=scheduleBriefSelectedFilters.size===0;
+  const selectedFilters=scheduleBriefFilters.filter(({id})=>scheduleBriefSelectedFilters.has(id));
+  const showFree=showAll||selectedFilters.some(filter=>filter.free);
+  const matchesRow=row=>showAll||selectedFilters.some(filter=>filter.match?.(row));
   filters.hidden=false;
   filters.innerHTML=scheduleBriefFilters.map(({id,label,free,match})=>{
     const count=futureDays.reduce((sum,day)=>sum+(free?day.free.length:0)+(match?day.differences.filter(match).length:0),0);
     return `<button type="button" class="c360-button schedule-brief-filter" data-brief-filter="${id}" data-kind="${id}"
-      aria-pressed="${scheduleBriefFilter===id}" aria-controls="schedule-month-brief-content">
+      aria-pressed="${id==='all'?showAll:scheduleBriefSelectedFilters.has(id)}" aria-controls="schedule-month-brief-content">
       <span>${label}</span><strong>${nf.format(count)}</strong></button>`;
   }).join('');
   if(focused)filters.querySelector(`[data-brief-filter="${focused}"]`)?.focus({preventScroll:true});
-  const filter=scheduleBriefFilters.find(item=>item.id===scheduleBriefFilter);
-  const dates=[...new Set(futureDays.filter(day=>filter.id==='all'||(filter.free&&day.free.length)||
-    (filter.match&&day.differences.some(filter.match))).map(day=>day.date))].sort();
+  const dates=[...new Set(futureDays.filter(day=>showAll||(showFree&&day.free.length)||
+    day.differences.some(matchesRow)).map(day=>day.date))].sort();
   const renderDay=(day,date,warehouse,offered)=>{
-    const free=filter.free?day?.free||[]:[];
-    const rows=filter.match?day?.differences.filter(filter.match)||[]:[];
-    if(!free.length&&!rows.length)return `<p class="schedule-brief-empty">${filter.id==='all'?
+    const free=showFree?day?.free||[]:[];
+    const rows=day?.differences.filter(matchesRow)||[];
+    if(!free.length&&!rows.length)return `<p class="schedule-brief-empty">${showAll?
       'Nincs szabad kezdés vagy eltérés.':'Nincs találat ebben a raktárban.'}</p>`;
     return `
     ${free.length?`<h4>Szabad kezdések</h4><ul class="schedule-brief-slots">${free.map(row=>
@@ -311,26 +315,53 @@ function renderScheduleMonthBrief(scrollTop=0){
           </div>${renderDay(days.get(date),date,warehouse,offered)}</section>`;
       }).join('')}
     </div>`;
-    }).join('')}`:`<p>${filter.id==='all'?'A kiválasztott hónap hátralévő részére nincs beosztás.':'A kiválasztott szűrőhöz nincs találat.'}</p>`);
+    }).join('')}`:`<p>${showAll?'A kiválasztott hónap hátralévő részére nincs beosztás.':'Nincs találat a kijelölt szűrők alapján.'}</p>`);
   content.scrollTop=scrollTop;
   renderScheduleBookingAttempts();
 }
 
-async function openScheduleMonthBrief(month, modal=false, force=false) {
+async function refreshScheduleMonthHub(month,isCurrent,status) {
+  const path='/api/schedule-month-brief/hub-refresh?'+new URLSearchParams({month});
+  const result=await api(path,{method:'POST',body:'{}',cache:'no-store'});
+  if(!isCurrent())return null;
+  const requestId=result.hubRefresh?.requestId;
+  if(!requestId)return result;
+  const deadline=Date.now()+32*60000;
+  const statusPath=path+'&'+new URLSearchParams({requestId});
+  status.textContent='Nincs használható mentett Hub-munkamenet. A Hub-szinkron ütemezve.';
+  while(isCurrent()&&Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,15000));
+    if(!isCurrent())return null;
+    const {hubRefresh}=await api(statusPath,{cache:'no-store'});
+    if(!isCurrent())return null;
+    if(hubRefresh.status==='completed'){
+      if(hubRefresh.conclusion!=='success')throw Error('A Hub-szinkron sikertelenül fejeződött be.');
+      return api('/api/schedule-month-brief?'+new URLSearchParams({month,refresh:'1'}),{cache:'no-store'});
+    }
+    if(isCurrent())status.textContent=hubRefresh.status==='in_progress'?
+      'A Hub-szinkron folyamatban van.':'A Hub-szinkron indításra vár.';
+  }
+  if(isCurrent())throw Error('A Hub-szinkron még nem fejeződött be.');
+  return null;
+}
+
+async function openScheduleMonthBrief(month, modal=false, force=false, liveRefresh=false) {
   const dialog=$('#schedule-month-brief'),content=$('#schedule-month-brief-content');
   const refresh=$('#schedule-month-brief-refresh'),sources=$('#schedule-month-brief-sources');
   const refreshStatus=$('#schedule-month-brief-refresh-status');
   const sameMonth=dialog.open && scheduleBriefMonth===month;
   if(sameMonth&&!force)return;
-  if(scheduleBriefMonth!==month)scheduleBriefFilter='all';
+  if(scheduleBriefMonth!==month)scheduleBriefSelectedFilters.clear();
   scheduleBriefMonth=month;
   const request={};
   scheduleMonthBriefRequest=request;
+  const isCurrent=()=>scheduleMonthBriefRequest===request&&dialog.open;
   const title='Havi beosztás · '+scheduleMonthLabel.format(scheduleDate(month+'-01'));
   $('#schedule-month-brief-title').textContent=title;
   $('#schedule-month-dock-title').textContent=title;
   if(!sameMonth){
     scheduleBriefWarehouses=null;
+    scheduleBriefHubLiveAt=null;
     $('#schedule-month-brief-filters').hidden=true;
     sources.textContent='';
     content.textContent='';
@@ -346,8 +377,15 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
   try{
     const params=new URLSearchParams({month});
     if(force)params.set('refresh','1');
-    const {warehouses,generatedAt,boxLogAvailable,standbyAvailable,sourceUpdatedAt}=await api('/api/schedule-month-brief?'+params,{cache:'no-store'});
-    if(scheduleMonthBriefRequest!==request||!dialog.open)return;
+    const result=liveRefresh?await refreshScheduleMonthHub(month,isCurrent,refreshStatus):
+      await api('/api/schedule-month-brief?'+params,{cache:'no-store'});
+    if(!result||!isCurrent())return;
+    const {warehouses,generatedAt,boxLogAvailable,standbyAvailable,sourceUpdatedAt,hubLiveAt}=result;
+    if(!liveRefresh&&scheduleBriefHubLiveAt&&(Date.parse(sourceUpdatedAt?.hubCapacity)||0)<Date.parse(scheduleBriefHubLiveAt)){
+      refreshStatus.textContent='';
+      return;
+    }
+    scheduleBriefHubLiveAt=hubLiveAt;
     scheduleBriefWarehouses=warehouses;
     renderScheduleMonthBrief(sameMonth?content.scrollTop:0);
     sources.textContent=[
@@ -358,12 +396,13 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
       ['MűszakPro BOX',sourceUpdatedAt?.muszakproBox],
     ].filter(([,at])=>at).map(([label,at])=>label+' '+c360Date(at)).join(' · ');
     refreshStatus.textContent=[
+      hubLiveAt?'A Hub-foglalások és a szabad helyek közvetlenül a Hubból frissültek.':'',
       boxLogAvailable===false?'A MűszakPro BOX-adatai most nem ellenőrizhetők teljes körűen.':'',
       standbyAvailable===false?'A MűszakPro-tartalékosok listája most nem tölthető be.':'',
     ].filter(Boolean).join(' ');
   }catch(error){
     if(scheduleMonthBriefRequest===request&&dialog.open){
-      refreshStatus.textContent=sameMonth?'A frissítés nem sikerült. A korábbi összesítő maradt a képernyőn.':
+      refreshStatus.textContent=sameMonth?`A frissítés nem sikerült. ${liveRefresh&&error.message?error.message+' ':''}A korábbi összesítő maradt a képernyőn.`:
         (error.message||'A havi beosztás nem tölthető be.');
       if(sameMonth)throw error;
     }
@@ -429,7 +468,7 @@ function clearSchedule() {
   scheduleMonthBriefRequest=null;
   scheduleBriefMonth=null;
   scheduleBriefWarehouses=null;
-  scheduleBriefFilter='all';
+  scheduleBriefSelectedFilters.clear();
   $('#schedule-month-brief-filters').hidden=true;
   $('#schedule-month-brief-refresh').disabled=false;
   $('#schedule-month-brief-sources').textContent='';
@@ -549,8 +588,14 @@ async function showScheduleShiftLog({person,date,warehouse,time,uncertain,logAva
 document.addEventListener('DOMContentLoaded',()=>{
   $('#schedule-month-brief-filters').addEventListener('click',event=>{
     const button=event.target.closest('[data-brief-filter]');
-    if(!button||!scheduleBriefWarehouses||scheduleBriefFilter===button.dataset.briefFilter)return;
-    scheduleBriefFilter=button.dataset.briefFilter;
+    if(!button||!scheduleBriefWarehouses)return;
+    const id=button.dataset.briefFilter;
+    if(id==='all'){
+      if(!scheduleBriefSelectedFilters.size)return;
+      scheduleBriefSelectedFilters.clear();
+    }else if(!scheduleBriefSelectedFilters.delete(id)){
+      scheduleBriefSelectedFilters.add(id);
+    }
     renderScheduleMonthBrief();
   });
   document.addEventListener('click',event=>{
@@ -562,7 +607,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   });
   $('#schedule-month-open').addEventListener('click',()=>openSelectedScheduleMonthBrief());
   $('#schedule-month-brief-refresh').addEventListener('click',()=>{
-    if(scheduleBriefMonth)openScheduleMonthBrief(scheduleBriefMonth,false,true).catch(()=>{});
+    if(scheduleBriefMonth)openScheduleMonthBrief(scheduleBriefMonth,false,true,true).catch(()=>{});
   });
   $('#schedule-month').addEventListener('change',event=>{
     const month=event.target.value;

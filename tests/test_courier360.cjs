@@ -354,6 +354,36 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.equal(standbyRows[0].time,'14:30');
   assert.equal(standbyRows[0].courierId,'9996');
   assert.equal(standbyRows[0].standbyOnly,true);
+  const liveCalls=[];
+  c.fetch=async (value,options)=>{
+    const url=new URL(value);
+    if(url.hostname==='storage.example.test')return Response.json({
+      headers:{Cookie:'expired-fixture'},backupHeaders:{Cookie:'valid-fixture'},
+    });
+    assert.equal(url.hostname,'courier-hub.kifli.hu');
+    assert.equal(url.searchParams.get('dateFrom'),'2026-12-01');
+    assert.equal(url.searchParams.get('dateTo'),'2026-12-31');
+    const warehouse=url.pathname.includes('/warehouses/1/')?'BUD1':'BUD2';
+    liveCalls.push([warehouse,options.headers.cookie]);
+    if(options.headers.cookie==='expired-fixture')return new Response(null,{status:401});
+    return Response.json(warehouse==='BUD1'?[{date:bookingDate,blockKey:'live',slotFrom:'08:15',opened:2,assigned:1,status:'OPEN',
+      assignments:[{courierId:9996},{courierId:10033,active:false}]}]:[]);
+  };
+  const liveUrl='https://test/api/schedule-month-brief/hub-refresh?month=2026-12';
+  const callLive=origin=>c.scheduleMonthHubRefresh(new Request(liveUrl,{
+    method:'POST',headers:{origin,'content-type':'application/json'},body:'{}',
+  }),storageEnv);
+  assert.equal((await callLive('https://unrelated.test')).status,403);
+  assert.equal(liveCalls.length,0);
+  const liveResponse=await callLive('https://test');
+  assert.equal(liveResponse.status,200);
+  const liveBrief=await liveResponse.json();
+  assert.equal(liveCalls.length,4);
+  assert.equal(liveBrief.sourceUpdatedAt.hubBookings,liveBrief.hubLiveAt);
+  assert.equal(liveBrief.sourceUpdatedAt.hubCapacity,liveBrief.hubLiveAt);
+  assert.deepEqual(liveBrief.warehouses.BUD1[0].free,[{id:'live',time:'08:15',slots:1}]);
+  assert.deepEqual(liveBrief.warehouses.BUD1[0].differences.filter(row=>row.source==='Hub').map(row=>row.courierId),['9996']);
+  assert.equal(liveBrief.warehouses.BUD2.length,0);
   const readBrief=c.buildScheduleMonthBrief;
   const nameVersion=vm.runInContext('scheduleBriefNameVersion',c);
   let rebuilt=0, cacheReads=0;
