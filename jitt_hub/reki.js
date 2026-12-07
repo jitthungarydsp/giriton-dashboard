@@ -172,7 +172,7 @@ function renderRekiGoogleForm(root,row,dates){
     <label>Route ID / Cargo ID<input name="route_id" maxlength="500" value="${esc(route)}"${route?' readonly':''}></label>
     <label>Rendszám<input name="license_plate" maxlength="30"></label>
     <label>Google-űrlap szövege<textarea name="description" rows="6" minlength="5" maxlength="20000" required>${esc(description)}</textarea></label>
-    <p>A beküldést a Google-űrlapon kell elvégezni. A Hub csak visszaigazolt továbbítást jelöl elküldöttnek.</p>
+    <p>A beküldést a Google-űrlapon kell elvégezni.</p>
     <button class="c360-button">Előtöltött űrlap megnyitása</button>
     <p data-reki-google-result role="status"></p>
   </form>`;
@@ -229,6 +229,10 @@ function renderRekiCase(row, refresh){
       </div>
     </form>`:''}
     ${(recorded&&state==='open'||canRecord)&&row.message?.trim()?`<button type="button" class="c360-button" data-reki-google aria-expanded="false">Továbbítás Google-űrlapon</button><div data-reki-google-form hidden></div>`:''}
+    ${recorded&&(state==='open'||['prepared','uncertain'].includes(rekiDelivery(row)))?`<form class="reki-management" data-reki-confirm-google>
+      <label><span><input type="checkbox" required> A Google-űrlap visszaigazolta a beküldést.</span></label>
+      <button class="c360-button">Beküldés rögzítése</button>
+    </form>`:''}
     ${recorded&&state==='open'?`<button type="button" class="c360-button" data-reki-action="draft">Robotos továbbítás előkészítése</button><div data-reki-draft></div>`:''}
     <p data-reki-result role="status"></p>`;
   const status=root.querySelector('[data-reki-result]');
@@ -265,6 +269,10 @@ function renderRekiCase(row, refresh){
     root.querySelector('[data-reki-result]').textContent=message;
   };
   const withSaved=item=>({...row,...item,message:row.message||item.message});
+  root.querySelector('[data-reki-confirm-google]')?.addEventListener('submit',event=>{
+    event.preventDefault();
+    run('confirm-google',{},result=>showSaved(withSaved(result.item),'A reklamáció továbbítottként rögzítve.'));
+  });
   root.querySelector('[data-reki-action="record"]')?.addEventListener('click',()=>run('record',{},result=>
     showSaved({...withSaved(result.item), signalTopic:row.topic},'A reklamáció megnyílt kezelésre.')));
   root.querySelector('.reki-management')?.addEventListener('submit',event=>{

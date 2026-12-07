@@ -23,6 +23,7 @@ test('weekly and monthly views open the same day draft without saving changes', 
       page.setDefaultTimeout(4500);
       const writes = [], reads = [], errors = [], submitted = [];
       let monthRefreshes=0;
+      let manualConfirmed=false;
       let failMonthRefresh=false;
       page.on('pageerror',error=>errors.push(error.message));
       await page.route('https://hub.test/**',async route=>{
@@ -64,7 +65,7 @@ test('weekly and monthly views open the same day draft without saving changes', 
           roster:{rows:[{courier_id:123,courier_name:'Teszt Anna'},{courier_id:456,courier_name:'Teszt Béla'}]},
           workflows:{rows:[{courier_id:123,period_start:'2026-11-01',dashboard_status_label:'Elszámolás elfogadásra vár'}]},
           settlement:{rows:[{id:'settlement-a',courier_id:123,status:'open',document_type:'settlement',document_month:'2026-11-01'}]},
-          quality:{rows:[{id:'quality-a',courier_id:123,courier_name:'Teszt Anna',topic:'uncleanedTimeWindowLate',status:'open',
+          quality:{rows:manualConfirmed?[]:[{id:'quality-a',courier_id:123,courier_name:'Teszt Anna',topic:'uncleanedTimeWindowLate',status:'open',
             message:'Autót kellett cserélnem a túra közben.',affected_items:[{date:'2026-11-29',routeId:'1623474'}]}]},
           advances:{rows:[{courier_id:123,courier_name:'Teszt Anna',status:'requested',start_date:'2026-12-01',requested_amount_huf:15000}]},
           shifts:{rows:[
@@ -74,6 +75,10 @@ test('weekly and monthly views open the same day draft without saving changes', 
         if(url.pathname==='/api/hub-quality'){
           const action=request.postDataJSON();
           assert.equal(action.id,'quality-a');
+          if(action.operation==='confirm-google'){
+            manualConfirmed=true;
+            return reply({ok:true,item:{status:'forwarded',forwarded_at:'2026-12-07T10:00:00Z'}});
+          }
           if(action.operation==='draft')return reply({formPayload:{category:'Túra alatti késés',route_id:'1623474',
             license_plate:'',description:'Autót kellett cserélnem a túra közben.'},categories:['Túra alatti késés','Jármű']});
           if(action.operation==='approve'){
@@ -275,6 +280,12 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await complaint.getByRole('button',{name:'Továbbítás a Google-űrlap robotnak'}).click();
       await complaint.getByText('A robot átvette a reklamációt.').waitFor();
       await complaint.getByRole('button',{name:'Ablak bezárása'}).click();
+      await details.getByRole('button',{name:'Reklamáció megnyitása',exact:true}).last().click();
+      await complaint.getByRole('checkbox',{name:'A Google-űrlap visszaigazolta a beküldést.'}).check();
+      await complaint.getByRole('button',{name:'Beküldés rögzítése'}).click();
+      await complaint.getByText('A reklamáció továbbítottként rögzítve.').waitFor();
+      await complaint.getByRole('button',{name:'Ablak bezárása'}).click();
+      await annaRow.locator('td').nth(2).locator('[data-status="clear"]').waitFor();
       assert.match(await details.textContent(),/Előlegigény elbírálásra vár/);
       await roster.locator('[data-daily-sort="name"]').click();
       assert.equal(await details.isVisible(),true);
@@ -324,7 +335,7 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await nav.getByRole('button',{name:'360 Car',exact:true}).click();
       await page.locator('.car360-calendar-scroll').waitFor();
       assert.equal(await views.isVisible(),false);
-      assert.deepEqual(writes,['POST /api/jobs','POST /api/hub-quality','POST /api/hub-quality','POST /api/hub-quality']);
+      assert.deepEqual(writes,['POST /api/jobs','POST /api/hub-quality','POST /api/hub-quality','POST /api/hub-quality','POST /api/hub-quality']);
       assert.deepEqual(errors,[]);
       await page.close();
     }

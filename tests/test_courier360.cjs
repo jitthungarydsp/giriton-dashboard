@@ -46,6 +46,29 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.deepEqual([...quality.map(row=>row.id)].sort(),['courier','linked','signal:note:2','validated']);
   assert.equal(quality.find(row=>row.id==='linked').message,'Friss futárszöveg');
   assert.equal(quality.find(row=>row.id==='validated').textSource,'hub');
+  const originalFetch=c.fetch;
+  const manualId='03ff00ef-3966-4258-98e6-0a1a026c5aaaa';
+  let manualCase={id:manualId,status:'open'};
+  let recorded=0;
+  c.supabaseFetch=async()=>[manualCase];
+  c.fetch=async(url,settings)=>{
+    assert.match(url,/\/rpc\/pwa_manage_quality_complaint$/);
+    const body=JSON.parse(settings.body);
+    assert.equal(body.p_id,manualId);
+    assert.equal(body.p_action,'forward');
+    assert.equal(body.p_actor,'Teszt ügykezelő');
+    manualCase={id:manualId,status:'forwarded',forwarded_at:'2026-12-07T10:00:00Z'};
+    recorded++;
+    return Response.json([manualCase]);
+  };
+  const manualEnv={SUPABASE_URL:'https://test',SUPABASE_READ_KEY:'fixture'};
+  assert.equal((await c.confirmHubGoogleSubmission(manualEnv,manualId,'Teszt ügykezelő')).status,200);
+  assert.equal((await c.confirmHubGoogleSubmission(manualEnv,manualId,'Teszt ügykezelő')).status,200);
+  assert.equal(recorded,1);
+  manualCase={id:manualId,status:'open',delivery:{state:'processing'}};
+  assert.equal((await c.confirmHubGoogleSubmission(manualEnv,manualId,'Teszt ügykezelő')).status,409);
+  assert.equal(recorded,1);
+  c.fetch=originalFetch;
   const attendanceSources=[];
   c.supabaseFetch=async(_env,_schema,table)=>{
     attendanceSources.push(table);

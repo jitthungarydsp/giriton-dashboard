@@ -47,3 +47,4 @@
   border: 1px solid var(--line); border-radius: .45rem; font: inherit;
 }
 .reki-management > button { justify-self: start; }
+.reki-management input[type="checkbox"] { width: auto; }

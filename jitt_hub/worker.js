@@ -2127,15 +2127,50 @@ function qualityAwaitingReview(row) {
     !['queued', 'processing', 'prepared', 'uncertain', 'sent'].includes(delivery?.state);
 }
 
+async function confirmHubGoogleSubmission(env, id, actor) {
+  const serviceKey = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY);
+  const source = {...env, SUPABASE_READ_KEY: serviceKey};
+  const readCase = async () => (await supabaseFetch(source, PUBLIC_SCHEMA, 'pwa_quality_complaints', {
+    select: qualityCaseColumns, id: 'eq.' + id, limit: 1,
+  }))[0];
+  const success = item => jsonResponse({ok: true, item});
+  try {
+    const current = await readCase();
+    if (!current) return jsonResponse({error: 'A reklamáció nem található.'}, 404);
+    if (current.forwarded_at || current.status === 'forwarded') return success(current);
+    const delivery = Array.isArray(current.delivery) ? current.delivery[0] : current.delivery;
+    if (current.status !== 'open' || ['queued', 'processing', 'sent'].includes(delivery?.state)) {
+      return jsonResponse({error: 'Az ügy állapota közben megváltozott. Frissítsd a listát.'}, 409);
+    }
+    const url = cleanEnv(env.SUPABASE_URL) + '/rest/v1/rpc/pwa_manage_quality_complaint';
+    const response = await fetch(url, {method: 'POST', headers: {
+      apikey: serviceKey, authorization: 'Bearer ' + serviceKey, 'content-type': 'application/json',
+      'content-profile': PUBLIC_SCHEMA,
+    }, body: JSON.stringify({p_id: id, p_action: 'forward', p_message: '', p_actor: actor,
+      p_reference: 'Google-űrlap: kézi beküldést megerősítette a Hub ügykezelője.'})});
+    const [saved] = response.ok ? await response.json() : [];
+    if (saved?.id === id && saved.forwarded_at) {
+      return success({id: saved.id, status: saved.status, forwarded_at: saved.forwarded_at});
+    }
+    // The existing database procedure serializes the status update with robot delivery.
+    const latest = await readCase();
+    if (latest?.forwarded_at || latest?.status === 'forwarded') return success(latest);
+    return jsonResponse({error: 'A továbbítást nem sikerült rögzíteni. Frissítsd a listát, és ellenőrizd az ügy állapotát.'}, 409);
+  } catch {
+    return jsonResponse({error: 'A továbbítás rögzítése most nem érhető el.'}, 502);
+  }
+}
+
 async function hubQualityAction(request, env, user) {
   const body = await request.json().catch(() => null);
-  const operations = ['draft', 'approve', 'reply', 'close', 'record'];
+  const operations = ['draft', 'approve', 'reply', 'close', 'record', 'confirm-google'];
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const signal = /^signal:(note:[1-9][0-9]{0,18}|route:(?:[0-9]{1,20}|[0-9a-f-]{36}))$/i;
   if (!operations.includes(body?.operation) || typeof body.id !== 'string' ||
       !(body.operation === 'record' ? signal : uuid).test(body.id)) {
     return jsonResponse({error: 'Érvénytelen reklamációs művelet.'}, 400);
   }
+  if (body.operation === 'confirm-google') return confirmHubGoogleSubmission(env, body.id.toLowerCase(), user.username);
   const secret = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
   if (!secret) return jsonResponse({error: 'A reklamációkezelés most nem érhető el.'}, 503);
   const payload = JSON.stringify({operation: body.operation, id: body.id, data: body.data,
