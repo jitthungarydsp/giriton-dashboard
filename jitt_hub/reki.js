@@ -210,6 +210,7 @@ function renderRekiCase(row, refresh){
   const state=rekiState(row);
   const recorded=!rekiStandalone(row)&&!String(row.id).startsWith('excel:');
   const canRecord=rekiStandalone(row)&&['route','note'].includes(row.kind)&&row.message?.trim()&&row.status!=='auto';
+  const canConfirmNote=canRecord&&row.kind==='note'&&rekiRoutes(row).length===1;
   $('#reki-title').textContent=`${row.courier_name||'Futár'} · #${row.courier_id}`;
   const root=$('#reki-case');
   const dates=[...new Set((row.affected_items||[]).map(item=>item.date).filter(Boolean))];
@@ -229,7 +230,7 @@ function renderRekiCase(row, refresh){
       </div>
     </form>`:''}
     ${(recorded&&state==='open'||canRecord)&&row.message?.trim()?`<button type="button" class="c360-button" data-reki-google aria-expanded="false">Továbbítás Google-űrlapon</button><div data-reki-google-form hidden></div>`:''}
-    ${recorded&&(state==='open'||['prepared','uncertain'].includes(rekiDelivery(row)))?`<form class="reki-management" data-reki-confirm-google>
+    ${canConfirmNote||recorded&&(state==='open'||['prepared','uncertain'].includes(rekiDelivery(row)))?`<form class="reki-management" data-reki-confirm-google>
       <label><span><input type="checkbox" required> A Google-űrlap visszaigazolta a beküldést.</span></label>
       <button class="c360-button">Beküldés rögzítése</button>
     </form>`:''}
@@ -275,7 +276,7 @@ function renderRekiCase(row, refresh){
   });
   root.querySelector('[data-reki-action="record"]')?.addEventListener('click',()=>run('record',{},result=>
     showSaved({...withSaved(result.item), signalTopic:row.topic},'A reklamáció megnyílt kezelésre.')));
-  root.querySelector('.reki-management')?.addEventListener('submit',event=>{
+  root.querySelector('form:has(textarea[name="message"])')?.addEventListener('submit',event=>{
     event.preventDefault();
     const operation=event.submitter?.value||'reply';
     const message=new FormData(event.currentTarget).get('message').trim();

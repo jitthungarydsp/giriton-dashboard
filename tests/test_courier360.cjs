@@ -68,6 +68,24 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   manualCase={id:manualId,status:'open',delivery:{state:'processing'}};
   assert.equal((await c.confirmHubGoogleSubmission(manualEnv,manualId,'Teszt ügykezelő')).status,409);
   assert.equal(recorded,1);
+  const noteCaseId='b998c2a2-65bd-4840-9e03-bc587faa1234';
+  let noteCase;
+  c.crypto={randomUUID:()=>noteCaseId};
+  c.supabaseFetch=async(_env,_schema,table)=>table==='pwa_courier_route_notes'
+    ? [{id:51,courier_id:42,courier_name:'Teszt Futár',route_id:'13',work_date:date,note:'Túramegjegyzés'}] : [noteCase];
+  c.fetch=async(url,settings)=>{
+    if(url.endsWith('/rpc/pwa_find_quality_route_complaint'))return Response.json(noteCase?[noteCase]:[]);
+    assert.match(url,/\/pwa_quality_complaints\?select=/);
+    noteCase={...JSON.parse(settings.body),id:noteCaseId};
+    assert.equal(noteCase.status,'forwarded');
+    assert.equal(noteCase.affected_items[0].signalId,'51');
+    assert.equal(noteCase.affected_items[0].routeId,'13');
+    recorded++;
+    return Response.json([noteCase]);
+  };
+  assert.equal((await c.confirmHubTourNote(manualEnv,'51','Teszt ügykezelő')).status,200);
+  assert.equal((await c.confirmHubTourNote(manualEnv,'51','Teszt ügykezelő')).status,200);
+  assert.equal(recorded,2);
   c.fetch=originalFetch;
   const attendanceSources=[];
   c.supabaseFetch=async(_env,_schema,table)=>{

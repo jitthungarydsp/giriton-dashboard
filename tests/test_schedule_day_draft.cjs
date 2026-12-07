@@ -24,6 +24,7 @@ test('weekly and monthly views open the same day draft without saving changes', 
       const writes = [], reads = [], errors = [], submitted = [];
       let monthRefreshes=0;
       let manualConfirmed=false;
+      let standaloneNote=false;
       let failMonthRefresh=false;
       page.on('pageerror',error=>errors.push(error.message));
       await page.route('https://hub.test/**',async route=>{
@@ -65,7 +66,8 @@ test('weekly and monthly views open the same day draft without saving changes', 
           roster:{rows:[{courier_id:123,courier_name:'Teszt Anna'},{courier_id:456,courier_name:'Teszt Béla'}]},
           workflows:{rows:[{courier_id:123,period_start:'2026-11-01',dashboard_status_label:'Elszámolás elfogadásra vár'}]},
           settlement:{rows:[{id:'settlement-a',courier_id:123,status:'open',document_type:'settlement',document_month:'2026-11-01'}]},
-          quality:{rows:manualConfirmed?[]:[{id:'quality-a',courier_id:123,courier_name:'Teszt Anna',topic:'uncleanedTimeWindowLate',status:'open',
+          quality:{rows:manualConfirmed?[]:[{id:standaloneNote?'signal:note:51':'quality-a',kind:standaloneNote?'note':undefined,
+            courier_id:123,courier_name:'Teszt Anna',topic:'uncleanedTimeWindowLate',status:'open',
             message:'Autót kellett cserélnem a túra közben.',affected_items:[{date:'2026-11-29',routeId:'1623474'}]}]},
           advances:{rows:[{courier_id:123,courier_name:'Teszt Anna',status:'requested',start_date:'2026-12-01',requested_amount_huf:15000}]},
           shifts:{rows:[
@@ -74,10 +76,10 @@ test('weekly and monthly views open the same day draft without saving changes', 
         ]}});
         if(url.pathname==='/api/hub-quality'){
           const action=request.postDataJSON();
-          assert.equal(action.id,'quality-a');
+          assert.equal(action.id,standaloneNote?'signal:note:51':'quality-a');
           if(action.operation==='confirm-google'){
             manualConfirmed=true;
-            return reply({ok:true,item:{status:'forwarded',forwarded_at:'2026-12-07T10:00:00Z'}});
+            return reply({ok:true,item:{id:'quality-a',status:'forwarded',forwarded_at:'2026-12-07T10:00:00Z'}});
           }
           if(action.operation==='draft')return reply({formPayload:{category:'Túra alatti késés',route_id:'1623474',
             license_plate:'',description:'Autót kellett cserélnem a túra közben.'},categories:['Túra alatti késés','Jármű']});
@@ -280,6 +282,11 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await complaint.getByRole('button',{name:'Továbbítás a Google-űrlap robotnak'}).click();
       await complaint.getByText('A robot átvette a reklamációt.').waitFor();
       await complaint.getByRole('button',{name:'Ablak bezárása'}).click();
+      standaloneNote=width===390;
+      if(standaloneNote){
+        await daily.locator('#daily-task-refresh').click();
+        await details.getByText('Szöveges jelzés',{exact:true}).waitFor();
+      }
       await details.getByRole('button',{name:'Reklamáció megnyitása',exact:true}).last().click();
       await complaint.getByRole('checkbox',{name:'A Google-űrlap visszaigazolta a beküldést.'}).check();
       await complaint.getByRole('button',{name:'Beküldés rögzítése'}).click();

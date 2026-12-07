@@ -2127,6 +2127,60 @@ function qualityAwaitingReview(row) {
     !['queued', 'processing', 'prepared', 'uncertain', 'sent'].includes(delivery?.state);
 }
 
+const hubGoogleConfirmation = 'Google-űrlap: kézi beküldést megerősítette a Hub ügykezelője.';
+
+async function confirmHubTourNote(env, noteId, actor) {
+  const serviceKey = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY);
+  const source = {...env, SUPABASE_READ_KEY: serviceKey};
+  const url = cleanEnv(env.SUPABASE_URL) + '/rest/v1/';
+  const post = (path, body) => fetch(url + path, {method: 'POST', headers: {
+    apikey: serviceKey, authorization: 'Bearer ' + serviceKey, 'content-type': 'application/json',
+    'content-profile': PUBLIC_SCHEMA, prefer: 'return=representation',
+  }, body: JSON.stringify(body)});
+  try {
+    const [note] = await supabaseFetch(source, PUBLIC_SCHEMA, 'pwa_courier_route_notes', {
+      select: 'id,courier_id,courier_name,route_id,work_date,note,created_at', id: 'eq.' + noteId, limit: 1,
+    });
+    if (!note) return jsonResponse({error: 'A túramegjegyzés nem található.'}, 404);
+    const message = String(note.note ?? '').trim();
+    const route = String(note.route_id ?? '').trim();
+    if (!route || /[,;\s]/.test(route) || !note.work_date || !String(note.courier_id ?? '') || message.length < 5) {
+      return jsonResponse({error: 'A rögzítéshez túraszám, dátum, futárazonosító és legalább öt karakteres megjegyzés szükséges.'}, 422);
+    }
+    const findExisting = async () => {
+      const response = await post('rpc/pwa_find_quality_route_complaint', {
+        p_route_id: route, p_courier_id: String(note.courier_id),
+      });
+      if (!response.ok) throw new Error('Route complaint lookup failed');
+      return (await response.json())[0];
+    };
+    const confirmExisting = item => item.affected_items?.some(affected =>
+      affected.date === note.work_date && String(affected.routeId) === route)
+      ? confirmHubGoogleSubmission(env, item.id, actor)
+      : jsonResponse({error: 'A túrához már tartozik egy más dátumú reklamáció.'}, 409);
+    const existing = await findExisting();
+    if (existing) return confirmExisting(existing);
+    const at = new Date().toISOString();
+    const response = await post('pwa_quality_complaints?select=id,status,forwarded_at', {
+      request_id: crypto.randomUUID(), courier_id: String(note.courier_id), courier_name: note.courier_name || 'Futár',
+      topic: 'uncleanedTimeWindowLate', work_month: note.work_date.slice(0, 7) + '-01',
+      message: message.slice(0, 5000), created_by: actor, status: 'forwarded', forwarded_at: at,
+      forwarding_reference: hubGoogleConfirmation,
+      history: [{action: 'forward', status: 'forwarded', actor, at, message: '', reference: hubGoogleConfirmation}],
+      affected_items: [{date: note.work_date, label: 'Túramegjegyzés', note: message.slice(0, 500), routeId: route,
+        category: 'Túra alatti késés', signalKind: 'note', signalId: String(note.id),
+        signalCreatedAt: note.created_at, signalOrigin: 'courier', courierWritten: true}],
+    });
+    const [saved] = response.ok ? await response.json() : [];
+    if (saved?.id && saved.forwarded_at) return jsonResponse({ok: true, item: saved});
+    const concurrent = await findExisting();
+    if (concurrent) return confirmExisting(concurrent);
+    return jsonResponse({error: 'A túramegjegyzés továbbítását nem sikerült rögzíteni.'}, 409);
+  } catch {
+    return jsonResponse({error: 'A túramegjegyzés továbbításának rögzítése most nem érhető el.'}, 502);
+  }
+}
+
 async function confirmHubGoogleSubmission(env, id, actor) {
   const serviceKey = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY);
   const source = {...env, SUPABASE_READ_KEY: serviceKey};
@@ -2147,7 +2201,7 @@ async function confirmHubGoogleSubmission(env, id, actor) {
       apikey: serviceKey, authorization: 'Bearer ' + serviceKey, 'content-type': 'application/json',
       'content-profile': PUBLIC_SCHEMA,
     }, body: JSON.stringify({p_id: id, p_action: 'forward', p_message: '', p_actor: actor,
-      p_reference: 'Google-űrlap: kézi beküldést megerősítette a Hub ügykezelője.'})});
+      p_reference: hubGoogleConfirmation})});
     const [saved] = response.ok ? await response.json() : [];
     if (saved?.id === id && saved.forwarded_at) {
       return success({id: saved.id, status: saved.status, forwarded_at: saved.forwarded_at});
@@ -2166,11 +2220,13 @@ async function hubQualityAction(request, env, user) {
   const operations = ['draft', 'approve', 'reply', 'close', 'record', 'confirm-google'];
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const signal = /^signal:(note:[1-9][0-9]{0,18}|route:(?:[0-9]{1,20}|[0-9a-f-]{36}))$/i;
+  const note = /^signal:note:([1-9][0-9]{0,18})$/.exec(body?.id || '');
   if (!operations.includes(body?.operation) || typeof body.id !== 'string' ||
-      !(body.operation === 'record' ? signal : uuid).test(body.id)) {
+      !(body.operation === 'confirm-google' && note) && !(body.operation === 'record' ? signal : uuid).test(body.id)) {
     return jsonResponse({error: 'Érvénytelen reklamációs művelet.'}, 400);
   }
-  if (body.operation === 'confirm-google') return confirmHubGoogleSubmission(env, body.id.toLowerCase(), user.username);
+  if (body.operation === 'confirm-google') return note ? confirmHubTourNote(env, note[1], user.username)
+    : confirmHubGoogleSubmission(env, body.id.toLowerCase(), user.username);
   const secret = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
   if (!secret) return jsonResponse({error: 'A reklamációkezelés most nem érhető el.'}, 503);
   const payload = JSON.stringify({operation: body.operation, id: body.id, data: body.data,
