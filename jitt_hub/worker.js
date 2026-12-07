@@ -1141,12 +1141,13 @@ async function loadCourier360JittAdjustments(env,courierId,month) {
   return {...totals,rows};
 }
 
-async function courier360Statistics(env,courierId,periodStart,now){
+async function courier360Statistics(env,courierId,periodStart,now,canManageQuality=false){
   const next=new Date(Date.UTC(Number(periodStart.slice(0,4)),Number(periodStart.slice(5,7)),1)).toISOString().slice(0,10);
   const dateFilter=`(work_date.gte.${periodStart},work_date.lt.${next})`;
   const courier_id=`eq.${courierId}`;
   const monthly={courier_id,year:`eq.${Number(periodStart.slice(0,4))}`,month:`eq.${Number(periodStart.slice(5,7))}`,status_code:'eq.200',limit:20};
   const read=(table,params)=>supabaseFetch(env,PUBLIC_SCHEMA,table,params).catch(()=>null);
+  const qualityEnv=canManageQuality ? {...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY} : env;
   const [routes,daily,quality,shifts,bud1,bud2,complaints,excel]=await Promise.all([
     loadCourier360MonthlyRoutes(env,courierId,periodStart,now).catch(()=>null),
     read('raw_jitt_invoice_perf_couriers_daily',{courier_id,and:dateFilter,select:'work_date,route_count,order_count,did_not_come_count,late_count',limit:1000}),
@@ -1154,8 +1155,8 @@ async function courier360Statistics(env,courierId,periodStart,now){
     read('courier_shift_overview_raw',{...monthly,select:'response_json'}),
     read('courier_financial_overview_raw_bud1',{...monthly,select:'response_json'}),
     read('courier_financial_overview_raw_bud2',{...monthly,select:'response_json'}),
-    read('pwa_quality_complaints',{courier_id,work_month:'eq.'+periodStart,
-      select:'id,topic,status,created_at,forwarded_at,responded_at,closed_at,affected_items',order:'created_at.desc,id.asc',limit:1000}),
+    supabaseFetch(qualityEnv,PUBLIC_SCHEMA,'pwa_quality_complaints',{courier_id,work_month:'eq.'+periodStart,
+      select:'id,topic,status,created_at,forwarded_at,responded_at,closed_at,affected_items',order:'created_at.desc,id.asc',limit:1000}).catch(()=>null),
     supabaseFetch(env,SETTLEMENT_SCHEMA,'route_delay_form_draft',{courier_id,state:'eq.sent',and:dateFilter,
       select:'id,route_id,work_date,submitted_at',order:'submitted_at.desc,id.asc',limit:1000}).catch(()=>null),
   ]);
@@ -1182,8 +1183,25 @@ async function courier360Statistics(env,courierId,periodStart,now){
   const details={noShow:[],lateShift:[],uncleanedTimeWindowLate:[],cleanedTimeWindowLate:[]};
   const recordedShifts=(shifts||[]).map(row=>courier360Json(row.response_json))
     .filter(row=>Array.isArray(row.shifts)||row.noShowShifts!=null||row.lateLoginShifts!=null||row.no_show_shifts!=null||row.late_login_shifts!=null);
-  for(const row of daily||[])if(row.did_not_come_count>0)
-    details.noShow.push({date:row.work_date,label:'Műszak',note:`${row.did_not_come_count} eset`});
+  const noShowShifts=new Set(), noShowByDay=new Map();
+  for(const month of recordedShifts){
+    for(const shift of Array.isArray(month.shifts)?month.shifts:[]){
+      if(!['no_show','no show','did_not_come','did not come','nem jelent meg'].includes(normalizedLogin(shift?.evaluation||shift?.status)))continue;
+      const date=key(shift.date||shift.shiftDate).slice(0,10);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<periodStart||date>=next)continue;
+      const start=scheduleTime(shift.plannedStart||shift.plannedStartAt),end=scheduleTime(shift.plannedEnd||shift.plannedEndAt);
+      const id=JSON.stringify([date,month.warehouseId??month.warehouse_id,start,end]);
+      if(noShowShifts.has(id))continue;
+      noShowShifts.add(id);
+      noShowByDay.set(date,(noShowByDay.get(date)||0)+1);
+      details.noShow.push({date,label:start?[start,end].filter(Boolean).join('–'):'Műszak',note:'Nem jelent meg a műszakban'});
+    }
+  }
+  for(const row of daily||[]){
+    const remaining=money(row.did_not_come_count)-(noShowByDay.get(row.work_date)||0);
+    if(remaining>0)details.noShow.push({date:row.work_date,label:'Műszak',note:`${remaining} eset`});
+  }
+  details.noShow.sort((a,b)=>a.date.localeCompare(b.date)||a.label.localeCompare(b.label));
   const lateShifts=new Set();
   for(const row of quality||[]){
     const label='Túra #'+key(row.route_id);
@@ -1272,13 +1290,13 @@ async function courierHubIdentity(env,courierId) {
   return {courier_id:courierId,courier_name:key(identity.name_without_identifier||identity.name_json),warehouse_code:identity.warehouse_code};
 }
 
-async function courier360Data(request, env, now = new Date()) {
+async function courier360Data(request, env, now = new Date(), canManageQuality = false) {
   const {courierId,date,periodStart}=courier360Identity(request);
   const params = new URL(request.url).searchParams;
   const scope = params.get('scope');
   if (scope === 'route') return courier360RouteDetail(env,courierId,date,new URL(request.url).searchParams.get('route'));
   if (scope === 'calendar') return courier360CalendarShifts(env,courierId,date);
-  if (scope === 'statistics') return courier360Statistics(env,courierId,periodStart,now);
+  if (scope === 'statistics') return courier360Statistics(env,courierId,periodStart,now,canManageQuality);
   if (scope === 'monthly-routes') return jsonResponse(await loadCourier360MonthlyRoutes(env,courierId,periodStart,now));
   const operationalMonth=params.get('operationalMonth')??date.slice(0,7);
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(operationalMonth)) throw Object.assign(new Error('Érvénytelen operatív hónap.'),{status:400});
@@ -3312,7 +3330,12 @@ export default {
       if(request.method!=="GET"&&!(url.pathname==='/api/courier360-portrait'&&request.method==='PUT'))
         return jsonResponse({error:'Nem támogatott kérés.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
-      try{if(url.pathname.endsWith('-portrait'))return await courier360Portrait(request,env,access.user);return url.pathname.endsWith('-document')?await courier360Document(request,env):await courier360Data(request,env)}
+      try{
+        if(url.pathname.endsWith('-portrait'))return await courier360Portrait(request,env,access.user);
+        if(url.pathname.endsWith('-document'))return await courier360Document(request,env);
+        const canManageQuality=['admin','superadmin'].includes(String(access.user.role||'').toLowerCase());
+        return await courier360Data(request,env,undefined,canManageQuality);
+      }
       catch(error){return jsonResponse({error:error instanceof Error?error.message:String(error)},error.status===400?400:500)}
     }
 

@@ -60,6 +60,25 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.equal(performance.performancePeriodStart,'2026-11-01');
   assert.match(reads.find(([table])=>table==='courier_hub_route_statistics')[1].and,/work_date.gte.2026-11-01,work_date.lt.2026-12-01/);
   assert.match(reads.find(([table])=>table==='courier_settlement_adjustment')[1].and,/effective_date.gte.2026-11-01,effective_date.lt.2026-12-01/);
+  const noShow={date:'2026-11-22',evaluation:'NO_SHOW',plannedStart:'07:30:00',plannedEnd:'12:00:00'};
+  c.supabaseFetch=async(env,_schema,table)=>{
+    if(table==='courier_shift_overview_raw')return [{response_json:{warehouseId:2,noShowShifts:1,shifts:[noShow,noShow]}}];
+    if(table==='raw_jitt_invoice_perf_couriers_daily')return [{work_date:noShow.date,did_not_come_count:1}];
+    if(table==='pwa_quality_complaints'){
+      assert.equal(env.SUPABASE_READ_KEY,'service');
+      return [{id:'matched',topic:'noShow',status:'forwarded',affected_items:[{date:noShow.date}]},
+        {id:'other-day',topic:'noShow',status:'open',affected_items:[{date:'2026-11-23'}]}];
+    }
+    return [];
+  };
+  const statistics=await (await c.courier360Statistics({SUPABASE_READ_KEY:'read',SUPABASE_SERVICE_ROLE_KEY:'service'},'6206','2026-11-01',now,true)).json();
+  assert.equal(statistics.qualitySummary.noShowCount,1);
+  assert.equal(statistics.qualitySummary.details.noShow.length,1);
+  const noShowDetail=statistics.qualitySummary.details.noShow[0];
+  assert.equal(noShowDetail.label,'07:30–12:00');
+  assert.equal(noShowDetail.date,noShow.date);
+  assert.deepEqual(noShowDetail.complaints.map(item=>item.id),['matched']);
+  assert.equal(noShowDetail.complaints[0].status,'forwarded');
   c.supabaseFetch=productionFetch;
   const worker=vm.runInContext('worker',c);
   const previewRequest=new Request('https://test/api/schedule-booking-preview?work_date=2026-12-17&courier_id=9996');
