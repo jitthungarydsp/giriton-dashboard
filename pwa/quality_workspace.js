@@ -80,6 +80,17 @@ async function renderQualityOutreachList(pending, filter, target, status, isCurr
     return filter === "outreach-all" || (filter === "outreach-complained" ? hasComplaint : !hasComplaint);
   });
   status.textContent = `${formatCount(items.length)} minőségi eset`;
+  const selectable = row => row.state === 'complained' && Boolean(row.complaint_id);
+  const batchEnabled = filter === 'outreach-complained' && result.forwardingEnabled;
+  const eligible = new Map();
+  if (batchEnabled) for (const row of items.filter(selectable)) {
+    const id = String(row.complaint_id);
+    if (eligible.has(id)) continue;
+    const outreachRoute = row.topic === 'uncleanedTimeWindowLate' ? String(row.reference || '').trim() : '';
+    eligible.set(id, {id, courier_name: row.courier_name, outreachRoute, affected_items: [{routeId: outreachRoute}]});
+  }
+  const candidates = [...eligible.values()];
+  const batch = batchEnabled ? qualityBatchForView('outreach', candidates) : null;
   target.innerHTML = items.map(row => `<article class="shift-card quality-outreach-row">
     <div><strong>${escapeHtml(row.courier_name)}</strong>
       ${row.source === "hub_validated" ? '<span class="source quality-outreach-source">Validált HUB adat</span>' : ""}
@@ -89,10 +100,12 @@ async function renderQualityOutreachList(pending, filter, target, status, isCurr
       <p>${escapeHtml(qualityOutreachStates[row.state])} · ${row.last_email_sent_at
         ? `E-mail kiküldve <time datetime="${escapeHtml(row.last_email_sent_at)}">${escapeHtml(new Intl.DateTimeFormat("hu-HU", {
             dateStyle: "short", timeStyle: "short", timeZone: "Europe/Budapest",
-          }).format(new Date(row.last_email_sent_at)))}</time>` : "Nincs igazolt e-mail-küldés"}</p></div>
+          }).format(new Date(row.last_email_sent_at)))}</time>` : "Nincs igazolt e-mail-küldés"}</p>
+      ${batch && selectable(row) ? qualityBatchCheckbox(String(row.complaint_id), batch.selection) : ''}</div>
     ${["complained", "not_complained"].includes(row.state) || (row.state === "in_progress" && row.complaint_id)
       ? `<button type="button" class="secondary" data-outreach-form="${escapeHtml(row.id)}">Google-űrlap előkészítése</button>` : ""}
   </article>`).join("") || '<p class="empty-card">Nincs ilyen minőségi eset.</p>';
+  if (batch) renderQualityBatchActions(target, candidates, batch);
 
   target.querySelectorAll("[data-outreach-form]").forEach(button => button.addEventListener("click", async () => {
     const row = items.find(item => item.id === button.dataset.outreachForm);

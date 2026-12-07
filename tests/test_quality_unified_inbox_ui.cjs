@@ -245,6 +245,44 @@ const section=html.slice(html.indexOf('<div id="quality-complaints-content"'),ht
     await page.getByRole('button',{name:'Kijelöltek átadása a robotnak (1)'}).click();
     await page.locator('[data-quality-batch-result]').filter({hasText:'1 ügy jóváhagyva a robotnak.'}).waitFor();
     assert.deepEqual((await page.evaluate(()=>batchRequests)).map(row=>row.id),['batch-a','batch-c','batch-c']);
+    const workspace=fs.readFileSync('pwa/quality_workspace.js','utf8');
+    await page.addScriptTag({content:workspace.slice(0,workspace.indexOf('function qualityWorkspaceText'))});
+    await page.evaluate(()=>{
+      window.formatCount=String;
+      const sample={topic:'uncleanedTimeWindowLate',work_date:'2026-11-29',reference:'1623474',state:'complained',source:'hub_validated'};
+      const rows=[
+        {...sample,id:'out-a',complaint_id:'case-a',courier_name:'Teszt Első'},
+        {...sample,id:'out-a-again',complaint_id:'case-a',courier_name:'Teszt Első'},
+        {...sample,id:'out-b',complaint_id:'case-b',courier_name:'Teszt Második',reference:'1623868'},
+        {...sample,id:'out-busy',complaint_id:'case-busy',courier_name:'Teszt Folyamatban',state:'in_progress'},
+        {...sample,id:'out-sent',complaint_id:'case-sent',courier_name:'Teszt Továbbított',state:'forwarded'},
+      ];
+      window.outreachApprovals=[];
+      const queued=new Set();
+      window.api=async(url,options)=>{
+        if(url==='/api/quality/outreach')return {items:rows.map(row=>({...row,state:queued.has(row.complaint_id)?'in_progress':row.state})),forwardingEnabled:true};
+        const id=url.split('/').at(-2);
+        if(url.endsWith('/form-draft'))return {formPayload:{category:'Túra alatti késés',route_id:rows.find(row=>row.complaint_id===id).reference,license_plate:'',description:'Az űrlap szövege.'}};
+        if(url.endsWith('/approve')){
+          outreachApprovals.push({id,route:JSON.parse(options.body).route_id});
+          queued.add(id);
+          return {ok:true,state:'queued'};
+        }
+        throw Error('Váratlan kérés: '+url);
+      };
+      document.querySelector('#quality-complaints-filter').value='outreach-complained';
+      return loadQualityComplaints();
+    });
+    assert.equal(await page.locator('[data-quality-batch-id="case-busy"], [data-quality-batch-id="case-sent"]').count(),0);
+    const linkedOutreach=page.locator('[data-quality-batch-id="case-a"]');
+    await linkedOutreach.first().check();
+    assert.equal(await linkedOutreach.last().isChecked(),true);
+    await page.locator('[data-quality-batch-id="case-b"]').check();
+    assert.deepEqual(await page.evaluate(()=>outreachApprovals),[]);
+    await page.getByRole('button',{name:'Kijelöltek átadása a robotnak (2)'}).click();
+    await page.locator('[data-quality-batch-result]').filter({hasText:'2 ügy jóváhagyva a robotnak.'}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>outreachApprovals),[{id:'case-a',route:'1623474'},{id:'case-b',route:'1623868'}]);
+    assert.equal(await page.locator('[data-quality-batch-id]').count(),0);
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true);
     if(process.env.QUALITY_ROUTE_SCREENSHOT)await page.screenshot({path:process.env.QUALITY_ROUTE_SCREENSHOT});

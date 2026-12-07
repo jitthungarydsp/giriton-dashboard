@@ -23034,7 +23034,7 @@ def quality_outreach(
     else:
         raise HTTPException(status_code=503, detail="A minőségi jelzések teljes listája nem tölthető be.")
     response.headers["Cache-Control"] = "private, no-store"
-    return {"items": rows}
+    return {"items": rows, "forwardingEnabled": load_setting("QUALITY_FORM_FORWARDING_ENABLED").lower() == "true"}
 
 
 @app.post("/api/quality/outreach/{case_id}/complaint")
