@@ -35,6 +35,7 @@ function clearDailyTasks() {
   $('#daily-task-search').value = '';
   $('#daily-task-status').textContent = '';
   $('#daily-task-note').hidden = true;
+  $('#daily-task-cart-open').hidden = true;
   $$('[data-daily-group] .daily-task-count').forEach(count => { count.textContent = '—'; });
 }
 
@@ -76,9 +77,15 @@ function dailyTaskRow(row, index) {
     : '';
   if (dailyTaskGroup === 'shifts') {
     const startTime = time => time ? esc(time.slice(0, 5)) : '—';
+    const date = dailyTasksPayload.date;
+    const time = String(row.muszakpro_shift_start_time ?? '').slice(0, 5);
+    const name = row.courier_name || 'Ismeretlen futár';
     return `<li class="daily-task-row"><div>${identity}<p>${esc(row.comparison_reason)}</p>
-      <p>${row.warehouse_code ? esc(row.warehouse_code) + ' · ' : ''}MűszakPro ${startTime(row.muszakpro_shift_start_time)} · Hub ${startTime(row.hub_booking_shift_start_time)}</p></div>
-      ${actionButton('Műszakok megnyitása')}</li>`;
+      <p>${scheduleAvailabilityMark(row.hubPlaceAvailable)} ${row.warehouse_code ? esc(row.warehouse_code) + ' · ' : ''}MűszakPro ${startTime(row.muszakpro_shift_start_time)} · Hub ${startTime(row.hub_booking_shift_start_time)}</p></div>
+      <div class="daily-task-actions">${actionButton('Műszakok megnyitása')}
+      ${hasCourier?`<button type="button" class="c360-button" data-courier-day-booking data-booking-date="${esc(date)}" data-booking-courier="${esc(id)}"
+        data-booking-name="${esc(name)}" aria-haspopup="dialog">Napi foglalás</button>`:''}
+      ${row.hubPlaceAvailable===true?scheduleQuickCartButton(date,row.warehouse_code,time,id,name):''}</div></li>`;
   }
   if (dailyTaskGroup === 'absences') {
     const marks = row.attendance.map(shift => [shift.warehouse, shift.start, shift.shift].filter(Boolean).join(' · '));
@@ -121,6 +128,7 @@ function renderDailyTasks() {
     button.querySelector('.daily-task-count').textContent = rows ? nf.format(rows.length) : '—';
   });
   const group = dailyTaskGroups[dailyTaskGroup];
+  $('#daily-task-cart-open').hidden = dailyTaskGroup !== 'shifts';
   $('#daily-task-heading').textContent = group.title;
   const list = $('#daily-task-rows');
   const section = dailyTasksPayload?.[dailyTaskGroup];
@@ -139,6 +147,7 @@ function renderDailyTasks() {
   }).join('');
   const message = section.error || (section.rows.length ? 'Nincs találat a keresésre.' : section.empty || group.empty);
   list.innerHTML = rows || `<li class="empty">${esc(message)}</li>`;
+  if(dailyTaskGroup==='shifts')renderScheduleBookingAttempts();
 }
 
 document.addEventListener('DOMContentLoaded', () => {

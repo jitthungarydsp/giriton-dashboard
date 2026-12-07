@@ -2031,7 +2031,7 @@ async function dailyTasks(env, user, now = new Date()) {
   const date = budapestDay(now);
   const canManageQuality = ['admin', 'superadmin'].includes(user.role.toLowerCase());
   const sourceEnv = {...env, SUPABASE_READ_KEY: env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY};
-  const [quality, settlement, shifts, absences, payments, advances] = await Promise.allSettled([
+  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks] = await Promise.allSettled([
     canManageQuality ? supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'pwa_quality_complaints', {
       select: 'id,courier_id,courier_name,topic,status,created_at,affected_items',
       status: 'in.(new,open,in_review)', forwarded_at: 'is.null',
@@ -2054,13 +2054,23 @@ async function dailyTasks(env, user, now = new Date()) {
       order: 'period_start.asc,courier_id.asc', limit: 10000,
     }),
     dailySalaryAdvances(sourceEnv),
+    supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'courier_hub_shift_blocks_raw', {
+      select: 'warehouse_code,slot_from,free_slots,status,subscribe_locked',
+      work_date: `eq.${date}`, dsp_id: 'eq.8', order: 'id.asc', limit: 1000,
+    }),
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
+  const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
+    .map(row => row.warehouse_code+'@'+scheduleTime(row.slot_from))) : null;
+  const shiftSection = section(shifts);
+  if (shiftSection.rows && freeStarts) shiftSection.rows = shiftSection.rows.map(row => ({...row,
+    hubPlaceAvailable: freeStarts.has(row.warehouse_code+'@'+scheduleTime(row.muszakpro_shift_start_time)),
+  }));
   return jsonResponse({
     date, generatedAt: now.toISOString(),
     quality: canManageQuality ? section(quality) : {error: 'Reklamációkezelő jogosultság szükséges.'},
     settlement: section(settlement),
-    shifts: section(shifts),
+    shifts: shiftSection,
     absences: absences.status === 'fulfilled' ? absences.value : section(absences),
     payments: section(payments),
     advances: section(advances),
@@ -2679,7 +2689,7 @@ async function scheduleBookingPreview(request, env) {
     read('courier_master',{courier_id,select:'courier_name,email',limit:1}).catch(()=>[]),
     read('courier_hub_courier_identity_raw',{courier_id,dsp_id:'eq.8',select:'name_without_identifier,email',limit:100}).catch(()=>[]),
     read('courier_hub_shift_blocks_raw',{work_date,dsp_id:'eq.8',order:'warehouse_id.asc,slot_from.asc',limit:1000,
-      select:'warehouse_code,warehouse_id,slot_from,shift_template_id,status,free_slots,assigned,opened'}),
+      select:'warehouse_code,warehouse_id,slot_from,shift_template_id,status,free_slots,assigned,opened,subscribe_locked'}),
     read('courier_hub_shift_bookings_raw',{work_date,courier_id,dsp_id:'eq.8',active:'eq.true',limit:1000,
       select:'warehouse_code,warehouse_id,slot_from,status,active'}),
     loadScheduleUserSheetIndex().catch(()=>null),
@@ -2696,7 +2706,10 @@ async function scheduleBookingPreview(request, env) {
     if(!/^\d+$/.test(key(block.shift_template_id))||Number(block.shift_template_id)<=0)continue;
     const slot=shiftKey(block);
     const free=block.free_slots==null?Math.max(Number(block.opened||0)-Number(block.assigned||0),0):Number(block.free_slots);
-    if(!byTime.has(slot)||free>byTime.get(slot).free)byTime.set(slot,{templateId:String(block.shift_template_id),status:key(block.status).toUpperCase(),free});
+    const status=block.subscribe_locked?'LOCKED':key(block.status).toUpperCase();
+    const priority=!status||status==='OPEN'?free:-1;
+    if(!byTime.has(slot)||priority>byTime.get(slot).priority)
+      byTime.set(slot,{templateId:String(block.shift_template_id),status,free,priority});
   }
   const seen=new Set(), items=new Map();
   let name=scheduleBriefName(master[0]?.courier_name)||scheduleBriefName(identities[0]?.name_without_identifier)||
@@ -2834,6 +2847,10 @@ async function scheduleWeek(request, env) {
     logUpdatedAt: (logRows || []).reduce((last,row)=>key(row.fetched_at)>last?key(row.fetched_at):last,'') || null});
 }
 
+function scheduleHasFreePlaces(row) {
+  return Number(row.free_slots)>0 && row.status==='OPEN' && !row.subscribe_locked;
+}
+
 function buildScheduleDaySummary(blocks,days,giriton) {
   const latest=new Map(),giritonKeys=new Set();
   for(const row of giriton||[]){
@@ -2859,7 +2876,7 @@ function buildScheduleDaySummary(blocks,days,giriton) {
   const result={};
   for(const date of new Set([...Object.keys(days),...expressByDay.keys()])){
     const rows=days[date]||[];
-    const free=blocks.filter(row=>row.work_date===date&&Number(row.free_slots)>0&&row.status==='OPEN'&&!row.subscribe_locked)
+    const free=blocks.filter(row=>row.work_date===date&&scheduleHasFreePlaces(row))
       .map(row=>({id:row.id,time:scheduleTime(row.slot_from),name:row.template_name,slots:Number(row.free_slots)}))
       .sort((a,b)=>a.time.localeCompare(b.time));
     const missing=[];

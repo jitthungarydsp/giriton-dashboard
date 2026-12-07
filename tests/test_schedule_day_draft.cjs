@@ -4,9 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const runtime = path.join(require('node:os').homedir(),
   '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const playwright = fs.existsSync(runtime) ? runtime : (()=>{try{return require.resolve('playwright');}catch{return null;}})();
 
-test('weekly and monthly views open the same day draft without saving changes', {skip:!fs.existsSync(runtime)}, async () => {
-  const {chromium} = require(runtime);
+test('weekly and monthly views open the same day draft without saving changes', {skip:!playwright}, async () => {
+  const {chromium} = require(playwright);
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const root = path.join(__dirname,'..','jitt_hub');
   const date = '2026-12-04';
@@ -37,7 +38,7 @@ test('weekly and monthly views open the same day draft without saving changes', 
           }
           return reply({generatedAt:monthRefreshes?'2026-12-03T08:32:00Z':'2026-12-03T08:30:00Z',
             sourceUpdatedAt:{hubBookings:'2026-12-03T08:25:00Z',muszakproBookings:'2026-12-03T08:27:00Z'},
-            warehouses:{BUD1:[{date,free:[],differences:[
+            warehouses:{BUD1:[{date,free:[{time:'06:00',slots:1}],differences:[
             {name:'Teszt Anna',courierId:'123',source:'MűszakPro',time:'06:00'},
             {name:'Teszt Béla',courierId:'456',source:'MűszakPro',time:'07:00'},
           ]}],BUD2:[]}});
@@ -46,8 +47,13 @@ test('weekly and monthly views open the same day draft without saving changes', 
           const courierId=url.searchParams.get('courier_id');
           return reply({date,courierId,name:courierId==='123'?'Teszt Anna':'Teszt Béla',items:[
             {time:'06:00',warehouse:'BUD1',templateId:'25',shiftKey:'BUD1@06:00@25',state:'hub'},
+            ...(courierId==='123'?[{time:'18:00',warehouse:'BUD2',templateId:'26',shiftKey:'BUD2@18:00@26',state:'hub'}]:[]),
           ]});
         }
+        if(url.pathname==='/api/daily-tasks')return reply({date,generatedAt:'2026-12-03T08:30:00Z',shifts:{rows:[
+          {courier_id:123,courier_name:'Teszt Anna',warehouse_code:'BUD1',muszakpro_shift_start_time:'06:00:00',hubPlaceAvailable:true},
+          {courier_id:456,courier_name:'Teszt Béla',warehouse_code:'BUD1',muszakpro_shift_start_time:'07:00:00',hubPlaceAvailable:false},
+        ]}});
         if(url.pathname==='/api/jobs'&&request.method()==='POST'){
           submitted.push(request.postDataJSON());
           return reply({accepted:true,run:{id:'77',url:'https://github.com/jitthungarydsp/giriton-dashboard/actions/runs/77',status:'queued'}},202);
@@ -139,14 +145,17 @@ test('weekly and monthly views open the same day draft without saving changes', 
       assert.deepEqual(writes,[]);
       await editor.getByRole('button',{name:'Bezárás'}).click();
       const single=page.locator('#schedule-target-booking');
-      for(const name of ['Teszt Anna','Teszt Béla']){
-        await month.getByRole('button',{name:name+' napi foglalása'}).click();
-        await single.getByText('06:00 · BUD1').waitFor();
-        await single.getByRole('button',{name:'Kosárba',exact:true}).click();
-      }
+      assert.equal(await month.getByRole('img',{name:'Van szabad hely a Hubban',exact:true}).count(),1);
+      assert.equal(await month.getByRole('img',{name:'Nincs szabad hely a Hubban',exact:true}).count(),1);
+      await month.getByRole('button',{name:'Teszt Anna · 06:00 kosárba'}).click();
+      await month.getByRole('button',{name:'Foglalási kosár · 1'}).waitFor();
+      await month.getByRole('button',{name:'Teszt Béla napi foglalása'}).click();
+      await single.getByText('06:00 · BUD1').waitFor();
+      await single.getByRole('button',{name:'Kosárba',exact:true}).click();
       await month.getByRole('button',{name:'Foglalási kosár · 2'}).click();
       const cart=page.locator('#schedule-booking-cart');
       assert.equal(await cart.getByRole('heading',{name:/Teszt (Anna|Béla)/}).count(),2);
+      assert.equal(await cart.getByText('18:00 · BUD2').count(),0);
       assert.equal(await cart.getByText('Kosárban',{exact:true}).count(),2);
       assert.deepEqual(writes,[]);
       await cart.getByRole('button',{name:'Eltávolítás'}).first().click();
@@ -177,6 +186,17 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await autoRefresh;
       assert.equal(monthRefreshes,beforeAutoRefresh+1);
       await month.getByRole('button',{name:'Megértettem'}).click();
+      await page.locator('#daily-task-dock').click();
+      const daily=page.locator('#daily-task-float');
+      await daily.getByRole('button',{name:/Hub–MűszakPro eltérések/}).click();
+      await daily.getByRole('img',{name:'Van szabad hely a Hubban',exact:true}).waitFor();
+      assert.equal(await daily.getByRole('img',{name:'Nincs szabad hely a Hubban',exact:true}).count(),1);
+      await daily.getByRole('button',{name:'Teszt Anna · 06:00 kosárba'}).click();
+      await daily.getByRole('button',{name:'Foglalási kosár · 1'}).click();
+      await cart.getByRole('heading',{name:/Teszt Anna/}).waitFor();
+      await cart.getByRole('button',{name:'Eltávolítás'}).click();
+      await cart.getByRole('button',{name:'Bezárás'}).click();
+      await daily.getByRole('button',{name:'Összecsukás'}).click();
       const week=page.locator('#schedule-board'), selectedDay='2026-12-05';
       await week.locator(`[data-date="${selectedDay}"]`).click();
       await week.locator('[data-warehouse="BUD1"]').click();

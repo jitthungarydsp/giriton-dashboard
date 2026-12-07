@@ -243,6 +243,9 @@
 .schedule-brief-differences li{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .55rem;padding:.38rem 0;border-top:1px solid var(--line)}
 .schedule-brief-differences time{color:var(--jitt-sub);font-variant-numeric:tabular-nums}
 .schedule-brief-differences button{padding:.28rem .5rem;font-size:.72rem}
+.schedule-availability{display:inline-block;width:.62rem;height:.62rem;border-radius:50%;background:#a9aec7;flex:none;vertical-align:middle}
+.schedule-availability[data-available="true"]{background:#75d8a4}
+.schedule-availability[data-available="false"]{background:#ed7d84}
 .schedule-brief-source,.schedule-brief-check{padding:.12rem .35rem;border-radius:.28rem;font-size:.72rem}
 .schedule-brief-source[data-source="Hub"]{background:#1e2e4a;color:#c1d7ff}
 .schedule-brief-source[data-source="MűszakPro"]{background:#342955;color:#ded0ff}

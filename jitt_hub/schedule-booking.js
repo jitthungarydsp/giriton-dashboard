@@ -7,6 +7,7 @@ let scheduleBookingPreview = null;
 let schedulePreviewController = null;
 let schedulePreviewTimer = null;
 const scheduleBookingCart = new Map();
+const scheduleQuickCartRequests = new Map();
 let scheduleSubmittedCart = [];
 let scheduleCartPending = false;
 let scheduleCartGeneration = 0;
@@ -17,8 +18,7 @@ let scheduleAttemptsTimer;
 const scheduleAttemptLabels={running:'Folyamatban',done:'Kész',retry:'Újrafoglalás'};
 
 function renderScheduleBookingAttempts() {
-  const dialog=$('#schedule-month-brief');
-  for(const button of dialog.querySelectorAll('[data-booking-courier]')){
+  for(const button of document.querySelectorAll('[data-courier-day-booking]')){
     const {bookingDate,bookingCourier,bookingName}=button.dataset;
     const key=bookingDate+'|'+bookingCourier;
     const attempt=scheduleBookingAttempts.get(key);
@@ -30,6 +30,15 @@ function renderScheduleBookingAttempts() {
     button.dataset.bookingState=attempt?.state||'';
     button.disabled=attempt?.state==='running'||attempt?.state==='done';
     button.setAttribute('aria-label',attempt||inCart?`${bookingName} · ${label}`:`${bookingName} napi foglalása`);
+  }
+  for(const button of document.querySelectorAll('[data-schedule-quick-cart]')){
+    const {bookingDate,bookingCourier,bookingWarehouse,bookingTime,bookingName}=button.dataset;
+    const key=bookingDate+'|'+bookingCourier;
+    const inCart=scheduleBookingCart.get(key)?.items.some(row=>row.warehouse===bookingWarehouse&&row.time===bookingTime);
+    const state=scheduleBookingAttempts.get(key)?.state;
+    button.textContent=inCart?'Kosárban':'Kosárba';
+    button.setAttribute('aria-label',`${bookingName} · ${bookingTime} ${inCart?'kosárban':'kosárba'}`);
+    button.disabled=Boolean(inCart||scheduleCartPending||scheduleQuickCartRequests.has(key)||state==='running'||state==='done');
   }
   const attempts=[...scheduleBookingAttempts.values()].filter(item=>item.date.slice(0,7)===scheduleBriefMonth)
     .sort((a,b)=>a.date.localeCompare(b.date)||a.courierId.localeCompare(b.courierId));
@@ -45,6 +54,18 @@ function renderScheduleBookingAttempts() {
     const state=attempt?.runId===item.runId?scheduleAttemptLabels[attempt.state]:'Beküldve';
     return `<li><strong>${esc(item.name||'#'+item.id)} · ${esc(item.date)}</strong> · ${esc(state)}</li>`;
   }).join('')}</ul>`:'';
+}
+
+function scheduleAvailabilityMark(available) {
+  const label=available===true?'Van szabad hely a Hubban':available===false?'Nincs szabad hely a Hubban':'A Hub szabad helyei nem ellenőrizhetők';
+  return `<span class="schedule-availability" data-available="${available ?? 'unknown'}" role="img" title="${label}" aria-label="${label}"></span>`;
+}
+
+function scheduleQuickCartButton(date,warehouse,time,id,name) {
+  if(!/^[1-9]\d{0,11}$/.test(id)||!['BUD1','BUD2'].includes(warehouse)||!/^\d{2}:\d{2}$/.test(time))return '';
+  return `<button type="button" class="c360-button" data-schedule-quick-cart data-booking-date="${esc(date)}"
+    data-booking-warehouse="${esc(warehouse)}" data-booking-time="${esc(time)}" data-booking-courier="${esc(id)}"
+    data-booking-name="${esc(name)}" aria-label="${esc(name)} · ${esc(time)} kosárba">Kosárba</button><small data-quick-cart-status role="status"></small>`;
 }
 
 function recordScheduleBookingAttempts(entries) {
@@ -192,6 +213,7 @@ function clearScheduleBooking() {
   $('#schedule-target-run').hidden = true;
   $('#schedule-target-run').removeAttribute('href');
   scheduleBookingCart.clear();
+  scheduleQuickCartRequests.clear();
   scheduleSubmittedCart=[];
   scheduleCartGeneration++;
   clearTimeout(scheduleCartTimer);
@@ -209,7 +231,8 @@ function clearScheduleBooking() {
 }
 
 function renderScheduleCart() {
-  $('#schedule-cart-open').textContent='Foglalási kosár · '+scheduleBookingCart.size;
+  for(const button of [$('#schedule-cart-open'),$('#daily-task-cart-open')])
+    button.textContent='Foglalási kosár · '+scheduleBookingCart.size;
   $('#schedule-cart-send').disabled=scheduleCartPending || !scheduleBookingCart.size;
   $('#schedule-cart-items').innerHTML=[...scheduleBookingCart.values()].map(item=>
     `<section class="schedule-target-preview"><div class="schedule-target-actions">
@@ -221,19 +244,53 @@ function renderScheduleCart() {
   renderScheduleBookingAttempts();
 }
 
-function addScheduleCart() {
-  const preview=scheduleBookingPreview;
-  if(scheduleCartPending || !preview?.shifts.length)return;
+function putScheduleCart(preview) {
   const key=preview.date+'|'+preview.id;
   const total=[...scheduleBookingCart].reduce((sum,[id,item])=>sum+(id===key?0:item.shifts.length),preview.shifts.length);
   if((scheduleBookingCart.size>=10&&!scheduleBookingCart.has(key))||total>100){
-    $('#schedule-target-status').textContent='Egy kosárba legfeljebb 10 futárnap és 100 műszak tehető.';
-    return;
+    throw Error('Egy kosárba legfeljebb 10 futárnap és 100 műszak tehető.');
   }
   scheduleBookingCart.set(key,preview);
   renderScheduleCart();
+}
+
+function addScheduleCart() {
+  if(scheduleCartPending || !scheduleBookingPreview?.shifts.length)return;
+  try { putScheduleCart(scheduleBookingPreview); }
+  catch(error) { $('#schedule-target-status').textContent=error.message; return; }
   $('#schedule-target-booking').close();
   $('#schedule-cart-open').focus({preventScroll:true});
+}
+
+async function addScheduleShiftToCart(button) {
+  const {bookingDate:date,bookingCourier:id,bookingWarehouse:warehouse,bookingTime:time,bookingName}=button.dataset;
+  const key=date+'|'+id;
+  if(scheduleCartPending||scheduleQuickCartRequests.has(key))return;
+  const request={};
+  const status=button.nextElementSibling;
+  scheduleQuickCartRequests.set(key,request);
+  renderScheduleBookingAttempts();
+  status.textContent='Szabad hely ellenőrzése…';
+  try {
+    const data=await api('/api/schedule-booking-preview?'+new URLSearchParams({work_date:date,courier_id:id}),{cache:'no-store'});
+    if(scheduleQuickCartRequests.get(key)!==request)return;
+    const shift=data.items.find(row=>row.warehouse===warehouse&&row.time===time&&row.state==='hub');
+    if(!shift)throw Error('Erre a kezdésre már nincs igazolt szabad hely.');
+    const attempt=scheduleBookingAttempts.get(key)?.state;
+    if(scheduleCartPending||attempt==='running'||attempt==='done')throw Error('Ehhez a futárnaphoz már tartozik foglalási futás.');
+    const shifts=new Map((scheduleBookingCart.get(key)?.items||[]).map(row=>[row.warehouse+'@'+row.time,row]));
+    shifts.set(warehouse+'@'+time,shift);
+    const items=[...shifts.values()];
+    putScheduleCart({date,id,name:data.name||bookingName,items,shifts:items.map(row=>row.shiftKey)});
+    status.textContent='A műszak a kosárba került.';
+  }catch(error){
+    if(scheduleQuickCartRequests.get(key)===request)status.textContent=error.message;
+  }finally{
+    if(scheduleQuickCartRequests.get(key)===request){
+      scheduleQuickCartRequests.delete(key);
+      renderScheduleBookingAttempts();
+    }
+  }
 }
 
 async function sendScheduleCart() {
@@ -369,16 +426,20 @@ async function startScheduleBooking(event) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  $('#schedule-month-brief').addEventListener('click', event => {
+  document.addEventListener('click', event => {
+    const quickCart = event.target.closest('[data-schedule-quick-cart]');
+    if (quickCart) { addScheduleShiftToCart(quickCart); return; }
     const button = event.target.closest('[data-courier-day-booking]');
     if (button) openScheduleBooking(button);
   });
   $('#schedule-target-close').onclick = () => $('#schedule-target-booking').close();
   $('#schedule-cart-add').onclick=addScheduleCart;
-  $('#schedule-cart-open').onclick=()=>{
+  const openCart=()=>{
     renderScheduleCart();
     $('#schedule-booking-cart').showModal();
   };
+  $('#schedule-cart-open').onclick=openCart;
+  $('#daily-task-cart-open').onclick=openCart;
   $('#schedule-cart-close').onclick=()=>$('#schedule-booking-cart').close();
   $('#schedule-cart-send').onclick=sendScheduleCart;
   $('#schedule-cart-items').onclick=event=>{
