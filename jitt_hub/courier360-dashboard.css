@@ -758,6 +758,15 @@
   border-bottom: 1px solid var(--line);
 }
 
+.courier360-views { margin: 0 0 18px; }
+.courier360-views [aria-pressed="true"] { background: var(--blue-soft); color: var(--blue); border-color: var(--blue); }
+.courier360-hub:not(.courier360-operational) .content > .attendance-tools,
+.courier360-open .courier360-views,
+#courier360-views[hidden], #courier360-reki-period[hidden],
+#car360-day-form[hidden], #car360-calendar-form[hidden],
+#car360-board .car360-view-switch[hidden], #car360-board .car360-calendar-scroll[hidden] { display: none; }
+#courier360-reki-period { margin: 0; }
+
 .courier360-open .content > .attendance-tools {
   display: none;
 }

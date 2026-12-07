@@ -96,7 +96,7 @@
 }
 .schedule-active .sidebar { background:#12131e; border-right:1px solid var(--line) }
 .schedule-active .nav button.active { background:var(--blue-soft); box-shadow:inset 2px 0 #a997f6 }
-.schedule-active .content > .top, .schedule-active .content > #error { display:none }
+.schedule-active:not(.courier360-hub) .content > .top, .schedule-active .content > #error { display:none }
 #schedule-board { margin-top:0 }
 #schedule-board .schedule-summary { color:var(--jitt-sub); padding:8px 0 }
 #schedule-board .schedule-empty[role="alert"] { color:var(--jitt-warning) }

@@ -30,6 +30,15 @@ test('weekly and monthly views open the same day draft without saving changes', 
         const reply = (json,status=200) => route.fulfill({status,json});
         if(request.method()!=='GET')writes.push(request.method()+' '+url.pathname);
         if(url.pathname==='/api/me')return reply({user:{role:'admin',email:'test@example.test'}});
+        if(url.pathname==='/api/courier-attendance')return reply({date:'2026-12-03',couriers:[]});
+        if(url.pathname==='/api/courier-reki'){
+          assert.equal(url.searchParams.get('month'),'2026-12');
+          return reply({cases:[],excel:[],couriers:[],signals:[]});
+        }
+        if(url.pathname==='/api/vehicle-calendar')return reply({days:{
+          '2026-12-03':{assigned:[{plate:'TEST123',warehouses:['BUD1']}],unassigned:['TEST456'],missingWarehouses:[]},
+          '2026-12-04':{assigned:[{plate:'TEST456',warehouses:['BUD2']}],unassigned:[],missingWarehouses:[]},
+        }});
         if(url.pathname==='/api/schedule-week')return reply({days:{},warehouse:'BUD2',daySummary:{},capacity:{}});
         if(url.pathname==='/api/schedule-month-brief'){
           if(url.searchParams.get('refresh')==='1'){
@@ -255,6 +264,31 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await week.getByRole('button',{name:'Nap szerkesztése'}).click();
       await person('early').waitFor();
       assert.deepEqual(reads.at(-1),[selectedDay,'BUD2']);
+      await editor.getByRole('button',{name:'Bezárás'}).click();
+      const nav=page.locator('.nav');
+      const courierBoard=nav.getByRole('button',{name:'Futár 360°',exact:true});
+      await courierBoard.click();
+      const views=page.getByRole('group',{name:'Futár 360° nézetek'});
+      await page.getByRole('heading',{name:/Mai jelenlét/}).waitFor();
+      await views.getByRole('button',{name:'Futárreklamációk'}).click();
+      await page.locator('#reki-list .empty').waitFor();
+      assert.equal(await page.locator('#courier360-reki-month').inputValue(),'2026-12');
+      assert.equal(await page.locator('.attendance-tools').isVisible(),false);
+      await views.getByRole('button',{name:'Beosztás'}).click();
+      await week.waitFor();
+      assert.equal(await month.isVisible(),false);
+      assert.equal(await page.locator('#page-title').textContent(),'Futár 360°');
+      await views.getByRole('button',{name:'Napi autók'}).click();
+      const carDetails=page.locator('#car360-calendar-day');
+      await carDetails.getByRole('button',{name:/TEST123/}).waitFor();
+      assert.equal(await page.locator('#car360-day').inputValue(),'2026-12-03');
+      assert.equal(await page.locator('.car360-calendar-scroll').isVisible(),false);
+      await page.locator('#car360-day').fill('2026-12-04');
+      await carDetails.getByRole('button',{name:/TEST456.*BUD2/}).waitFor();
+      assert.equal(await courierBoard.getAttribute('aria-current'),'page');
+      await nav.getByRole('button',{name:'360 Car',exact:true}).click();
+      await page.locator('.car360-calendar-scroll').waitFor();
+      assert.equal(await views.isVisible(),false);
       assert.deepEqual(writes,['POST /api/jobs']);
       assert.deepEqual(errors,[]);
       await page.close();

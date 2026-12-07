@@ -11,6 +11,9 @@
   let calendarSequence = 0;
   let conditionSequence = 0;
   let selectedDate = '';
+  let dailyDate = '';
+  let dailyMode = false;
+  let monthlyView = 'calendar';
   let calendarDays = {};
 
   function plateButton(plate, warehouses = []) {
@@ -23,10 +26,11 @@
     const sequence = ++conditionSequence;
     const dialog = $('#car360-condition-dialog');
     const body = $('#car360-condition-body');
-    const day = calendarDays[selectedDate];
+    const activeDate = dailyMode ? dailyDate : selectedDate;
+    const day = calendarDays[activeDate];
     const assigned = day?.assigned.some(car => car.plate === plate);
     $('#car360-condition-title').textContent = plate;
-    $('#car360-condition-context').textContent = `${longDate.format(new Date(`${selectedDate}T12:00:00Z`))} · ${assigned ? 'Kiosztva' : 'Kiosztás nélkül'}`;
+    $('#car360-condition-context').textContent = `${longDate.format(new Date(`${activeDate}T12:00:00Z`))} · ${assigned ? 'Kiosztva' : 'Kiosztás nélkül'}`;
     body.textContent = 'Autóállapot betöltése…';
     dialog.showModal();
     try {
@@ -58,8 +62,9 @@
   }
 
   function renderVehicleDay() {
-    const date = new Date(`${selectedDate}T12:00:00Z`);
-    const day = calendarDays[selectedDate];
+    const activeDate = dailyMode ? dailyDate : selectedDate;
+    const date = new Date(`${activeDate}T12:00:00Z`);
+    const day = calendarDays[activeDate];
     const heading = `<h3>${esc(longDate.format(date))}</h3>`;
     const list = (items, empty) => items.length
       ? `<ul class="car360-plate-list">${items.map(item => `<li>${item}</li>`).join('')}</ul>`
@@ -101,23 +106,27 @@
   }
 
   async function loadVehicleCalendar() {
-    const input = $('#car360-month');
-    const month = input.value;
+    const input = $(dailyMode ? '#car360-day' : '#car360-month');
     if (!input.reportValidity()) return;
+    const month = input.value.slice(0,7);
+    if (dailyMode) dailyDate = input.value;
     const sequence = ++calendarSequence;
     const status = $('#car360-calendar-status');
-    status.textContent = 'Havi autóbeosztás betöltése…';
+    status.textContent = dailyMode ? 'Napi autóbeosztás betöltése…' : 'Havi autóbeosztás betöltése…';
     $('#car360-calendar-grid').replaceChildren();
     $('#car360-calendar-day').replaceChildren();
     try {
       const {days} = await api('/api/vehicle-calendar?'+new URLSearchParams({month}));
       if (sequence !== calendarSequence) return;
       calendarDays = days;
-      const today = c360Today();
-      if (!selectedDate.startsWith(month+'-')) {
-        selectedDate = today.startsWith(month+'-') ? today : Object.keys(days).sort()[0] || month+'-01';
+      if (dailyMode) renderVehicleDay();
+      else {
+        const today = c360Today();
+        if (!selectedDate.startsWith(month+'-')) {
+          selectedDate = today.startsWith(month+'-') ? today : Object.keys(days).sort()[0] || month+'-01';
+        }
+        renderVehicleCalendar(month);
       }
-      renderVehicleCalendar(month);
       status.textContent = 'MűszakPro · A kiosztás nélküli lista az aktuális aktív flottából készül.';
     } catch (error) {
       if (sequence === calendarSequence) status.textContent = error.message;
@@ -125,6 +134,7 @@
   }
 
   function setCar360View(view) {
+    monthlyView = view;
     const calendar = view === 'calendar';
     $('#car360-calendar').hidden = !calendar;
     $('#car360-comparison').hidden = calendar;
@@ -132,6 +142,7 @@
       button.setAttribute('aria-pressed', String(button.dataset.car360View === view));
     });
     if (!calendar) {
+      calendarSequence++;
       loadCar360();
       return;
     }
@@ -148,6 +159,15 @@
       loadVehicleCalendar();
     };
     $('#car360-month').onchange = loadVehicleCalendar;
+    $('#car360-day-form').onsubmit = event => {
+      event.preventDefault();
+      loadVehicleCalendar();
+    };
+    $('#car360-day').onchange = loadVehicleCalendar;
+    $('#car360-day-today').onclick = () => {
+      $('#car360-day').value = c360Today();
+      loadVehicleCalendar();
+    };
     document.querySelectorAll('[data-car360-month-step]').forEach(button => {
       button.onclick = () => {
         const input = $('#car360-month');
@@ -174,7 +194,26 @@
     };
   });
 
-  window.openCar360Calendar = () => setCar360View($('#car360-calendar').hidden ? 'comparison' : 'calendar');
+  function showDayMode(enabled) {
+    dailyMode = enabled;
+    $('#car360-day-form').hidden = !enabled;
+    $('#car360-calendar-form').hidden = enabled;
+    $('.car360-calendar-scroll').hidden = enabled;
+    $('.car360-view-switch').hidden = enabled;
+    $('#car360-calendar').setAttribute('aria-label', enabled ? 'Napi autóbeosztás' : 'Havi autóbeosztás');
+  }
+
+  window.openCar360Calendar = () => {
+    showDayMode(false);
+    setCar360View(monthlyView);
+  };
+  window.openCar360Daily = () => {
+    showDayMode(true);
+    $('#car360-calendar').hidden = false;
+    $('#car360-comparison').hidden = true;
+    $('#car360-day').value = dailyDate || c360Today();
+    loadVehicleCalendar();
+  };
   window.clearCar360Calendar = () => {
     calendarSequence++;
     conditionSequence++;
@@ -182,6 +221,7 @@
     if (dialog.open) dialog.close();
     $('#car360-condition-body').replaceChildren();
     selectedDate = '';
+    dailyDate = '';
     calendarDays = {};
     for (const id of ['car360-calendar-grid','car360-calendar-day','car360-calendar-status']) {
       document.getElementById(id).replaceChildren();

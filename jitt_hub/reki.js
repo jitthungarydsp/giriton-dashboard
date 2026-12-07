@@ -34,6 +34,7 @@ function clearReki(){
   rekiView='quality';
   $('#reki-filter').value='all';
   $('#reki-search').value='';
+  $('#courier360-reki-month').value='';
   $$('[data-reki-view]').forEach(button=>{
     button.setAttribute('aria-pressed',String(button.dataset.rekiView===rekiView));
     button.querySelector('[data-reki-count]').textContent='—';
@@ -41,8 +42,16 @@ function clearReki(){
   $('#reki-list').replaceChildren();
   if($('#reki-dialog').open)$('#reki-dialog').close();
 }
+function openRekiView(overview){
+  $('#courier360-reki-period').hidden=!overview;
+  const month=$('#courier360-reki-month');
+  if(overview&&!month.value)month.value=c360Today().slice(0,7);
+  return loadReki();
+}
 async function loadReki(){
-  const month=$('#month').value, sequence=++rekiRequest;
+  const month=$('#courier360-reki-period').hidden ? $('#month').value : $('#courier360-reki-month').value;
+  if(!month)return;
+  const sequence=++rekiRequest;
   if(rekiMonth!==month){rekiPayload=null;$('#reki-list').replaceChildren();}
   $('#reki-count').textContent='Reklamációk betöltése…';
   $('#reki-refresh').disabled=true;
@@ -139,6 +148,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     renderReki();
   });
   $('#reki-refresh').onclick=loadReki;
+  $('#courier360-reki-month').onchange=loadReki;
   $('#reki-filter').onchange=renderReki;
   $('#reki-search').oninput=renderReki;
 });
