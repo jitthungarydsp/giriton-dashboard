@@ -144,7 +144,7 @@ class ComplaintManagementTest(unittest.TestCase):
     def functions(self, role, db):
         from uuid import UUID
         tree = ast.parse((Path(__file__).resolve().parents[1] / 'pwa_api.py').read_text(encoding='utf-8'))
-        names = {'quality_complaint_manager', 'manage_quality_complaint', 'list_quality_complaints', 'own_quality_complaints'}
+        names = {'quality_complaint_manager', 'manage_quality_complaint', 'apply_quality_complaint_action', 'list_quality_complaints', 'own_quality_complaints'}
         nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
         for node in nodes:
             node.decorator_list = []

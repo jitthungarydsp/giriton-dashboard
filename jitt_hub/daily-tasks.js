@@ -1,6 +1,6 @@
 const dailyTaskGroups = {
   roster: {title: 'Futárnévsor'},
-  quality: {title: 'Minőségi reklamációk', empty: 'Nincs nyitott minőségi reklamáció.'},
+  quality: {title: 'Szöveges futárreklamációk', empty: 'Nincs átnézésre váró szöveges futárreklamáció.'},
   settlement: {title: 'Elszámolási reklamációk', empty: 'Nincs nyitott elszámolási reklamáció.'},
   shifts: {title: 'Hub–MűszakPro eltérések', empty: 'A mai MűszakPro-foglalásoknál nincs jelzett eltérés.', note: 'Az összevetés a mai MűszakPro-foglalásokból indul ki.'},
   absences: {title: 'Nem jelentek meg', empty: 'A jelenléti adatokban nincs rögzített hiányzás.'},
@@ -137,17 +137,17 @@ function dailyTaskRow(row, index, group = dailyTaskGroup) {
   const label = isQuality ? rekiTopic(row) : complaintActionLabel(row.document_type);
   const period = row.document_month ? ` · ${esc(monthLabel(row.document_month.slice(0, 7)))}` : '';
   const created = row.created_at ? ` · Beérkezett ${c360Date(row.created_at)}` : '';
-  const query = new URLSearchParams({'hub-quality': 'open', 'quality-case': row.id});
   const action = isQuality
-    ? `<a class="c360-button" href="https://futar.jitt.hu/?${esc(query.toString())}" target="_blank" rel="noopener">Kezelés a PWA-ban ↗</a>`
+    ? actionButton('Reklamáció megnyitása', true)
     : hasCourier && row.document_month
       ? actionButton('Reklamáció megnyitása', true)
       : '';
   const affected = isQuality ? (row.affected_items || []).map(item => [item.date,
     item.routeId ? `Túra #${item.routeId}` : item.label].filter(Boolean).join(' · ')).filter(Boolean) : [];
   return `<li class="daily-task-row"><div>${identity}<p>${esc(label)}${period}${created}</p>
-    ${affected.length ? `<p>${esc([...new Set(affected)].join(', '))}</p>` : ''}</div>
-    <div class="daily-task-actions"><span class="tag">${esc(dailyTaskStatuses[row.status] || row.status)}</span>${action}</div></li>`;
+    ${affected.length ? `<p>${esc([...new Set(affected)].join(', '))}</p>` : ''}
+    ${isQuality && row.message ? `<p class="reki-message">${esc(row.message)}</p>` : ''}</div>
+    <div class="daily-task-actions"><span class="tag">${esc(isQuality && rekiStandalone(row) ? 'Szöveges jelzés' : dailyTaskStatuses[row.status] || row.status)}</span>${action}</div></li>`;
 }
 
 function renderDailyRoster(root, query, hubId) {
@@ -284,7 +284,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const group = button.dataset.dailyRowGroup;
     const row = dailyTasksPayload?.[group]?.rows?.[Number(button.dataset.dailyRow)];
     if (!row) return;
-    if (group === 'settlement') {
+    if (group === 'quality') {
+      openRekiCase(row, loadDailyTasks);
+    } else if (group === 'settlement') {
       openStatusDialog(row.courier_id, 'Reklamáció', row.id, row.document_month.slice(0, 7));
     } else if (group === 'workflows') {
       openStatusDialog(row.courier_id, row.dashboard_status_label, null, row.period_start.slice(0, 7));

@@ -18,7 +18,7 @@ def load_functions(rest):
     spec=importlib.util.spec_from_file_location('quality_signal_duplicates',Path(__file__).resolve().parents[1]/'resources/quality_signal_duplicates.py')
     duplicates=importlib.util.module_from_spec(spec);spec.loader.exec_module(duplicates)
     tree=ast.parse((Path(__file__).resolve().parents[1]/'pwa_api.py').read_text(encoding='utf8'))
-    nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in {'own_route_signals','own_route_signal_photo','admin_route_signals','route_signal_to_complaint','close_duplicate_quality_signal'}]
+    nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in {'own_route_signals','own_route_signal_photo','admin_route_signals','route_signal_to_complaint','record_route_signal_complaint','close_duplicate_quality_signal'}]
     for n in nodes:
         n.decorator_list=[]
         n.body=[item for item in n.body if not (isinstance(item,ast.ImportFrom) and item.module=='resources.quality_signal_duplicates')]

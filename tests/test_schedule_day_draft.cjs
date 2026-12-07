@@ -64,12 +64,27 @@ test('weekly and monthly views open the same day draft without saving changes', 
           roster:{rows:[{courier_id:123,courier_name:'Teszt Anna'},{courier_id:456,courier_name:'Teszt Béla'}]},
           workflows:{rows:[{courier_id:123,period_start:'2026-11-01',dashboard_status_label:'Elszámolás elfogadásra vár'}]},
           settlement:{rows:[{id:'settlement-a',courier_id:123,status:'open',document_type:'settlement',document_month:'2026-11-01'}]},
-          quality:{rows:[{id:'quality-a',courier_id:123,topic:'uncleanedTimeWindowLate',status:'open',affected_items:[{date:'2026-11-29',routeId:'1623474'}]}]},
+          quality:{rows:[{id:'quality-a',courier_id:123,topic:'uncleanedTimeWindowLate',status:'open',
+            message:'Autót kellett cserélnem a túra közben.',affected_items:[{date:'2026-11-29',routeId:'1623474'}]}]},
           advances:{rows:[{courier_id:123,courier_name:'Teszt Anna',status:'requested',start_date:'2026-12-01',requested_amount_huf:15000}]},
           shifts:{rows:[
           {courier_id:123,courier_name:'Teszt Anna',warehouse_code:'BUD1',muszakpro_shift_start_time:'06:00:00',hubPlaceAvailable:true},
           {courier_id:456,courier_name:'Teszt Béla',warehouse_code:'BUD1',muszakpro_shift_start_time:'07:00:00',hubPlaceAvailable:false},
         ]}});
+        if(url.pathname==='/api/hub-quality'){
+          const action=request.postDataJSON();
+          assert.equal(action.id,'quality-a');
+          if(action.operation==='draft')return reply({formPayload:{category:'Túra alatti késés',route_id:'1623474',
+            license_plate:'',description:'Autót kellett cserélnem a túra közben.'},categories:['Túra alatti késés','Jármű']});
+          if(action.operation==='approve'){
+            assert.equal(action.data.route_id,'1623474');
+            assert.match(action.data.description,/Autót kellett cserélnem/);
+            return reply({ok:true,state:'queued'});
+          }
+          assert.equal(action.operation,'reply');
+          assert.equal(action.data.message,'Ellenőriztük az autócserét.');
+          return reply({ok:true,item:{admin_response:action.data.message}});
+        }
         if(url.pathname==='/api/jobs'&&request.method()==='POST'){
           submitted.push(request.postDataJSON());
           return reply({accepted:true,run:{id:'77',url:'https://github.com/jitthungarydsp/giriton-dashboard/actions/runs/77',status:'queued'}},202);
@@ -240,6 +255,16 @@ test('weekly and monthly views open the same day draft without saving changes', 
       const details=roster.locator('#daily-roster-courier-123');
       assert.match(await details.textContent(),/Elszámolás elfogadásra vár/);
       assert.match(await details.textContent(),/Túra #1623474/);
+      assert.match(await details.textContent(),/Autót kellett cserélnem/);
+      await details.getByRole('button',{name:'Reklamáció megnyitása',exact:true}).last().click();
+      const complaint=page.locator('#reki-dialog');
+      await complaint.getByLabel('Válasz a futárnak').fill('Ellenőriztük az autócserét.');
+      await complaint.getByRole('button',{name:'Válasz mentése'}).click();
+      await complaint.getByText('A válasz mentve.').waitFor();
+      await complaint.getByRole('button',{name:'Továbbítás előkészítése'}).click();
+      await complaint.getByRole('button',{name:'Továbbítás a Google-űrlap robotnak'}).click();
+      await complaint.getByText('A robot átvette a reklamációt.').waitFor();
+      await complaint.getByRole('button',{name:'Ablak bezárása'}).click();
       assert.match(await details.textContent(),/Előlegigény elbírálásra vár/);
       await roster.locator('[data-daily-sort="name"]').click();
       assert.equal(await details.isVisible(),true);
@@ -289,7 +314,7 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await nav.getByRole('button',{name:'360 Car',exact:true}).click();
       await page.locator('.car360-calendar-scroll').waitFor();
       assert.equal(await views.isVisible(),false);
-      assert.deepEqual(writes,['POST /api/jobs']);
+      assert.deepEqual(writes,['POST /api/jobs','POST /api/hub-quality','POST /api/hub-quality','POST /api/hub-quality']);
       assert.deepEqual(errors,[]);
       await page.close();
     }

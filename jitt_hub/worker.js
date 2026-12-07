@@ -2092,6 +2092,148 @@ async function dailyOpenSettlements(env, periodStart) {
   return workflows.filter(row => !closed.has(`${row.courier_id}|${row.period_start}`));
 }
 
+const qualityCaseColumns = 'id,request_id,courier_id,courier_name,topic,status,created_at,created_by,forwarded_at,closed_at,responded_at,message,admin_response,affected_items,delivery:pwa_quality_complaint_deliveries(state)';
+
+const generatedHubQualityMessages = new Set([
+  'Műszakkésés ellenőrzése.', 'No-show jelzés ellenőrzése.', 'Nem mentesített címkésés ellenőrzése.',
+]);
+
+function qualityValidatedText(row, validatedIds, validatedItems) {
+  const message = String(row.message ?? '').trim();
+  if (!message || generatedHubQualityMessages.has(message)) return false;
+  const items = row.affected_items || [];
+  if (items.some(item => item.signalOrigin === 'automatic')) return false;
+  const topic = row.topic === 'cleanedTimeWindowLate' ? 'uncleanedTimeWindowLate' : row.topic;
+  return validatedIds.has(row.request_id) || items.some(item => validatedItems.has(
+    `${row.courier_id}:${item.date}:${topic}:${topic === 'uncleanedTimeWindowLate' ? item.routeId : ''}`));
+}
+
+function qualityTextCase(row) {
+  const message = String(row.message ?? '').trim();
+  if (!message) return false;
+  const items = row.affected_items || [];
+  const marked = items.find(item => typeof item.courierWritten === 'boolean');
+  if (marked) return marked.courierWritten;
+  const signal = items.find(item => item.signalKind);
+  if (signal) return signal.signalKind === 'note' || (signal.signalKind === 'route' &&
+    signal.signalOrigin === 'courier' && message !== String(signal.label ?? '').trim());
+  const author = normalizedLogin(row.created_by);
+  return Boolean(author && author === normalizedLogin(row.courier_name));
+}
+
+function qualityAwaitingReview(row) {
+  const delivery = Array.isArray(row.delivery) ? row.delivery[0] : row.delivery;
+  return ['open', 'new', 'in_review'].includes(row.status) && !row.closed_at && !row.forwarded_at &&
+    !['queued', 'processing', 'prepared', 'uncertain', 'sent'].includes(delivery?.state);
+}
+
+async function hubQualityAction(request, env, user) {
+  const body = await request.json().catch(() => null);
+  const operations = ['draft', 'approve', 'reply', 'close', 'record'];
+  const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const signal = /^signal:(note:[1-9][0-9]{0,18}|route:(?:[0-9]{1,20}|[0-9a-f-]{36}))$/i;
+  if (!operations.includes(body?.operation) || typeof body.id !== 'string' ||
+      !(body.operation === 'record' ? signal : uuid).test(body.id)) {
+    return jsonResponse({error: 'Érvénytelen reklamációs művelet.'}, 400);
+  }
+  const secret = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  if (!secret) return jsonResponse({error: 'A reklamációkezelés most nem érhető el.'}, 503);
+  const payload = JSON.stringify({operation: body.operation, id: body.id, data: body.data,
+    actor: user.username, role: user.role, expires: Math.floor(Date.now() / 1000) + 60});
+  const encoder = new TextEncoder();
+  const hmacKey = await crypto.subtle.importKey('raw', encoder.encode('jitthub-quality-v1:' + secret),
+    {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  const signature = base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, encoder.encode(payload))));
+  try {
+    const url = new URL('/api/internal/hub-quality', cleanEnv(env.PWA_API_URL || 'https://futar.jitt.hu'));
+    const response = await fetch(url, {method: 'POST', redirect: 'error',
+      headers: {'content-type': 'application/json', 'x-jitt-quality-signature': signature}, body: payload});
+    const result = await response.json();
+    return response.ok ? jsonResponse(result) : jsonResponse({
+      error: typeof result.detail === 'string' && response.status < 500 ? result.detail : 'A reklamációs művelet most nem sikerült.',
+    }, response.status);
+  } catch {
+    return jsonResponse({error: 'A reklamációs szolgáltatás most nem érhető el.'}, 502);
+  }
+}
+
+async function dailyWrittenComplaints(env, month) {
+  const start = month + '-01';
+  const [year, number] = month.split('-').map(Number);
+  const end = new Date(Date.UTC(year, number, 1)).toISOString().slice(0, 10);
+  const createdRange = `(created_at.gte.${budapestMidnightUtc(start)},created_at.lt.${budapestMidnightUtc(end)})`;
+  const [cases, notes, alerts, resolved, validated] = await Promise.all([
+    supabaseFetch(env, PUBLIC_SCHEMA, 'pwa_quality_complaints', {
+      select: qualityCaseColumns, work_month: 'eq.' + start, order: 'created_at.desc,id.desc', limit: 10000,
+    }),
+    supabaseFetch(env, PUBLIC_SCHEMA, 'pwa_courier_route_notes', {
+      select: 'id,courier_id,courier_name,work_date,route_id,note,updated_at,created_at',
+      and: `(work_date.gte.${start},work_date.lt.${end})`, note: 'neq.', order: 'updated_at.desc,id.desc', limit: 10000,
+    }),
+    supabaseFetch(env, PUBLIC_SCHEMA, 'courier_route_alerts', {
+      select: 'id,courier_id,courier_name,route_id,alert_type,message,status,created_at',
+      and: createdRange, alert_type: 'in.(delay,bag_missing,problem)', order: 'created_at.desc,id.desc', limit: 10000,
+    }),
+    supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_card_statuses', {
+      select: 'action_key,courier_id', document_month: 'eq.' + start, status: 'eq.done',
+      action_key: 'like.internal_complaint_assignment:duplicate-signal:route:*', order: 'action_key.asc', limit: 10000,
+    }),
+    supabaseFetch(env, PUBLIC_SCHEMA, 'pwa_quality_outreach_cases', {
+      select: 'id,courier_id,work_date,topic,reference', active: 'eq.true',
+      and: `(work_date.gte.${start},work_date.lt.${end})`, order: 'id.asc', limit: 10000,
+    }),
+  ]);
+  if ([cases, notes, alerts, resolved, validated].some(rows => rows.length >= 10000)) throw new Error('Incomplete quality inbox');
+  const validatedIds = new Set(validated.map(row => row.id));
+  const validatedItems = new Set(validated.map(row =>
+    `${row.courier_id}:${row.work_date}:${row.topic}:${row.topic === 'uncleanedTimeWindowLate' ? row.reference : ''}`));
+  const signals = new Map();
+  for (const [kind, rows] of [['note', notes], ['route', alerts]]) {
+    for (const row of rows) {
+      const message = String(kind === 'note' ? row.note : row.message ?? '').trim();
+      if (!message || row.status === 'auto') continue;
+      const id = `${kind}:${row.id}`;
+      signals.set(id, {...row, id: 'signal:' + id, kind, message, status: 'open',
+        created_at: row.updated_at || row.created_at, topic: kind === 'note' ? 'routeNote' : 'inTransitDelay',
+        affected_items: [{date: row.work_date || budapestDay(new Date(row.created_at)), routeId: row.route_id}]});
+    }
+  }
+  const routeKey = (row, route) => route ? `${row.courier_id}:${route}` : '';
+  const routeCases = new Map();
+  const linked = new Set();
+  const result = [];
+  const listed = new Map();
+  for (const row of cases) {
+    const items = row.affected_items || [];
+    const source = items.map(item => `${item.signalKind}:${item.signalId}`).find(id => signals.has(id));
+    for (const item of items) {
+      if (item.signalKind && item.signalId) linked.add(`${item.signalKind}:${item.signalId}`);
+      const route = routeKey(row, item.routeId);
+      if (route && ['uncleanedTimeWindowLate', 'cleanedTimeWindowLate'].includes(row.topic)) {
+        const matching = routeCases.get(route) || [];
+        matching.push(row);
+        routeCases.set(route, matching);
+      }
+    }
+    const courierText = qualityTextCase(row) || Boolean(source);
+    if (qualityAwaitingReview(row) && (courierText || qualityValidatedText(row, validatedIds, validatedItems))) {
+      const written = {...row, message: source ? signals.get(source).message : row.message, textSource: courierText ? 'courier' : 'hub'};
+      result.push(written);
+      listed.set(row.id, written.message.trim());
+    }
+  }
+  const duplicates = new Set(resolved.map(row => `${row.courier_id}:${row.action_key.split('duplicate-signal:')[1]}`));
+  for (const [id, row] of signals) {
+    if (linked.has(id) || duplicates.has(`${row.courier_id}:${id}`)) continue;
+    const matching = routeCases.get(routeKey(row, row.route_id)) || [];
+    if (matching.some(item => !qualityAwaitingReview(item))) continue;
+    if (matching.some(item => listed.get(item.id) === row.message)) continue;
+    const existing = matching[0];
+    result.push(existing ? {...existing, message: row.message, signalTopic: row.topic} : row);
+  }
+  return result.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+}
+
 async function dailyTasks(env, user, now = new Date(), months = {}) {
   const date = budapestDay(now);
   const operationalMonth = months.operational || date.slice(0,7);
@@ -2103,12 +2245,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     return read(`${month}-01`);
   });
   const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows] = await Promise.allSettled([
-    canManageQuality ? supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'pwa_quality_complaints', {
-      select: 'id,courier_id,courier_name,topic,status,created_at,affected_items',
-      status: 'in.(new,open,in_review)', forwarded_at: 'is.null',
-      work_month: `eq.${operationalMonth}-01`,
-      order: 'created_at.asc,id.asc', limit: 10000,
-    }) : null,
+    canManageQuality ? dailyWrittenComplaints(sourceEnv, operationalMonth) : null,
     forSettlement(periodStart => supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_complaints', {
       select: 'id,courier_id,courier_name,document_month,document_type,status,created_at',
       document_month: `eq.${periodStart}`,
@@ -3044,6 +3181,17 @@ export default {
       return dailyTasks(env, access.user, undefined, {operational,settlement});
     }
 
+    if (url.pathname === '/api/hub-quality') {
+      if (request.method !== 'POST') return jsonResponse({error: 'Csak POST kérés támogatott.'}, 405);
+      const access = await requireDashboardUser(request, env);
+      if (access.error) return access.error;
+      if (!['admin', 'superadmin'].includes(access.user.role.toLowerCase()) ||
+          request.headers.get('origin') !== url.origin) {
+        return jsonResponse({error: 'Reklamációkezelő jogosultság szükséges.'}, 403);
+      }
+      return hubQualityAction(request, env, access.user);
+    }
+
     if (url.pathname === '/api/courier-reki') {
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);
@@ -3059,7 +3207,7 @@ export default {
         const createdRange=`(created_at.gte.${budapestMidnightUtc(start)},created_at.lt.${budapestMidnightUtc(end)})`;
         const [cases,excel,couriers,alerts,shifts,resolutions]=await Promise.all([
           supabaseFetch(qualityEnv,PUBLIC_SCHEMA,'pwa_quality_complaints',{
-            work_month:'eq.'+start,select:'id,courier_id,courier_name,topic,status,created_at,forwarded_at,responded_at,message,admin_response,affected_items',
+            work_month:'eq.'+start,select:qualityCaseColumns,
             order:'created_at.desc,id.desc',limit:10000,
           }),
           supabaseFetch(qualityEnv,SETTLEMENT_SCHEMA,'route_delay_form_draft',{

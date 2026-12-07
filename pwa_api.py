@@ -37,6 +37,7 @@ import tomllib
 from fastapi import BackgroundTasks, Cookie, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 from resources.pwa_invoice_database import invoice_database
@@ -23188,10 +23189,14 @@ def route_signal_to_complaint(
     kind: str, signal_id: str,
     giriton_pwa_session: str | None = Cookie(default=None),
 ):
-    from uuid import uuid5, NAMESPACE_URL
     user = require_user(giriton_pwa_session)
     if not quality_complaint_manager(user):
         raise HTTPException(status_code=403, detail="Reklamációkezelő jogosultság szükséges.")
+    return record_route_signal_complaint(kind, signal_id, user)
+
+
+def record_route_signal_complaint(kind: str, signal_id: str, user: dict[str, Any], *, written_only=False):
+    from uuid import uuid5, NAMESPACE_URL
     from resources.quality_signal_duplicates import action_key, read_resolution, find_existing_day_complaint
     is_note = kind == "note"
     if is_note:
@@ -23205,13 +23210,18 @@ def route_signal_to_complaint(
     request_id = str(uuid5(NAMESPACE_URL, f"jitt:route-signal-complaint:{kind}:{signal_id}"))
     existing = supabase_rest("GET", "pwa_quality_complaints", params={
         "select": "*", "request_id": f"eq.{request_id}", "limit": "1"})
-    if existing:
+    if existing and not written_only:
         return {"ok": True, "item": existing[0]}
     table = {"route": "courier_route_alerts", "shift": "courier_shift_checkins", "note": "pwa_courier_route_notes"}[kind]
     rows = supabase_rest("GET", table, params={"select": "*", "id": f"eq.{signal_id}", "limit": "1"})
     if not rows:
         raise HTTPException(status_code=404, detail="A jelzés nem található.")
     row = rows[0]
+    if written_only and (kind not in {"note", "route"} or row.get("status") == "auto" or
+                         not str(row.get("note" if is_note else "message") or "").strip()):
+        raise HTTPException(status_code=422, detail="A jelzéshez nincs futár által írt szöveg.")
+    if existing:
+        return {"ok": True, "item": existing[0]}
     if kind == "route" and row.get("alert_type") not in {"delay", "bag_missing", "problem"} or kind == "shift" and row.get("event_type") not in {"shift_late", "coordinator_shift_late"}:
         raise HTTPException(status_code=422, detail="Ez a jelzéstípus nem továbbítható.")
     work_date = str(row.get("work_date") or "")[:10]
@@ -23298,10 +23308,14 @@ def approve_quality_complaint(
     payload: QualityComplaintApprovalRequest,
     giriton_pwa_session: str | None = Cookie(default=None),
 ):
-    from resources.quality_form_forwarding import build_payload
     user = require_user(giriton_pwa_session)
     if not quality_complaint_manager(user):
         raise HTTPException(status_code=403, detail="Reklamációkezelő jogosultság szükséges.")
+    return queue_quality_complaint(complaint_id, payload, user)
+
+
+def queue_quality_complaint(complaint_id: UUID, payload: QualityComplaintApprovalRequest, user: dict[str, Any]):
+    from resources.quality_form_forwarding import build_payload
     if load_setting("QUALITY_FORM_FORWARDING_ENABLED").lower() != "true":
         raise HTTPException(status_code=503, detail="A Google Forms robot még nincs bekapcsolva. Adatbázis-telepítés és Google-bejelentkezés szükséges.")
     rows = supabase_rest("GET", "pwa_quality_complaints", params={"select": "*", "id": f"eq.{complaint_id}", "limit": "1"})
@@ -23324,11 +23338,14 @@ def approve_quality_complaint(
 
 @app.get("/api/quality/complaints/{complaint_id}/form-draft")
 def quality_complaint_form_draft(complaint_id: UUID, giriton_pwa_session: str | None = Cookie(default=None)):
-    from resources.quality_form_forwarding import build_payload
-
     user = require_user(giriton_pwa_session)
     if not quality_complaint_manager(user):
         raise HTTPException(status_code=403, detail="Reklamációkezelő jogosultság szükséges.")
+    return read_quality_complaint_form(complaint_id, user)
+
+
+def read_quality_complaint_form(complaint_id: UUID, user: dict[str, Any]):
+    from resources.quality_form_forwarding import build_payload
     complaint = read_accessible_quality_complaint(complaint_id, user, columns="*")
     deliveries = supabase_rest("GET", "pwa_quality_complaint_deliveries", params={
         "select": "state,payload,last_error", "complaint_id": f"eq.{complaint_id}", "limit": "1"})
@@ -23379,6 +23396,10 @@ def manage_quality_complaint(
     user = require_user(giriton_pwa_session)
     if not quality_complaint_manager(user):
         raise HTTPException(status_code=403, detail="Reklamációkezelő jogosultság szükséges.")
+    return apply_quality_complaint_action(complaint_id, payload, user)
+
+
+def apply_quality_complaint_action(complaint_id: UUID, payload: QualityComplaintActionRequest, user: dict[str, Any]):
     if payload.action not in {"reply", "forward", "close"}:
         raise HTTPException(status_code=422, detail="Ismeretlen művelet.")
     if payload.action in {"reply", "close"} and len(payload.message.strip()) < 5:
@@ -23391,6 +23412,48 @@ def manage_quality_complaint(
     if not saved or not saved[0].get("id"):
         raise HTTPException(status_code=502, detail="A módosítás mentése nem igazolható.")
     return {"ok": True, "item": saved[0]}
+
+
+@app.post("/api/internal/hub-quality")
+async def hub_quality_complaint_action(request: Request):
+    secret = load_setting("SUPABASE_SERVICE_ROLE_KEY").strip().rstrip("/")
+    raw = await request.body()
+    signature = hmac.new(f"jitthub-quality-v1:{secret}".encode(), raw, hashlib.sha256).digest()
+    expected = base64.urlsafe_b64encode(signature).rstrip(b"=").decode()
+    supplied = request.headers.get("x-jitt-quality-signature", "")
+    if not secret or not hmac.compare_digest(expected.encode(), supplied.encode()):
+        raise HTTPException(status_code=403, detail="Érvénytelen Hub-hitelesítés.")
+    try:
+        body = json.loads(raw)
+        actor = body["actor"]
+        operation = body["operation"]
+        identifier = body["id"]
+        remaining = body["expires"] - time.time()
+        user = {"username": actor, "role": body["role"]}
+        if not isinstance(actor, str) or not actor.strip() or not 0 < remaining <= 60 or not quality_complaint_manager(user):
+            raise HTTPException(status_code=403, detail="Érvénytelen Hub-jogosultság.")
+        if operation == "record":
+            prefix, kind, signal_id = identifier.split(":", 2)
+            if prefix != "signal" or kind not in {"route", "note"}:
+                raise ValueError
+            return await run_in_threadpool(record_route_signal_complaint, kind, signal_id, user, written_only=True)
+        complaint_id = UUID(identifier)
+        data = body.get("data") or {}
+        if operation == "draft":
+            from resources.quality_form_forwarding import CATEGORIES
+            draft = await run_in_threadpool(read_quality_complaint_form, complaint_id, user)
+            return {**draft, "categories": list(CATEGORIES)}
+        elif operation == "approve":
+            handler = queue_quality_complaint
+            arguments = (complaint_id, QualityComplaintApprovalRequest(**data), user)
+        elif operation in {"reply", "close"}:
+            handler = apply_quality_complaint_action
+            arguments = (complaint_id, QualityComplaintActionRequest(action=operation, message=data.get("message", "")), user)
+        else:
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise HTTPException(status_code=422, detail="Érvénytelen reklamációs művelet vagy adat.") from exc
+    return await run_in_threadpool(handler, *arguments)
 
 
 @app.post("/api/quality/complaints")

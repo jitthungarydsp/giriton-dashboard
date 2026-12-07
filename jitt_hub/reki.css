@@ -39,3 +39,11 @@
 .reki-state { display: inline-block; font-size: .72rem; color: var(--ink); background: var(--card); padding: .2rem .45rem; border-radius: .35rem; }
 .reki-state[data-state="unrecorded"] { color: #774408; background: #fff0d4; }
 .reki-state[data-state="forwarded"] { color: #165c3b; background: #dbf4e7; }
+.reki-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reki-management { display: grid; gap: .65rem; margin-block: .9rem; }
+.reki-management label { display: grid; gap: .3rem; }
+.reki-management textarea, .reki-management input, .reki-management select {
+  width: 100%; padding: .5rem; background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-radius: .45rem; font: inherit;
+}
+.reki-management > button { justify-self: start; }

@@ -3,11 +3,12 @@ let rekiMonth = '';
 let rekiRequest = 0;
 let rekiView = 'quality';
 const rekiText = value => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-const rekiTopics = {lateShift:'Műszakkésés', noShow:'No-show', uncleanedTimeWindowLate:'Címkésés', cleanedTimeWindowLate:'Címkésés', inTransitDelay:'Menet közben', inTransitBagMissing:'Táskahiány'};
-const rekiForwarded = row => Boolean(row.forwarded_at) || row.status === 'forwarded';
+const rekiTopics = {lateShift:'Műszakkésés', noShow:'No-show', uncleanedTimeWindowLate:'Címkésés', cleanedTimeWindowLate:'Címkésés', inTransitDelay:'Menet közben', inTransitBagMissing:'Táskahiány', routeNote:'Túramegjegyzés'};
+const rekiDelivery = row => (Array.isArray(row.delivery) ? row.delivery[0] : row.delivery)?.state;
+const rekiForwarded = row => Boolean(row.forwarded_at) || row.status === 'forwarded' || rekiDelivery(row) === 'sent';
 const rekiOpen = row => !rekiForwarded(row) && ['open','new','in_review'].includes(row.status);
 const rekiRoutes = row => [...new Set((row.affected_items || []).map(item=>String(item.routeId || item.route_id || '')).filter(Boolean))];
-const rekiStates = {unrecorded:'Önálló jelzés', open:'Nyitott', forwarded:'Továbbított', closed:'Lezárt', unknown:'Ismeretlen állapot'};
+const rekiStates = {unrecorded:'Önálló jelzés', open:'Nyitott', pending:'Továbbítás folyamatban', forwarded:'Továbbított', closed:'Lezárt', unknown:'Ismeretlen állapot'};
 const rekiSignalTopics = {delay:'Túra közbeni késés', bag_missing:'Táskahiány', problem:'Túra közbeni probléma'};
 const rekiStandalone = row => row.id?.startsWith('signal:');
 const rekiOperations = row => rekiStandalone(row) || /^inTransit/.test(row.topic) ||
@@ -16,9 +17,11 @@ function rekiState(row){
   if(rekiStandalone(row))return 'unrecorded';
   if(['closed','resolved','rejected'].includes(row.status))return 'closed';
   if(rekiForwarded(row))return 'forwarded';
+  if(['queued','processing','prepared','uncertain'].includes(rekiDelivery(row)))return 'pending';
   return rekiOpen(row)?'open':'unknown';
 }
 function rekiTopic(row){
+  if(row.signalTopic)return rekiTopics[row.signalTopic]||row.signalTopic;
   if(rekiStandalone(row)&&row.kind==='route')return rekiSignalTopics[row.alert_type]||'Menet közbeni jelzés';
   if(row.affected_items?.some(item=>item.signalKind==='route'))return 'Menet közben';
   return rekiTopics[row.topic]||row.topic||'Reklamáció';
@@ -125,20 +128,95 @@ function rekiListItem(row){
       <p class="reki-row-meta">${routes.length?'Route ID '+esc(routes.join(', '))+' · ':''}${date?c360Date(date):'Nincs rögzített időpont'}</p></div>
   </li>`;
 }
-function openRekiCase(row){
+function openRekiCase(row, refresh = loadReki){
   const dialog=$('#reki-dialog');
+  renderRekiCase(row, refresh);
+  if(!dialog.open)dialog.showModal();
+}
+
+function renderRekiCase(row, refresh){
+  const state=rekiState(row);
+  const recorded=!rekiStandalone(row)&&!String(row.id).startsWith('excel:');
+  const canRecord=rekiStandalone(row)&&['route','note'].includes(row.kind)&&row.message?.trim()&&row.status!=='auto';
   $('#reki-title').textContent=`${row.courier_name||'Futár'} · #${row.courier_id}`;
-  const query=new URLSearchParams({'hub-quality':rekiForwarded(row)?'forwarded':'open'});
-  if(String(row.id).startsWith('signal:'))query.set('quality-search',rekiRoutes(row)[0]||row.courier_id);
-  else query.set('quality-case',row.id);
-  $('#reki-case').innerHTML=`<h3>${esc(rekiTopic(row))}</h3>
-    <p>${rekiRoutes(row).length?'Route ID '+esc(rekiRoutes(row).join(', ')):''}</p>
-    ${row.message?`<p>${esc(row.message)}</p>`:''}
-    <p>${rekiStates[rekiState(row)]}</p>
+  const root=$('#reki-case');
+  const dates=[...new Set((row.affected_items||[]).map(item=>item.date).filter(Boolean))];
+  root.innerHTML=`<h3>${esc(rekiTopic(row))}</h3>
+    <p>${esc([...dates,...rekiRoutes(row).map(route=>'Route ID '+route)].join(' · '))}</p>
+    ${row.message?`<h4>${row.textSource==='hub'?'Validált Hub-eset szövege':row.textSource==='courier'||rekiStandalone(row)?'A futár szövege':'Reklamáció szövege'}</h4><p class="reki-message">${esc(row.message)}</p>`:''}
+    <p>${rekiStates[state]}</p>
     <dl><dt>Beküldve</dt><dd>${c360Date(row.created_at)}</dd><dt>Továbbítva</dt><dd>${c360Date(row.forwarded_at)}</dd><dt>Válasz érkezett</dt><dd>${c360Date(row.responded_at)}</dd><dt>Beküldéstől továbbításig</dt><dd>${rekiDuration(row.created_at,row.forwarded_at)}</dd><dt>Továbbítástól válaszig</dt><dd>${rekiDuration(row.forwarded_at,row.responded_at)}</dd></dl>
-    ${row.admin_response?`<p>${esc(row.admin_response)}</p>`:''}
-    ${String(row.id).startsWith('excel:')?`<p>Excelből továbbítva · ${esc(row.source_filename||'')}${row.source_row?' · '+esc(row.source_row)+'. sor':''}</p>`:`<a class="c360-button" href="https://futar.jitt.hu/?${esc(query.toString())}" target="_blank" rel="noopener">Reklamáció kezelése a PWA-ban ↗</a>`}`;
-  dialog.showModal();
+    ${row.admin_response?`<h4>Rögzített válasz</h4><p class="reki-message">${esc(row.admin_response)}</p>`:''}
+    ${String(row.id).startsWith('excel:')?`<p>Excelből továbbítva · ${esc(row.source_filename||'')}${row.source_row?' · '+esc(row.source_row)+'. sor':''}</p>`:''}
+    ${canRecord?`<button type="button" class="c360-button" data-reki-action="record">Reklamáció megnyitása kezelésre</button>`:''}
+    ${recorded&&['open','forwarded'].includes(state)?`<form class="reki-management">
+      <label>Válasz a futárnak<textarea name="message" minlength="5" maxlength="5000" rows="3" required></textarea></label>
+      <div class="daily-task-actions">
+        <button class="c360-button" name="operation" value="reply">Válasz mentése</button>
+        <button class="c360-button" name="operation" value="close">Válasz és lezárás</button>
+      </div>
+    </form>`:''}
+    ${recorded&&state==='open'?`<button type="button" class="c360-button" data-reki-action="draft">Továbbítás előkészítése</button><div data-reki-draft></div>`:''}
+    <p data-reki-result role="status"></p>`;
+  const status=root.querySelector('[data-reki-result]');
+  let busy=false;
+  const run=async(operation,data,done)=>{
+    if(busy)return;
+    busy=true;
+    const buttons=[...root.querySelectorAll('button:not(:disabled)')];
+    buttons.forEach(button=>{button.disabled=true;});
+    status.textContent='Művelet folyamatban…';
+    try{
+      const result=await api('/api/hub-quality',{method:'POST',body:JSON.stringify({id:row.id,operation,data})});
+      if(operation!=='draft')void refresh();
+      if(status.isConnected&&$('#reki-dialog').open){
+        status.textContent='';
+        done(result);
+      }
+    }catch(error){
+      status.textContent=error.message;
+    }finally{
+      busy=false;
+      buttons.forEach(button=>{button.disabled=false;});
+    }
+  };
+  const showSaved=(updated,message)=>{
+    renderRekiCase(updated,refresh);
+    root.querySelector('[data-reki-result]').textContent=message;
+  };
+  const withSaved=item=>({...row,...item,message:row.message||item.message});
+  root.querySelector('[data-reki-action="record"]')?.addEventListener('click',()=>run('record',{},result=>
+    showSaved({...withSaved(result.item), signalTopic:row.topic},'A reklamáció megnyílt kezelésre.')));
+  root.querySelector('.reki-management')?.addEventListener('submit',event=>{
+    event.preventDefault();
+    const operation=event.submitter?.value||'reply';
+    const message=new FormData(event.currentTarget).get('message').trim();
+    if(message.length<5){status.textContent='Legalább 5 karakteres válasz szükséges.';return;}
+    run(operation,{message},result=>showSaved(withSaved(result.item),operation==='close'?'A reklamáció lezárva.':'A válasz mentve.'));
+  });
+  root.querySelector('[data-reki-action="draft"]')?.addEventListener('click',()=>run('draft',{},({formPayload,deliveryState,categories})=>{
+    if(['queued','processing','prepared','uncertain','sent'].includes(deliveryState)){
+      showSaved({...row,delivery:{state:deliveryState}},'A továbbítás állapota frissült.');
+      return;
+    }
+    const draft=root.querySelector('[data-reki-draft]');
+    const description=row.message&&!formPayload.description.includes(row.message)
+      ? `${formPayload.description}\n\nFutár jelzése:\n${row.message}` : formPayload.description;
+    draft.innerHTML=`<form class="reki-management">
+      <label>Kategória<select name="category">${categories.map(category=>`<option${category===formPayload.category?' selected':''}>${esc(category)}</option>`).join('')}</select></label>
+      <label>Route ID / Cargo ID<input name="route_id" maxlength="500" value="${esc(formPayload.route_id)}"></label>
+      <label>Rendszám<input name="license_plate" maxlength="30" value="${esc(formPayload.license_plate)}"></label>
+      <label>Továbbítandó szöveg<textarea name="description" rows="6" minlength="5" maxlength="20000" required>${esc(description)}</textarea></label>
+      <button class="c360-button">Továbbítás a Google-űrlap robotnak</button>
+    </form>`;
+    const form=draft.querySelector('form');
+    form.elements.category.focus();
+    form.onsubmit=event=>{
+      event.preventDefault();
+      run('approve',Object.fromEntries(new FormData(form)),result=>
+        showSaved({...row,delivery:{state:result.state}},'A robot átvette a reklamációt.'));
+    };
+  }));
 }
 document.addEventListener('DOMContentLoaded',()=>{
   const buttons=$$('[data-reki-view]');

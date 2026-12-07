@@ -23,6 +23,29 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.equal(result.route.completedStops,null);
   assert.equal(result.route.active,false);
   const productionFetch=c.supabaseFetch;
+  const qualityCase=(id, message, affected, extra={})=>({id,courier_id:42,courier_name:'Teszt Futár',status:'open',
+    topic:'uncleanedTimeWindowLate',message,affected_items:[affected],...extra});
+  c.supabaseFetch=async(_env,_schema,table)=>({
+    pwa_quality_complaints:[
+      qualityCase('courier','Torlódás a címen',{courierWritten:true}),
+      qualityCase('forwarded','Már elküldve',{courierWritten:true,routeId:'10'},{delivery:{state:'sent'}}),
+      qualityCase('automatic','Nem mentesített címkésés ellenőrzése.',{date,routeId:'11'}),
+      qualityCase('validated','A Hub naplója szerint autócserére vártak.',{date,routeId:'12'}),
+      qualityCase('linked','Mentett szöveg',{signalKind:'note',signalId:'1',routeId:'13'}),
+    ],
+    pwa_quality_outreach_cases:['11','12'].map(reference=>({courier_id:42,work_date:date,topic:'uncleanedTimeWindowLate',reference})),
+    pwa_courier_route_notes:[
+      {id:1,courier_id:42,work_date:date,route_id:'13',note:'Friss futárszöveg'},
+      {id:2,courier_id:42,work_date:date,route_id:'14',note:'Még nem rögzített túramegjegyzés'},
+      {id:3,courier_id:42,work_date:date,route_id:'10',note:'Kapcsolt továbbított ügy'},
+    ],
+    courier_route_alerts:[{id:4,courier_id:42,created_at:'2026-11-16T10:00:00Z',status:'auto',message:'Automatikus jelzés'}],
+    peopleforce_card_statuses:[],
+  })[table];
+  const quality=await c.dailyWrittenComplaints({},'2026-11');
+  assert.deepEqual([...quality.map(row=>row.id)].sort(),['courier','linked','signal:note:2','validated']);
+  assert.equal(quality.find(row=>row.id==='linked').message,'Friss futárszöveg');
+  assert.equal(quality.find(row=>row.id==='validated').textSource,'hub');
   const attendanceSources=[];
   c.supabaseFetch=async(_env,_schema,table)=>{
     attendanceSources.push(table);
