@@ -5,7 +5,7 @@
   <title>JITT Hub · Vezetői áttekintő</title>
   <link rel="stylesheet" href="/courier360.css?v=contact-portrait">
   <link rel="stylesheet" href="/status-dialog.css">
-  <link rel="stylesheet" href="/daily-tasks.css?v=work-dock">
+  <link rel="stylesheet" href="/daily-tasks.css?v=courier-roster">
   <link rel="stylesheet" href="/reki.css?v=2">
   <style>
     :root{--nav:#111a35;--nav2:#202e59;--bg:#f4f6fb;--card:#fff;--ink:#17213a;--muted:#6c7891;--line:#e0e5ee;--blue:#3867ef;--blue-soft:#e8edff;--green:#49ae78;--green-soft:#e5f5ed;--yellow:#f2b94b;--red:#e56762;--aqua:#38b3c7;--shadow:0 18px 44px rgba(20,34,64,.07);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink)}*{box-sizing:border-box}body{margin:0;background:var(--bg)}button,input,select{font:inherit}button{cursor:pointer}[hidden]{display:none!important}h1,h2,h3,p{margin:0}
@@ -251,7 +251,8 @@
         <button type="button" class="c360-button" id="daily-task-refresh">Frissítés</button>
       </div>
       <div class="daily-task-groups" role="group" aria-label="Feladattípusok">
-        <button type="button" class="daily-task-group" data-daily-group="quality" aria-pressed="true"><span>Minőségi reklamációk</span><strong class="daily-task-count">—</strong></button>
+        <button type="button" class="daily-task-group daily-roster-tab" data-daily-group="roster" aria-pressed="true"><span>Futárnévsor</span></button>
+        <button type="button" class="daily-task-group" data-daily-group="quality" aria-pressed="false"><span>Minőségi reklamációk</span><strong class="daily-task-count">—</strong></button>
         <button type="button" class="daily-task-group" data-daily-group="settlement" aria-pressed="false"><span>Elszámolási reklamációk</span><strong class="daily-task-count">—</strong></button>
         <button type="button" class="daily-task-group" data-daily-group="shifts" aria-pressed="false"><span>Hub–MűszakPro eltérések</span><strong class="daily-task-count">—</strong></button>
         <button type="button" class="daily-task-group" data-daily-group="absences" aria-pressed="false"><span>Nem jelentek meg</span><strong class="daily-task-count">—</strong></button>
@@ -260,11 +261,12 @@
       </div>
       <article class="panel" aria-labelledby="daily-task-heading">
         <div class="daily-task-panel-head">
-          <h2 id="daily-task-heading">Minőségi reklamációk</h2>
+          <h2 id="daily-task-heading">Futárnévsor</h2>
           <input class="search" id="daily-task-search" type="search" aria-label="Keresés futárnév vagy Courier ID szerint" placeholder="Futárnév vagy Courier ID">
         </div>
         <p class="daily-task-note" id="daily-task-note" hidden></p>
-        <ul class="daily-task-rows" id="daily-task-rows"></ul>
+        <div id="daily-task-roster"></div>
+        <ul class="daily-task-rows" id="daily-task-rows" hidden></ul>
       </article>
       </div>
     </section>
@@ -457,7 +459,7 @@
   <script defer src="/courier-attendance.js?v=courier-id-search"></script>
   <script src="/reki.js?v=case-types"></script>
   <script src="/work-dock.js?v=monthly-absences"></script>
-  <script src="/daily-tasks.js?v=slot-availability"></script>
+  <script src="/daily-tasks.js?v=courier-roster"></script>
   <script src="/schedule.js?v=slot-availability"></script>
   <script src="/schedule-day-draft.js?v=draft-sources"></script>
   <script src="/schedule-booking.js?v=slot-availability"></script>

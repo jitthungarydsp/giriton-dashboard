@@ -69,6 +69,20 @@
   background: var(--blue-soft);
 }
 
+.daily-roster-tab { grid-column: 1 / -1; }
+.daily-roster-scroll { overflow-x: auto; }
+.daily-roster-table { width: 100%; min-width: 650px; border-collapse: collapse; }
+.daily-roster-table th, .daily-roster-table td { padding: .65rem .5rem; border-bottom: 1px solid var(--line); text-align: center; }
+.daily-roster-table th:first-child { text-align: left; }
+.daily-roster-table .daily-roster-name { text-align: left; }
+.daily-roster-name::before { content: '›'; margin-right: .4rem; }
+.daily-roster-name[aria-expanded="true"]::before { content: '⌄'; }
+.daily-roster-light { display: inline-block; width: .75rem; height: .75rem; border-radius: 50%; background: #a9aec7; }
+.daily-roster-light[data-status="open"] { background: #ed7d84; }
+.daily-roster-light[data-status="clear"] { background: #75d8a4; }
+.daily-roster-detail td { text-align: left; padding: 1rem; }
+.daily-roster-detail h4 { margin: .65rem 0 .35rem; }
+
 .daily-task-count {
   color: var(--blue);
   font-size: 26px;

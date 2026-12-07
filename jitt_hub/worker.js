@@ -2031,7 +2031,7 @@ async function dailySalaryAdvances(env) {
     }),
     supabaseFetch(env, SETTLEMENT_SCHEMA, 'courier_salary_advance_request', {
       select: 'id,courier_id,courier_name,requested_amount_huf,start_date,status',
-      status: 'in.(approved,paid)', plan_id: 'is.null', order: 'start_date.asc,id.asc', limit: 10000,
+      status: 'in.(requested,approved,paid)', plan_id: 'is.null', order: 'start_date.asc,id.asc', limit: 10000,
     }),
   ]);
   const balances = new Map();
@@ -2045,11 +2045,28 @@ async function dailySalaryAdvances(env) {
   ];
 }
 
+async function dailyOpenSettlements(env) {
+  const [workflows, closures] = await Promise.all([
+    supabaseFetch(env, SETTLEMENT_SCHEMA, 'vw_admin_settlement_dashboard_fast', {
+      select: 'courier_id,courier_name,period_start,dashboard_status_label,payable_huf',
+      invoice_payment_done: 'eq.false',
+      or: '(has_settlement_document.eq.true,settlement_started.eq.true,session_id.not.is.null,has_tig_document.eq.true,invoice_submit_done.eq.true,invoice_check_done.eq.true)',
+      order: 'period_start.desc,courier_id.asc', limit: 10000,
+    }),
+    supabaseFetch(env, SETTLEMENT_SCHEMA, 'courier_monthly_closure', {
+      select: 'courier_id,period_start', status: 'eq.done', order: 'period_start.desc,courier_id.asc', limit: 10000,
+    }),
+  ]);
+  if (workflows.length >= 10000 || closures.length >= 10000) throw new Error('Settlement list incomplete');
+  const closed = new Set(closures.map(row => `${row.courier_id}|${row.period_start}`));
+  return workflows.filter(row => !closed.has(`${row.courier_id}|${row.period_start}`));
+}
+
 async function dailyTasks(env, user, now = new Date()) {
   const date = budapestDay(now);
   const canManageQuality = ['admin', 'superadmin'].includes(user.role.toLowerCase());
   const sourceEnv = {...env, SUPABASE_READ_KEY: env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY};
-  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks] = await Promise.allSettled([
+  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows] = await Promise.allSettled([
     canManageQuality ? supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'pwa_quality_complaints', {
       select: 'id,courier_id,courier_name,topic,status,created_at,affected_items',
       status: 'in.(new,open,in_review)', forwarded_at: 'is.null',
@@ -2076,6 +2093,10 @@ async function dailyTasks(env, user, now = new Date()) {
       select: 'warehouse_code,slot_from,free_slots,status,subscribe_locked',
       work_date: `eq.${date}`, dsp_id: 'eq.8', order: 'id.asc', limit: 1000,
     }),
+    supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'courier_master', {
+      select: 'courier_id,courier_name', order: 'courier_id.asc', limit: 10000,
+    }),
+    dailyOpenSettlements(sourceEnv),
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
   const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
@@ -2092,6 +2113,8 @@ async function dailyTasks(env, user, now = new Date()) {
     absences: absences.status === 'fulfilled' ? absences.value : section(absences),
     payments: section(payments),
     advances: section(advances),
+    roster: section(roster),
+    workflows: section(workflows),
   });
 }
 

@@ -50,7 +50,13 @@ test('weekly and monthly views open the same day draft without saving changes', 
             ...(courierId==='123'?[{time:'18:00',warehouse:'BUD2',templateId:'26',shiftKey:'BUD2@18:00@26',state:'hub'}]:[]),
           ]});
         }
-        if(url.pathname==='/api/daily-tasks')return reply({date,generatedAt:'2026-12-03T08:30:00Z',shifts:{rows:[
+        if(url.pathname==='/api/daily-tasks')return reply({date,generatedAt:'2026-12-03T08:30:00Z',
+          roster:{rows:[{courier_id:123,courier_name:'Teszt Anna'},{courier_id:456,courier_name:'Teszt Béla'}]},
+          workflows:{rows:[{courier_id:123,period_start:'2026-11-01',dashboard_status_label:'Elszámolás elfogadásra vár'}]},
+          settlement:{rows:[{id:'settlement-a',courier_id:123,status:'open',document_type:'settlement',document_month:'2026-11-01'}]},
+          quality:{rows:[{id:'quality-a',courier_id:123,topic:'uncleanedTimeWindowLate',status:'open',affected_items:[{date:'2026-11-29',routeId:'1623474'}]}]},
+          advances:{rows:[{courier_id:123,courier_name:'Teszt Anna',status:'requested',start_date:'2026-12-01',requested_amount_huf:15000}]},
+          shifts:{rows:[
           {courier_id:123,courier_name:'Teszt Anna',warehouse_code:'BUD1',muszakpro_shift_start_time:'06:00:00',hubPlaceAvailable:true},
           {courier_id:456,courier_name:'Teszt Béla',warehouse_code:'BUD1',muszakpro_shift_start_time:'07:00:00',hubPlaceAvailable:false},
         ]}});
@@ -188,6 +194,27 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await month.getByRole('button',{name:'Megértettem'}).click();
       await page.locator('#daily-task-dock').click();
       const daily=page.locator('#daily-task-float');
+      const roster=daily.getByRole('table',{name:'Futárok nyitott ügyei'});
+      await roster.waitFor();
+      const annaRow=roster.locator('[data-daily-roster-toggle="123"]').locator('xpath=../..');
+      assert.equal(await annaRow.locator('[data-status="open"]').count(),4);
+      assert.equal(await annaRow.locator('td').first().textContent(),'');
+      for (const column of ['workflows','settlement','quality','advances']) {
+        const header=roster.locator(`[data-daily-sort="${column}"]`);
+        await header.click();
+        assert.equal(await header.locator('..').getAttribute('aria-sort'),'ascending');
+        assert.match(await roster.locator('[data-daily-roster-toggle]').first().textContent(),/Béla/);
+        await header.click();
+        assert.equal(await header.locator('..').getAttribute('aria-sort'),'descending');
+        assert.match(await roster.locator('[data-daily-roster-toggle]').first().textContent(),/Anna/);
+      }
+      await roster.locator('[data-daily-roster-toggle="123"]').click();
+      const details=roster.locator('#daily-roster-courier-123');
+      assert.match(await details.textContent(),/Elszámolás elfogadásra vár/);
+      assert.match(await details.textContent(),/Túra #1623474/);
+      assert.match(await details.textContent(),/Előlegigény elbírálásra vár/);
+      await roster.locator('[data-daily-sort="name"]').click();
+      assert.equal(await details.isVisible(),true);
       await daily.getByRole('button',{name:/Hub–MűszakPro eltérések/}).click();
       await daily.getByRole('img',{name:'Van szabad hely a Hubban',exact:true}).waitFor();
       assert.equal(await daily.getByRole('img',{name:'Nincs szabad hely a Hubban',exact:true}).count(),1);

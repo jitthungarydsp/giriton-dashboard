@@ -79,6 +79,14 @@ const base={date,now,monitor:[{route_id:'42',status:'ON_ROUTE',fetched_at:'2026-
   assert.equal(noShowDetail.date,noShow.date);
   assert.deepEqual(noShowDetail.complaints.map(item=>item.id),['matched']);
   assert.equal(noShowDetail.complaints[0].status,'forwarded');
+  c.supabaseFetch=async(_env,_schema,table,params)=>{
+    if(table==='vw_admin_settlement_dashboard_fast'){
+      assert.equal(params.invoice_payment_done,'eq.false');
+      return [{courier_id:123,period_start:'2026-11-01'},{courier_id:'123',period_start:'2026-10-01'}];
+    }
+    return [{courier_id:'123',period_start:'2026-10-01'}];
+  };
+  assert.deepEqual(Array.from(await c.dailyOpenSettlements({})),[{courier_id:123,period_start:'2026-11-01'}]);
   c.supabaseFetch=productionFetch;
   const worker=vm.runInContext('worker',c);
   const previewRequest=new Request('https://test/api/schedule-booking-preview?work_date=2026-12-17&courier_id=9996');

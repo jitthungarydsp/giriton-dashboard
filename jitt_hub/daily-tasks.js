@@ -1,16 +1,23 @@
 const dailyTaskGroups = {
+  roster: {title: 'Futárnévsor'},
   quality: {title: 'Minőségi reklamációk', empty: 'Nincs nyitott minőségi reklamáció.'},
   settlement: {title: 'Elszámolási reklamációk', empty: 'Nincs nyitott elszámolási reklamáció.'},
   shifts: {title: 'Hub–MűszakPro eltérések', empty: 'A mai MűszakPro-foglalásoknál nincs jelzett eltérés.', note: 'Az összevetés a mai MűszakPro-foglalásokból indul ki.'},
   absences: {title: 'Nem jelentek meg', empty: 'A jelenléti adatokban nincs rögzített hiányzás.'},
   payments: {title: 'Kifizetésre várnak', empty: 'Nincs kifizetésre váró elszámolás.'},
-  advances: {title: 'Fizetési előlegek', empty: 'Nincs aktív előleg vagy jóváhagyott előlegigény.'},
+  advances: {title: 'Fizetési előlegek', empty: 'Nincs nyitott előlegigény vagy aktív előleg.'},
 };
+const dailyRosterColumns = [
+  ['name', 'Futár'], ['workflows', 'Elszámolás'], ['settlement', 'Elszámolási reklamáció'],
+  ['quality', 'Futárreklamáció'], ['advances', 'Fizetési előleg'],
+];
 const dailyTaskStatuses = {new: 'Új', open: 'Nyitott', in_review: 'Vizsgálat alatt', in_progress: 'Folyamatban'};
-const advanceStatuses = {plan: 'Aktív törlesztési terv', approved: 'Jóváhagyott igény', paid: 'Folyósítva'};
+const advanceStatuses = {plan: 'Aktív törlesztési terv', requested: 'Előlegigény elbírálásra vár', approved: 'Jóváhagyott igény', paid: 'Folyósítva'};
 let dailyTasksPayload = null;
-let dailyTaskGroup = 'quality';
+let dailyTaskGroup = 'roster';
 let dailyTasksSequence = 0;
+let dailyRosterSort = {column: 'name', direction: 'ascending'};
+const dailyRosterExpanded = new Set();
 
 function openDailyTasksView() {
   closeWorkPanel($('#daily-task-float'));
@@ -27,10 +34,13 @@ function openDailyTasksPanel() {
 function clearDailyTasks() {
   dailyTasksSequence++;
   dailyTasksPayload = null;
-  dailyTaskGroup = 'quality';
+  dailyTaskGroup = 'roster';
+  dailyRosterSort = {column: 'name', direction: 'ascending'};
+  dailyRosterExpanded.clear();
   const list = $('#daily-task-rows');
   list.replaceChildren();
   list.setAttribute('aria-busy', 'false');
+  $('#daily-task-roster').replaceChildren();
   $('#daily-task-refresh').disabled = false;
   $('#daily-task-search').value = '';
   $('#daily-task-status').textContent = '';
@@ -46,6 +56,7 @@ async function loadDailyTasks() {
   button.disabled = true;
   status.textContent = 'Feladatok betöltése…';
   $('#daily-task-rows').setAttribute('aria-busy', 'true');
+  $('#daily-task-roster').setAttribute('aria-busy', 'true');
   try {
     const payload = await api('/api/daily-tasks');
     if (sequence !== dailyTasksSequence) return;
@@ -64,18 +75,19 @@ async function loadDailyTasks() {
     if (sequence === dailyTasksSequence) {
       button.disabled = false;
       $('#daily-task-rows').setAttribute('aria-busy', 'false');
+      $('#daily-task-roster').setAttribute('aria-busy', 'false');
     }
   }
 }
 
-function dailyTaskRow(row, index) {
+function dailyTaskRow(row, index, group = dailyTaskGroup) {
   const id = String(row.courier_id ?? '');
   const hasCourier = /^\d{1,12}$/.test(id);
   const identity = `<strong>${esc(row.courier_name || 'Ismeretlen futár')}</strong>${id ? ` <span class="muted">#${esc(id)}</span>` : ''}`;
   const actionButton = (label, dialog = false) => hasCourier
-    ? `<button type="button" class="c360-button" data-daily-row="${index}"${dialog ? ' aria-haspopup="dialog"' : ''}>${label}</button>`
+    ? `<button type="button" class="c360-button" data-daily-row="${index}" data-daily-row-group="${esc(group)}"${dialog ? ' aria-haspopup="dialog"' : ''}>${label}</button>`
     : '';
-  if (dailyTaskGroup === 'shifts') {
+  if (group === 'shifts') {
     const startTime = time => time ? esc(time.slice(0, 5)) : '—';
     const date = dailyTasksPayload.date;
     const time = String(row.muszakpro_shift_start_time ?? '').slice(0, 5);
@@ -87,7 +99,7 @@ function dailyTaskRow(row, index) {
         data-booking-name="${esc(name)}" aria-haspopup="dialog">Napi foglalás</button>`:''}
       ${row.hubPlaceAvailable===true?scheduleQuickCartButton(date,row.warehouse_code,time,id,name):''}</div></li>`;
   }
-  if (dailyTaskGroup === 'absences') {
+  if (group === 'absences') {
     const marks = row.attendance.map(shift => [shift.warehouse, shift.start, shift.shift].filter(Boolean).join(' · '));
     const hub = Object.entries(row.hub).map(([warehouse, count]) => `${warehouse} · ${nf.format(count)} műszak`);
     return `<li class="daily-task-row"><div>${identity}
@@ -95,18 +107,22 @@ function dailyTaskRow(row, index) {
       ${hub.length ? `<p>Hub által jelzett no-show – ${esc(hub.join(', '))}</p>` : ''}</div>
       ${actionButton('Műszakok megnyitása')}</li>`;
   }
-  if (dailyTaskGroup === 'payments') {
+  if (group === 'workflows') {
+    return `<li class="daily-task-row"><div><strong>${esc(monthLabel(row.period_start.slice(0, 7)))}</strong><p>${esc(row.dashboard_status_label)}</p></div>
+      ${actionButton('Elszámolás megnyitása', true)}</li>`;
+  }
+  if (group === 'payments') {
     return `<li class="daily-task-row"><div>${identity}<p>${esc(monthLabel(row.period_start.slice(0, 7)))}${row.warehouse ? ' · ' + esc(row.warehouse) : ''}</p></div>
       <div class="daily-task-actions"><strong>${huf(row.payable_huf)}</strong>${actionButton('Kifizetés részletei', true)}</div></li>`;
   }
-  if (dailyTaskGroup === 'advances') {
+  if (group === 'advances') {
     const next = row.nextPeriod ? ` · Következő nyitott részlet ${esc(monthLabel(row.nextPeriod.slice(0, 7)))}` : '';
     const remaining = row.remaining != null ? `<p>Hátralévő törlesztés ${huf(row.remaining)}${next}</p>` : '';
     return `<li class="daily-task-row"><div>${identity}<p>${esc(advanceStatuses[row.status])} · Kezdés ${c360Date(row.start_date, false)}</p>${remaining}</div>
       <div class="daily-task-actions"><strong>${huf(row.requested_amount_huf)}</strong>${actionButton('Futár megnyitása')}</div></li>`;
   }
 
-  const isQuality = dailyTaskGroup === 'quality';
+  const isQuality = group === 'quality';
   const label = isQuality ? rekiTopic(row) : complaintActionLabel(row.document_type);
   const period = row.document_month ? ` · ${esc(monthLabel(row.document_month.slice(0, 7)))}` : '';
   const created = row.created_at ? ` · Beérkezett ${c360Date(row.created_at)}` : '';
@@ -116,8 +132,58 @@ function dailyTaskRow(row, index) {
     : hasCourier && row.document_month
       ? actionButton('Reklamáció megnyitása', true)
       : '';
-  return `<li class="daily-task-row"><div>${identity}<p>${esc(label)}${period}${created}</p></div>
+  const affected = isQuality ? (row.affected_items || []).map(item => [item.date,
+    item.routeId ? `Túra #${item.routeId}` : item.label].filter(Boolean).join(' · ')).filter(Boolean) : [];
+  return `<li class="daily-task-row"><div>${identity}<p>${esc(label)}${period}${created}</p>
+    ${affected.length ? `<p>${esc([...new Set(affected)].join(', '))}</p>` : ''}</div>
     <div class="daily-task-actions"><span class="tag">${esc(dailyTaskStatuses[row.status] || row.status)}</span>${action}</div></li>`;
+}
+
+function renderDailyRoster(root, query, hubId) {
+  if (!dailyTasksPayload) { root.replaceChildren(); return; }
+  const columns = dailyRosterColumns.slice(1);
+  const couriers = new Map();
+  const addCourier = row => {
+    const id = String(row.courier_id ?? '');
+    if (!/^\d{1,12}$/.test(id)) return null;
+    if (!couriers.has(id)) couriers.set(id, {id, name: row.courier_name || `Futár #${id}`, groups: {}});
+    return couriers.get(id);
+  };
+  for (const row of dailyTasksPayload.roster?.rows || []) addCourier(row);
+  for (const [group] of columns) {
+    (dailyTasksPayload[group]?.rows || []).forEach((row, index) => {
+      const courier = addCourier(row);
+      if (courier) (courier.groups[group] ||= []).push({row,index});
+    });
+  }
+  const available = group => Array.isArray(dailyTasksPayload[group]?.rows);
+  const nameOrder = (a,b) => a.name.localeCompare(b.name, 'hu', {numeric:true}) || Number(a.id) - Number(b.id);
+  const {column,direction} = dailyRosterSort;
+  const order = direction === 'ascending' ? 1 : -1;
+  const rows = [...couriers.values()].filter(courier => hubId ? courier.id === hubId : rekiText(`${courier.name} ${courier.id}`).includes(query));
+  rows.sort((a,b) => column === 'name' ? order * nameOrder(a,b) :
+    order * (Number(Boolean(a.groups[column]?.length)) - Number(Boolean(b.groups[column]?.length))) || nameOrder(a,b));
+  const header = dailyRosterColumns.map(([key,label]) => {
+    const selected = key === column;
+    const arrow = selected ? (direction === 'ascending' ? '↑' : '↓') : '↕';
+    return `<th scope="col"${selected ? ` aria-sort="${direction}"` : ''}><button class="c360-button" type="button" data-daily-sort="${key}">${label} <span aria-hidden="true">${arrow}</span></button></th>`;
+  }).join('');
+  const warning = dailyTasksPayload.roster?.error ? '<p class="muted">A teljes futárnévsor nem érhető el.</p>' : '';
+  root.innerHTML = `${warning}<div class="daily-roster-scroll"><table class="daily-roster-table" aria-label="Futárok nyitott ügyei"><thead><tr>${header}</tr></thead><tbody>${rows.map(courier => {
+    const expanded = dailyRosterExpanded.has(courier.id);
+    const detailId = `daily-roster-courier-${courier.id}`;
+    const dots = columns.map(([group,label]) => {
+      const status = !available(group) ? ['unknown','Az állapot nem ellenőrizhető'] : courier.groups[group]?.length ? ['open','Van nyitott ügy'] : ['clear','Nincs nyitott ügy'];
+      return `<td><span class="daily-roster-light" data-status="${status[0]}" role="img" title="${label} · ${status[1]}" aria-label="${label} · ${status[1]}"></span></td>`;
+    }).join('');
+    const details = expanded ? columns.map(([group,label]) => {
+      const tasks = courier.groups[group];
+      if (!tasks?.length) return available(group) ? '' : `<section><h4>${label}</h4><p>Az állapot nem ellenőrizhető.</p></section>`;
+      return `<section><h4>${label}</h4><ul class="daily-task-rows">${tasks.map(({row,index}) => dailyTaskRow(row,index,group)).join('')}</ul></section>`;
+    }).join('') || '<p>Nincs nyitott ügy.</p>' : '';
+    return `<tr><th scope="row"><button type="button" class="c360-button daily-roster-name" data-daily-roster-toggle="${courier.id}" aria-controls="${detailId}" aria-expanded="${expanded}">${esc(courier.name)} <span class="muted">#${courier.id}</span></button></th>${dots}</tr>
+      <tr id="${detailId}" class="daily-roster-detail"${expanded ? '' : ' hidden'}><td colspan="5">${details}</td></tr>`;
+  }).join('') || '<tr><td colspan="5">Nincs találat.</td></tr>'}</tbody></table></div>`;
 }
 
 function renderDailyTasks() {
@@ -125,27 +191,32 @@ function renderDailyTasks() {
     const group = button.dataset.dailyGroup;
     const rows = dailyTasksPayload?.[group]?.rows;
     button.setAttribute('aria-pressed', String(group === dailyTaskGroup));
-    button.querySelector('.daily-task-count').textContent = rows ? nf.format(rows.length) : '—';
+    const count = button.querySelector('.daily-task-count');
+    if (count) count.textContent = rows ? nf.format(rows.length) : '—';
   });
   const group = dailyTaskGroups[dailyTaskGroup];
   $('#daily-task-cart-open').hidden = dailyTaskGroup !== 'shifts';
   $('#daily-task-heading').textContent = group.title;
   const list = $('#daily-task-rows');
+  const roster = $('#daily-task-roster');
+  roster.hidden = dailyTaskGroup !== 'roster';
+  list.hidden = !roster.hidden;
   const section = dailyTasksPayload?.[dailyTaskGroup];
   const note = $('#daily-task-note');
   note.textContent = section?.note || group.note || '';
   note.hidden = !note.textContent;
+  const query = rekiText($('#daily-task-search').value.trim());
+  const hubId=c360HubId(query);
+  if (dailyTaskGroup === 'roster') { renderDailyRoster(roster,query,hubId); return; }
   if (!section) {
     list.replaceChildren();
     return;
   }
-  const query = rekiText($('#daily-task-search').value.trim());
-  const hubId=c360HubId(query);
   const rows = (section.rows || []).map((row, index) => {
     const matches=hubId?String(row.courier_id)===hubId:rekiText(`${row.courier_name ?? ''} ${row.courier_id ?? ''}`).includes(query);
     return matches?dailyTaskRow(row,index):'';
   }).join('');
-  const message = section.error || (section.rows.length ? 'Nincs találat a keresésre.' : section.empty || group.empty);
+  const message = section.error || (section.rows?.length ? 'Nincs találat a keresésre.' : section.empty || group.empty);
   list.innerHTML = rows || `<li class="empty">${esc(message)}</li>`;
   if(dailyTaskGroup==='shifts')renderScheduleBookingAttempts();
 }
@@ -163,24 +234,45 @@ document.addEventListener('DOMContentLoaded', () => {
       renderDailyTasks();
     };
   });
-  $('#daily-task-rows').onclick = event => {
+  $('#daily-task-content').addEventListener('click', event => {
+    const sort = event.target.closest('[data-daily-sort]');
+    const toggle = event.target.closest('[data-daily-roster-toggle]');
+    if (sort || toggle) {
+      if (sort) {
+        const column = sort.dataset.dailySort;
+        dailyRosterSort = {column, direction: column === dailyRosterSort.column && dailyRosterSort.direction === 'ascending' ? 'descending' : 'ascending'};
+      } else {
+        const id = toggle.dataset.dailyRosterToggle;
+        if (dailyRosterExpanded.has(id)) dailyRosterExpanded.delete(id);
+        else dailyRosterExpanded.add(id);
+      }
+      const scroll = $('.daily-roster-scroll')?.scrollLeft || 0;
+      renderDailyTasks();
+      $('.daily-roster-scroll').scrollLeft = scroll;
+      const selector = sort ? `[data-daily-sort="${sort.dataset.dailySort}"]` : `[data-daily-roster-toggle="${toggle.dataset.dailyRosterToggle}"]`;
+      $(selector)?.focus({preventScroll:true});
+      return;
+    }
     const button = event.target.closest('[data-daily-row]');
     if (!button) return;
-    const row = dailyTasksPayload?.[dailyTaskGroup]?.rows?.[Number(button.dataset.dailyRow)];
+    const group = button.dataset.dailyRowGroup;
+    const row = dailyTasksPayload?.[group]?.rows?.[Number(button.dataset.dailyRow)];
     if (!row) return;
-    if (dailyTaskGroup === 'settlement') {
+    if (group === 'settlement') {
       openStatusDialog(row.courier_id, 'Reklamáció', row.id, row.document_month.slice(0, 7));
-    } else if (dailyTaskGroup === 'payments') {
+    } else if (group === 'workflows') {
+      openStatusDialog(row.courier_id, row.dashboard_status_label, null, row.period_start.slice(0, 7));
+    } else if (group === 'payments') {
       openStatusDialog(row.courier_id, 'Kifizetésre vár', null, row.period_start.slice(0, 7));
     } else {
       const date = dailyTasksPayload.date;
-      const advance = dailyTaskGroup === 'advances';
+      const advance = group === 'advances';
       const month = (advance ? row.nextPeriod || row.start_date : date).slice(0, 7);
       const backLabel = panel.open && $('[data-view="daily"]').hidden ? 'Vissza az előző nézethez' : 'Vissza a napi feladatokhoz';
       closeWorkPanel(panel);
       openCourier360(row.courier_id, {date, month, tab: advance ? 'finance' : 'shifts', backLabel});
     }
-  };
+  });
   $('#courier-status-dialog').addEventListener('close', () => {
     if (!$('#app').hidden && (panel.open || !$('[data-view="daily"]').hidden)) loadDailyTasks();
   });
