@@ -64,7 +64,7 @@ test('weekly and monthly views open the same day draft without saving changes', 
           roster:{rows:[{courier_id:123,courier_name:'Teszt Anna'},{courier_id:456,courier_name:'Teszt Béla'}]},
           workflows:{rows:[{courier_id:123,period_start:'2026-11-01',dashboard_status_label:'Elszámolás elfogadásra vár'}]},
           settlement:{rows:[{id:'settlement-a',courier_id:123,status:'open',document_type:'settlement',document_month:'2026-11-01'}]},
-          quality:{rows:[{id:'quality-a',courier_id:123,topic:'uncleanedTimeWindowLate',status:'open',
+          quality:{rows:[{id:'quality-a',courier_id:123,courier_name:'Teszt Anna',topic:'uncleanedTimeWindowLate',status:'open',
             message:'Autót kellett cserélnem a túra közben.',affected_items:[{date:'2026-11-29',routeId:'1623474'}]}]},
           advances:{rows:[{courier_id:123,courier_name:'Teszt Anna',status:'requested',start_date:'2026-12-01',requested_amount_huf:15000}]},
           shifts:{rows:[
@@ -258,10 +258,20 @@ test('weekly and monthly views open the same day draft without saving changes', 
       assert.match(await details.textContent(),/Autót kellett cserélnem/);
       await details.getByRole('button',{name:'Reklamáció megnyitása',exact:true}).last().click();
       const complaint=page.locator('#reki-dialog');
+      await complaint.getByRole('button',{name:'Továbbítás Google-űrlapon'}).click();
+      assert.equal(await complaint.getByLabel('Route ID / Cargo ID').inputValue(),'1623474');
+      await page.evaluate(()=>{
+        document.querySelector('[data-reki-google-result]').addEventListener('click',event=>event.preventDefault());
+      });
+      await complaint.getByRole('button',{name:'Előtöltött űrlap megnyitása'}).click();
+      const googleForm=new URL(await complaint.getByRole('link',{name:'Előtöltött Google-űrlap'}).getAttribute('href'));
+      assert.equal(googleForm.origin,'https://docs.google.com');
+      assert.equal(googleForm.searchParams.get('entry.584723978'),'1623474');
+      assert.match(googleForm.searchParams.get('entry.1757898114'),/Autót kellett cserélnem/);
       await complaint.getByLabel('Válasz a futárnak').fill('Ellenőriztük az autócserét.');
       await complaint.getByRole('button',{name:'Válasz mentése'}).click();
       await complaint.getByText('A válasz mentve.').waitFor();
-      await complaint.getByRole('button',{name:'Továbbítás előkészítése'}).click();
+      await complaint.getByRole('button',{name:'Robotos továbbítás előkészítése'}).click();
       await complaint.getByRole('button',{name:'Továbbítás a Google-űrlap robotnak'}).click();
       await complaint.getByText('A robot átvette a reklamációt.').waitFor();
       await complaint.getByRole('button',{name:'Ablak bezárása'}).click();

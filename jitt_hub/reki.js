@@ -10,6 +10,15 @@ const rekiOpen = row => !rekiForwarded(row) && ['open','new','in_review'].includ
 const rekiRoutes = row => [...new Set((row.affected_items || []).map(item=>String(item.routeId || item.route_id || '')).filter(Boolean))];
 const rekiStates = {unrecorded:'Önálló jelzés', open:'Nyitott', pending:'Továbbítás folyamatban', forwarded:'Továbbított', closed:'Lezárt', unknown:'Ismeretlen állapot'};
 const rekiSignalTopics = {delay:'Túra közbeni késés', bag_missing:'Táskahiány', problem:'Túra közbeni probléma'};
+// Google Forms prefill entry IDs. The PWA uses the same mapping in quality_form_test.js.
+const rekiFormCategories = {
+  'Túra alatti késés': ['Túra alatti késés / Route delay', 1629541155, 139333198, 1757898114],
+  'Futárbüntetés': ['Futár büntetés / Courier penalty', 229683135, 2026925449, 727698089],
+  'Pénztárca/tankolás': ['Pénztárca, tankolás / Wallet, refuel', 1148502456, 1198182622, 688354749],
+  'Elszámolás': ['Elszámolás / Invoice', 1609979400, 275666129, 949548968],
+  'Jármű': ['Jármű / Vehicle', null, null, 179972591],
+  'Műszak': ['Műszak / Shift', 871178890, 1494998302, 2121626944],
+};
 const rekiStandalone = row => row.id?.startsWith('signal:');
 const rekiOperations = row => rekiStandalone(row) || /^inTransit/.test(row.topic) ||
   row.affected_items?.some(item=>['route','shift'].includes(item.signalKind));
@@ -134,6 +143,69 @@ function openRekiCase(row, refresh = loadReki){
   if(!dialog.open)dialog.showModal();
 }
 
+function rekiGoogleFormUrl(row, fields){
+  const {category, route_id:routeId, license_plate:plate, description}=fields;
+  const [label,courierEntry,nameEntry,descriptionEntry]=rekiFormCategories[category];
+  const url=new URL('https://docs.google.com/forms/d/e/1FAIpQLSdizw4bsOc0bEgapo8qXcrsV6ui2Nsjaois0YSpHynTFe3NsQ/viewform');
+  const entries={493012323:'Just in Time Kft.',608543996:label,[descriptionEntry]:description};
+  if(courierEntry){
+    entries[courierEntry]=row.courier_id;
+    entries[nameEntry]=row.courier_name;
+  }
+  if(category==='Túra alatti késés')entries[584723978]=routeId;
+  if(category==='Jármű')entries[1445819589]=plate;
+  url.searchParams.set('usp','pp_url');
+  for(const [key,value] of Object.entries(entries))url.searchParams.set('entry.'+key,value);
+  return url.href;
+}
+
+function renderRekiGoogleForm(root,row,dates){
+  const routes=rekiRoutes(row);
+  const savedCategory=row.affected_items?.find(item=>Object.hasOwn(rekiFormCategories,item.category))?.category;
+  const category=savedCategory||(['lateShift','noShow'].includes(row.topic)?'Műszak':'Túra alatti késés');
+  const route=routes.length===1?routes[0]:'';
+  const description=[...(!rekiStandalone(row)?['JITT reklamáció: '+row.id]:[]),
+    ...dates.map(date=>'Dátum: '+date),`Futár: ${row.courier_name} (#${row.courier_id})`,
+    ...(route?['Route ID: '+route]:[]),'',row.message].join('\n');
+  root.innerHTML=`<form class="reki-management">
+    <label>Google-űrlap kategóriája<select name="category">${Object.keys(rekiFormCategories).map(name=>`<option${name===category?' selected':''}>${esc(name)}</option>`).join('')}</select></label>
+    <label>Route ID / Cargo ID<input name="route_id" maxlength="500" value="${esc(route)}"${route?' readonly':''}></label>
+    <label>Rendszám<input name="license_plate" maxlength="30"></label>
+    <label>Google-űrlap szövege<textarea name="description" rows="6" minlength="5" maxlength="20000" required>${esc(description)}</textarea></label>
+    <p>A beküldést a Google-űrlapon kell elvégezni. A Hub csak visszaigazolt továbbítást jelöl elküldöttnek.</p>
+    <button class="c360-button">Előtöltött űrlap megnyitása</button>
+    <p data-reki-google-result role="status"></p>
+  </form>`;
+  const form=root.querySelector('form');
+  const updateRequired=()=>{
+    form.elements.route_id.required=form.elements.category.value==='Túra alatti késés';
+    form.elements.license_plate.required=form.elements.category.value==='Jármű';
+  };
+  updateRequired();
+  form.elements.category.onchange=updateRequired;
+  form.elements.category.focus();
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const status=form.querySelector('[data-reki-google-result]');
+    const fields=Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,value.trim()]));
+    if(dates.length!==1||routes.length>1){
+      status.textContent='Egy űrlaphoz pontosan egy nap és legfeljebb egy túra tartozhat.';
+    }else if(!row.courier_name||!row.courier_id||fields.description.length<5){
+      status.textContent='A futár neve, azonosítója és a reklamáció szövege is szükséges.';
+    }else if(fields.category==='Túra alatti késés'&&/[\s,;]/.test(fields.route_id)){
+      status.textContent='Egyetlen Route ID vagy Cargo ID adható meg.';
+    }else{
+      const link=document.createElement('a');
+      link.href=rekiGoogleFormUrl(row,fields);
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      link.textContent='Előtöltött Google-űrlap';
+      status.replaceChildren(link);
+      link.click();
+    }
+  };
+}
+
 function renderRekiCase(row, refresh){
   const state=rekiState(row);
   const recorded=!rekiStandalone(row)&&!String(row.id).startsWith('excel:');
@@ -156,9 +228,17 @@ function renderRekiCase(row, refresh){
         <button class="c360-button" name="operation" value="close">Válasz és lezárás</button>
       </div>
     </form>`:''}
-    ${recorded&&state==='open'?`<button type="button" class="c360-button" data-reki-action="draft">Továbbítás előkészítése</button><div data-reki-draft></div>`:''}
+    ${(recorded&&state==='open'||canRecord)&&row.message?.trim()?`<button type="button" class="c360-button" data-reki-google aria-expanded="false">Továbbítás Google-űrlapon</button><div data-reki-google-form hidden></div>`:''}
+    ${recorded&&state==='open'?`<button type="button" class="c360-button" data-reki-action="draft">Robotos továbbítás előkészítése</button><div data-reki-draft></div>`:''}
     <p data-reki-result role="status"></p>`;
   const status=root.querySelector('[data-reki-result]');
+  root.querySelector('[data-reki-google]')?.addEventListener('click',event=>{
+    const button=event.currentTarget;
+    const target=root.querySelector('[data-reki-google-form]');
+    target.hidden=!target.hidden;
+    button.setAttribute('aria-expanded',String(!target.hidden));
+    if(!target.hidden&&!target.firstElementChild)renderRekiGoogleForm(target,row,dates);
+  });
   let busy=false;
   const run=async(operation,data,done)=>{
     if(busy)return;
