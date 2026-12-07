@@ -138,6 +138,8 @@ test('weekly and monthly views open the same day draft without saving changes', 
       await shiftLog.getByText('A futárazonosító nincs a DSP névsorában.').waitFor();
       assert.equal(await shiftLog.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(14, 15, 25)');
       assert.equal(await shiftLog.getByText('A futárazonosító nincs a DSP névsorában.').evaluate(el=>getComputedStyle(el).color),'rgb(240, 240, 250)');
+      assert.equal(await shiftLog.getByText('A futárazonosító nincs a DSP névsorában.').evaluate(el=>getComputedStyle(el).textAlign),'left');
+      assert.equal(await shiftLog.locator('.c360-table-wrap').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
       await shiftLog.getByRole('button',{name:'Bezárás'}).click();
       await month.getByRole('button',{name:'Teszt Béla',exact:true}).click();
       await shiftLog.getByText('Ehhez a kezdéshez nincs naplózott foglalási próbálkozás.').waitFor();

@@ -65,23 +65,37 @@
   #schedule-board .schedule-person { border:0; background:transparent; padding:1px 0; text-align:left; color:var(--jitt-accent); font-weight:650 }
   #schedule-board .schedule-person:hover { text-decoration:underline }
   #schedule-booking-log {
-    width:min(640px, calc(100% - 26px)); max-height:calc(100% - 26px);
-    padding:15px;
+    width:min(780px, calc(100% - 26px)); max-height:calc(100dvh - 26px);
+    padding:0 clamp(.85rem,3vw,1.35rem) 1rem;
+    background-color:#0e0f19;
+    font-size:14px;
   }
   #schedule-booking-log::backdrop { background:#060610b8 }
-  #schedule-booking-log header { display:flex;justify-content:space-between;align-items:start;gap:8px }
+  #schedule-booking-log header {
+    display:flex;justify-content:space-between;align-items:start;gap:12px;
+    position:sticky;top:0;z-index:1;background:#0e0f19;padding:.95rem 0 .75rem;
+  }
+  #schedule-booking-log h2 { font-size:1.35rem;overflow-wrap:anywhere }
   #schedule-booking-log header p, #schedule-booking-log .schedule-log-note { color:var(--jitt-sub);margin-top:3px }
-  #schedule-booking-log section { border-top:1px solid var(--line);padding-top:9px;margin-top:11px }
-  #schedule-booking-log h3 { margin:0;font-size:1rem }
+  #schedule-booking-log section { border-top:1px solid var(--line);padding-top:.8rem;margin-top:.7rem }
+  #schedule-booking-log h3, #schedule-booking-log h4 { margin:0 0 .5rem;font-size:1rem }
+  #schedule-booking-log h4 { margin-top:1rem }
   #schedule-booking-log dl { margin:4px 0 0 }
   #schedule-booking-log dl div { display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;padding:5px 0 }
   #schedule-booking-log dt { color:var(--jitt-sub) }
   #schedule-booking-log dd { margin:0;text-align:right;font-weight:650 }
+  #schedule-booking-log .table { min-width:0;width:100%;margin:0 }
   #schedule-booking-log .table th, #schedule-booking-log .table td {
-    border-color:var(--line); padding-inline:.5rem; text-align:left;
+    border-color:var(--line);padding:.55rem .6rem;text-align:left;vertical-align:top;
+    font-size:.875rem;line-height:1.4;
   }
   #schedule-booking-log .table th { color:var(--jitt-sub); background:var(--card) }
-  #schedule-booking-log .table td { color:var(--ink) }
+  #schedule-booking-log .table td { color:var(--ink);background:#0e0f19 }
+  #schedule-booking-log .table tbody tr:nth-child(even) td { background:var(--card) }
+  #schedule-booking-log .table td:first-child { white-space:nowrap }
+  @media(max-width:500px){
+    #schedule-booking-log .table th, #schedule-booking-log .table td { padding:.45rem .35rem;font-size:.81rem }
+  }
   @media (max-width:485px) {
     #schedule-board .schedule-heading { display:grid;grid-template-columns:minmax(0,1fr) auto }
     #schedule-board .schedule-search { grid-row:2;grid-column:1/-1;width:100%;max-width:none }

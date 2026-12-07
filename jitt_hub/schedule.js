@@ -316,6 +316,7 @@ async function openScheduleMonthBrief(month, modal=false, force=false) {
       ['Hub-foglalások',sourceUpdatedAt?.hubBookings],
       ['Hub szabad helyek',sourceUpdatedAt?.hubCapacity],
       ['MűszakPro foglalások',sourceUpdatedAt?.muszakproBookings],
+      ['MűszakPro BOX',sourceUpdatedAt?.muszakproBox],
     ].filter(([,at])=>at).map(([label,at])=>label+' '+c360Date(at)).join(' · ');
     refreshStatus.textContent=boxLogAvailable===false?'A MűszakPro BOX-adatai most nem ellenőrizhetők teljes körűen.':'';
   }catch(error){
