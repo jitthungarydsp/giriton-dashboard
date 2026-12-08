@@ -2307,7 +2307,6 @@ const invoiceWizardMethods=new Map([
   ['/api/hub/invoice/raw/excel',['POST']],
   ['/api/hub/invoice/raw/compare',['POST']],
   ['/api/hub/invoice/raw/delete',['POST']],
-  ['/api/hub/invoice/working/calculate',['POST']],
   ['/api/hub/invoice/working',['GET','POST']],
 ]);
 

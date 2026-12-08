@@ -199,39 +199,17 @@ function createInvoiceRawWizard() {
     }catch(error){state.message=error.message;state.working=null;}
     finally{state.busy=false;render();}
   }
-  async function calculateWorking() {
-    if (state.busy || !state.working) return;
-    state.busy = true;
-    state.message = "";
-    render();
-    try {
-      if (!await confirmAction("Elszámolás számítása", "Az előszobában kiválasztott Excelből mentett elszámolás készül. A munkamenet a DevTestben is elérhető lesz.")) return;
-      const result = await post("/api/hub/invoice/working/calculate", {
-        month: state.month,
-        working_id: state.working.id,
-      });
-      if (!result.ok || !result.session_id) throw Error("A mentett elszámolás nem igazolható.");
-      state.calculatedSession = result.session_id;
-    } catch (error) {
-      state.message = error.message;
-    } finally {
-      state.busy = false;
-      render();
-    }
-  }
-
   function renderWorking() {
     const work=state.working;
     env.target.innerHTML=`<section class="settlement-import-panel invoice-raw-panel"><p class="eyebrow">3. lépés · Előszoba</p><h3>A hónap aktív munkapéldánya</h3>
-      <p class="muted">Ellenőrizd az Excel előnézetét. A számítást és a közös munkamenet mentését a Számítás és mentés gomb indítja.</p>
+      <p class="muted">Havonta egy teljes Excel-munkafüzet lehet aktív. Itt kizárólag az elkülönített másolatot olvassuk. Számítás és éles elszámolás nem indul.</p>
       ${state.message ? `<p class="notice error" role="alert">${esc(state.message)}</p>` : ""}${state.busy ? `<p role="status">Munkapéldány betöltése…</p>` : ""}
       ${work ? `<div class="invoice-work-info"><strong>${esc(work.source_file_name)}</strong><p>Munkamenet: ${esc(work.session_id)}</p><p>Eredeti RAW session: ${esc(work.source_session_id)}</p><p>${count(work.sheet_count)} munkalap · ${count(work.raw_row_count)} RAW sor · ${esc(when(work.created_at))}</p></div>
         <div class="invoice-source-grid">${(work.sheets || []).map(sheet=>`<button type="button" class="secondary invoice-source ${work.preview?.sheet===sheet.name ? "invoice-primary" : ""}" data-invoice-preview="${esc(sheet.name)}" ${state.busy ? "disabled" : ""}><strong>${esc(sheet.name)}</strong></button>`).join("")}</div>
         ${work.preview ? `<h4>${esc(work.preview.sheet)} – nyers előnézet</h4><p class="muted">${(state.previewOffset || 0)+1}. sortól, legfeljebb 30 tárolt sor. A képleteket nem számoljuk újra.</p>
           ${work.preview.rows.map(row=>`<article class="invoice-preview-row"><strong>Excel ${esc(row.sourceRowNo)}. sor</strong><dl>${row.cells.map(cell=>`<div><dt>${esc(col(cell.column))}</dt><dd>${esc(value(cell))}</dd></div>`).join("")}</dl></article>`).join("")}
           ${!work.preview.rows.length ? `<div class="empty-card">Üres munkalap.</div>` : ""}${work.preview.hasMore ? `<button class="secondary" type="button" data-invoice-raw-action="preview-more" ${state.busy ? "disabled" : ""}>Következő 30 sor</button>` : ""}` : ""}` : ""}
-      ${work && state.calculatedSession === work.id ? `<p class="notice" role="status">Elszámolás mentve · ${esc(work.id)}</p>` : ""}
-      <div class="settlement-import-actions"><button type="button" class="secondary" data-invoice-raw-action="work-back" ${state.busy ? "disabled" : ""}>Vissza a feltöltésekhez</button>${work ? `<button type="button" class="primary" data-invoice-raw-action="calculate" ${state.busy || state.calculatedSession === work.id ? "disabled" : ""}>Számítás és mentés</button>` : ""}</div>
+      <div class="settlement-import-actions"><button type="button" class="secondary" data-invoice-raw-action="work-back" ${state.busy ? "disabled" : ""}>Vissza a feltöltésekhez</button></div>
     </section>`;
   }
 
@@ -263,7 +241,6 @@ function createInvoiceRawWizard() {
         render();
         return;
       }
-      if(action==="calculate"){calculateWorking();return;}
       if(action==="proceed"){if(state.selected.size>1){state.step="2a";state.detail=null;loadComparison();}else prepareWorking();return;}
       if(action==="compare-retry"){loadComparison();return;}
       if(action==="compare-back"){state.step=2;state.detail=null;render();return;}
