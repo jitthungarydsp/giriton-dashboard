@@ -2337,9 +2337,11 @@ async function hubInvoiceWizard(request,url,env,user) {
     {name:'HMAC',hash:'SHA-256'},false,['sign']);
   const signature=base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC',signingKey,encoder.encode(encoded))));
   try{
-    const response=await fetch(upstream,{method:request.method,redirect:'error',signal:AbortSignal.timeout(120000),
+    const response=await fetch(upstream,{method:request.method,redirect:'manual',signal:AbortSignal.timeout(120000),
       headers:{accept:'application/json','x-jitt-invoice-auth':encoded+'.'+signature,
         ...(writing?{'content-type':contentType}:{})},...(writing?{body:request.body}:{})});
+    if(response.status>=300&&response.status<400)
+      return jsonResponse({error:'A Hub Excel-feltöltő címe átirányítást ad vissza.'},502);
     if(response.ok)return new Response(response.body,{headers:{'content-type':'application/json','cache-control':'no-store'}});
     const error=await response.json().catch(()=>({}));
     return jsonResponse({error:(response.status<500||response.status===502||response.status===503)&&typeof error.detail==='string'?
