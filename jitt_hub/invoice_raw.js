@@ -32,7 +32,7 @@ function createInvoiceRawWizard() {
         ${state.step === 1 ? `<label>Elszámolási hónap<input id="invoice-raw-month" type="month" value="${esc(state.month)}" /></label><div class="settlement-import-actions"><button class="primary" type="button" data-invoice-raw-action="next">Tovább</button></div>` : `
           <label>Excel fájlok<input id="invoice-raw-files" type="file" multiple accept=".xlsx,.xlsm,.xls" ${state.loading || state.uploading || state.busy ? "disabled" : ""} /></label>
           <small class="muted">Legfeljebb 10 MB fájlonként. A feltöltött fájlok nem írják felül egymást.</small>
-          ${state.queue.length ? `<div class="invoice-raw-queue" aria-live="polite">${state.queue.map(item => `<div><strong>${esc(item.file.name)}</strong><span>${item.status === "uploading" ? "Mentés folyamatban…" : item.status === "error" ? "Nem igazolt mentés" : "Feltöltésre vár"}</span>${item.error ? `<p class="notice error">${esc(item.error)}</p>` : ""}</div>`).join("")}</div>` : ""}
+          ${state.queue.length ? `<div class="invoice-raw-queue" aria-live="polite">${state.queue.map(item => `<div><strong>${esc(item.file.name)}</strong><span>${item.status === "uploading" ? "Mentés folyamatban…" : item.status === "error" ? "Nem igazolt mentés" : "Feltöltésre vár"}</span><button type="button" class="secondary" data-invoice-raw-action="remove-queued" data-upload-id="${esc(item.id)}" aria-label="${esc(item.file.name)} eltávolítása a várólistáról" ${state.uploading || state.busy ? "disabled" : ""}>Eltávolítás</button>${item.error ? `<p class="notice error">${esc(item.error)}</p>` : ""}</div>`).join("")}</div>` : ""}
           <div class="settlement-import-actions"><button class="secondary" type="button" data-invoice-raw-action="back" ${state.uploading || state.busy ? "disabled" : ""}>Vissza</button><button class="primary" type="button" data-invoice-raw-action="upload" ${state.uploading || !state.queue.length ? "disabled" : ""}>${state.uploading ? "RAW mentés folyamatban…" : state.queue.some(item => item.status === "error") ? "Feltöltés / újrapróbálás" : "Excel fájlok feltöltése"}</button></div>
           ${state.message ? `<div class="notice ${state.queue.some(item => item.status === "error") ? "error" : ""}" role="status">${esc(state.message)}</div>` : ""}
           ${renderList()}
@@ -217,7 +217,11 @@ function createInvoiceRawWizard() {
     target.addEventListener("change",event=>{
       if(event.target.dataset.invoiceCheck){toggleSelection(event.target.dataset.invoiceCheck,event.target.checked);return;}
       if(event.target.id!=="invoice-raw-files" || state.uploading || state.busy)return;
-      for(const file of event.target.files || [])state.queue.push({id:crypto.randomUUID(),file,status:"pending",error:""});
+      for (const file of event.target.files || []) {
+        const alreadyQueued = state.queue.some(({file: queued}) =>
+          queued.name === file.name && queued.size === file.size && queued.lastModified === file.lastModified);
+        if (!alreadyQueued) state.queue.push({id:crypto.randomUUID(),file,status:"pending",error:""});
+      }
       state.message="";render();
     });
     target.addEventListener("click",event=>{
@@ -231,6 +235,12 @@ function createInvoiceRawWizard() {
       const button=event.target.closest("[data-invoice-raw-action]");
       if(!button){const row=event.target.closest("[data-invoice-row]");if(row && !event.target.closest("input,button,a"))toggleSelection(row.dataset.invoiceRow,!state.selected.has(row.dataset.invoiceRow));return;}
       const action=button.dataset.invoiceRawAction;
+      if(action==="remove-queued"){
+        state.queue = state.queue.filter(item => item.id !== button.dataset.uploadId);
+        state.message = "";
+        render();
+        return;
+      }
       if(action==="proceed"){if(state.selected.size>1){state.step="2a";state.detail=null;loadComparison();}else prepareWorking();return;}
       if(action==="compare-retry"){loadComparison();return;}
       if(action==="compare-back"){state.step=2;state.detail=null;render();return;}
