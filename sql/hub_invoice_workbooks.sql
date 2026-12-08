@@ -169,9 +169,8 @@ begin
     if exists (select 1 from unnest(p_ids) selected(id) where not exists (
         select 1 from public."HUB_INVOICE_RAW" r where r.id=selected.id and r.settlement_month=p_month
     )) then return jsonb_build_object('missing',true); end if;
-    if exists (select 1 from public."HUB_INVOICE_WORK" where settlement_month=p_month and source_upload_id=any(p_ids)) then
-        return jsonb_build_object('activeSource',true);
-    end if;
+    delete from public."HUB_INVOICE_WORK"
+        where settlement_month=p_month and source_upload_id=any(p_ids);
     -- Recoverable list deletion. Preserve original files and RAW evidence.
     update public."HUB_INVOICE_RAW" set deleted_at=now()
         where settlement_month=p_month and id=any(p_ids) and deleted_at is null;

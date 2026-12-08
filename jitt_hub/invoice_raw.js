@@ -179,7 +179,7 @@ function createInvoiceRawWizard() {
     state.busy=true;state.message="";render();
     try{
       const names=selectedItems().map(item=>item.source_file_name).join("\n");
-      if(!await confirmAction("Kijelölt feltöltések törlése",`${names}\n\nA fájlokat eltávolítjuk a feltöltési listából. Az archivált eredeti és RAW adatok megmaradnak. Az aktív előszoba forrása nem törölhető.`))return;
+      if(!await confirmAction("Kijelölt feltöltések törlése",`${names}\n\nA fájlokat eltávolítjuk a feltöltési listából. Ha az aktív előszoba az egyik kijelölt fájlt használja, a munkapéldányt is töröljük. Az archivált eredeti és a RAW adatok megmaradnak.`))return;
       const result=await post("/api/hub/invoice/raw/delete",{month:state.month,selected_ids:[...state.selected]});
       if(!result.ok)throw Error("A törlés nem igazolható.");
       state.message=`${result.deletedCount} feltöltés törölve a listából.`;state.selected.clear();state.primary="";
