@@ -25,9 +25,8 @@ function createInvoiceRawWizard() {
     if (state.step === "2a") { renderComparison(); return; }
     if (state.step === 3) { renderWorking(); return; }
     const steps = [[1,"Hónap","Elszámolási hónap kiválasztása"],[2,"Excel","Feltöltés és RAW mentés"],[3,"Előszoba","Elkülönített munkapéldány"]];
-    if(!env.hub)steps.push([4,"Validálás","Későbbi lépés"]);
     env.target.innerHTML = `<div class="settlement-import-stepper">${steps.map(([n,title,description]) => `<div class="settlement-import-step ${n === state.step ? "active" : n < state.step ? "done" : ""}" ${n > 3 ? 'aria-disabled="true"' : ""}><span>${n}</span><strong>${title}</strong><small>${description}</small></div>`).join("")}</div>
-      <section class="settlement-import-panel invoice-raw-panel"><div class="settlement-import-copy">${env.hub?"":`<p class="eyebrow">${state.step}. lépés · Phase 2</p>`}
+      <section class="settlement-import-panel invoice-raw-panel"><div class="settlement-import-copy">
         <h3>${state.step === 1 ? "Válaszd ki az elszámolási hónapot" : "Excel fájlok feltöltése"}</h3>
         <p class="muted">${state.step === 1 ? "Ehhez a hónaphoz gyűjtjük a feltöltött Excel-fájlokat." : "Több Excel is kiválasztható. Minden fájlt az összes munkalapjával, külön RAW feltöltésként mentünk el. Számítás nem indul."}</p></div>
         ${state.step === 1 ? `<label>Elszámolási hónap<input id="invoice-raw-month" type="month" value="${esc(state.month)}" /></label><div class="settlement-import-actions"><button class="primary" type="button" data-invoice-raw-action="next">Tovább</button></div>` : `
@@ -46,8 +45,8 @@ function createInvoiceRawWizard() {
     state.loading=true;state.listError="";render();
     try {
       const [data, work]=await Promise.all([
-        env.api(`/api/admin/pwa-invoice/raw?month=${encodeURIComponent(month)}&offset=${offset}&limit=50`,{silentLoading:true}),
-        env.api(`/api/admin/pwa-invoice/working?month=${encodeURIComponent(month)}`,{silentLoading:true})]);
+        env.api(`/api/hub/invoice/raw?month=${encodeURIComponent(month)}&offset=${offset}&limit=50`,{silentLoading:true}),
+        env.api(`/api/hub/invoice/working?month=${encodeURIComponent(month)}`,{silentLoading:true})]);
       if(seq!==state.seq || month!==state.month)return;
       const rows=data.items || [];
       state.items=append ? [...state.items,...rows.filter(row=>!state.items.some(existing=>existing.id===row.id))] : rows;
@@ -72,7 +71,7 @@ function createInvoiceRawWizard() {
       item.status="uploading";item.error="";render();
       const form=new FormData();form.set("month",month);form.set("request_id",item.id);form.set("excel_file",item.file);
       try {
-        const result=await env.api("/api/admin/pwa-invoice/raw/excel",{method:"POST",body:form,loadingMessage:`RAW mentés: ${item.file.name}`});
+        const result=await env.api("/api/hub/invoice/raw/excel",{method:"POST",body:form,loadingMessage:`RAW mentés: ${item.file.name}`});
         const row=result.upload;
         if(!result.ok || !row || row.id!==item.id || row.status!=="saved")throw Error("A fájl mentése nem igazolható. Próbáld ugyanazt a feltöltést újra.");
         item.status="saved";saved++;
@@ -111,7 +110,7 @@ function createInvoiceRawWizard() {
     const dialog=document.createElement("dialog");dialog.className="invoice-confirm-dialog";
     dialog.innerHTML=`<h3></h3><p></p><div class="settlement-import-actions"><button type="button" class="secondary" data-cancel>Megszakítás</button><button type="button" class="primary" data-confirm>Tovább</button></div>`;
     dialog.querySelector("h3").textContent=title;dialog.querySelector("p").textContent=text;
-    (env.hub?env.target.closest("dialog"):document.body).append(dialog);
+    env.target.closest("dialog").append(dialog);
     return new Promise(resolve=>{
       let accepted=false;
       dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
@@ -126,9 +125,9 @@ function createInvoiceRawWizard() {
     state.busy=true;state.message="";render();
     try{
       const request={month:state.month,selected_ids:[...state.selected],primary_id:state.primary,key_columns:state.keys};
-      if(!detailsOnly)state.diff=await post("/api/admin/pwa-invoice/raw/compare",request);
+      if(!detailsOnly)state.diff=await post("/api/hub/invoice/raw/compare",request);
       if(state.detail){
-        const result=await post("/api/admin/pwa-invoice/raw/compare",{...request,detail_upload_id:state.detail.id,detail_sheet:state.detail.sheet,offset:state.detail.offset,limit:50});
+        const result=await post("/api/hub/invoice/raw/compare",{...request,detail_upload_id:state.detail.id,detail_sheet:state.detail.sheet,offset:state.detail.offset,limit:50});
         state.detail.data=result.comparisons.find(item=>item.uploadId===state.detail.id)?.sheets.find(item=>item.name===state.detail.sheet);
       }
     }catch(error){state.message=error.message;state.diff=null;if(state.detail)state.detail.data=null;}
@@ -162,14 +161,14 @@ function createInvoiceRawWizard() {
     if(state.busy || !state.primary)return;
     state.busy=true;state.message="";render();
     try{
-      const result=await env.api(`/api/admin/pwa-invoice/working?month=${encodeURIComponent(state.month)}`,{silentLoading:true});
+      const result=await env.api(`/api/hub/invoice/working?month=${encodeURIComponent(state.month)}`,{silentLoading:true});
       const current=result.working;
       if(current?.source_upload_id===state.primary){state.working=current;state.step=3;return;}
       if(current && !await confirmAction("Előszobai munkapéldány cseréje",`Ehhez a hónaphoz már tartozik előszobai munkapéldány: ${current.source_file_name}. Lecseréled a kiválasztott Excel teljes tartalmára? Az eredeti RAW feltöltések megmaradnak.`))return;
       if(!state.pendingWork || state.pendingWork.source_id!==state.primary || state.pendingWork.expected_id!==(current?.id || null)){
         state.pendingWork={month:state.month,source_id:state.primary,request_id:crypto.randomUUID(),expected_id:current?.id || null};
       }
-      const saved=await post("/api/admin/pwa-invoice/working",state.pendingWork);
+      const saved=await post("/api/hub/invoice/working",state.pendingWork);
       if(!saved.ok || !saved.working?.id || saved.working.source_upload_id!==state.primary)throw Error("Az előszobai másolat mentése nem igazolható.");
       state.working=saved.working;state.step=3;state.pendingWork=null;
     }catch(error){state.message=error.message;}
@@ -181,7 +180,7 @@ function createInvoiceRawWizard() {
     try{
       const names=selectedItems().map(item=>item.source_file_name).join("\n");
       if(!await confirmAction("Kijelölt feltöltések törlése",`${names}\n\nA fájlokat eltávolítjuk a feltöltési listából. Az archivált eredeti és RAW adatok megmaradnak. Az aktív előszoba forrása nem törölhető.`))return;
-      const result=await post("/api/admin/pwa-invoice/raw/delete",{month:state.month,selected_ids:[...state.selected]});
+      const result=await post("/api/hub/invoice/raw/delete",{month:state.month,selected_ids:[...state.selected]});
       if(!result.ok)throw Error("A törlés nem igazolható.");
       state.message=`${result.deletedCount} feltöltés törölve a listából.`;state.selected.clear();state.primary="";
     }catch(error){state.message=error.message;}
@@ -191,7 +190,7 @@ function createInvoiceRawWizard() {
     if(state.busy)return;
     state.busy=true;state.message="";state.step=3;render();
     try{
-      const url=`/api/admin/pwa-invoice/working?month=${encodeURIComponent(state.month)}&working_id=${encodeURIComponent(id)}`;
+      const url=`/api/hub/invoice/working?month=${encodeURIComponent(state.month)}&working_id=${encodeURIComponent(id)}`;
       let result=await env.api(url+(sheet!==undefined ? `&sheet=${encodeURIComponent(sheet)}&offset=${offset}` : ""),{silentLoading:true});
       if(!result.working || result.working.id!==id)throw Error("A munkamenet nem igazolható.");
       if(sheet===undefined && result.working.sheets?.length){sheet=result.working.sheets[0].name;result=await env.api(url+`&sheet=${encodeURIComponent(sheet)}`,{silentLoading:true});}
@@ -269,5 +268,3 @@ function createInvoiceRawWizard() {
     show(){render();if(state.step===3 && state.working && !state.busy)loadWorking(state.working.id);if(state.step===2 && state.loadedMonth!==state.month && !state.loading)loadList();},
   };
 }
-
-window.JittInvoiceRaw=createInvoiceRawWizard();

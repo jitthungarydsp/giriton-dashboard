@@ -30,7 +30,7 @@ async function setup(browser){
   if(url.pathname.endsWith('/delete')){for(const row of rows)if(req.data.selected_ids.includes(row.id))row.deleted=true;return {ok:true,deletedCount:req.data.selected_ids.length};}
   throw Error('Unexpected endpoint');
  });
- await page.addScriptTag({path:path.join(root,'jitt_hub/invoice_raw.js')});
+ await page.addScriptTag({path:path.join(root,'pwa/invoice_raw.js')});
  await page.evaluate(()=>{
   JittInvoiceRaw.mount({target:document.querySelector('#raw'),initialMonth:'2026-09',escapeHtml:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),formatCount:String,formatMonthLabel:String,
     api:async(url,options={})=>{const result=await fakeApi({url,method:options.method||'GET',data:options.body?JSON.parse(options.body):null});if(result.error)throw Error(result.error);return result;}});JittInvoiceRaw.show();

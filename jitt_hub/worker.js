@@ -2303,11 +2303,11 @@ async function hubQualityAction(request, env, user) {
 }
 
 const invoiceWizardMethods=new Map([
-  ['/api/admin/pwa-invoice/raw',['GET']],
-  ['/api/admin/pwa-invoice/raw/excel',['POST']],
-  ['/api/admin/pwa-invoice/raw/compare',['POST']],
-  ['/api/admin/pwa-invoice/raw/delete',['POST']],
-  ['/api/admin/pwa-invoice/working',['GET','POST']],
+  ['/api/hub/invoice/raw',['GET']],
+  ['/api/hub/invoice/raw/excel',['POST']],
+  ['/api/hub/invoice/raw/compare',['POST']],
+  ['/api/hub/invoice/raw/delete',['POST']],
+  ['/api/hub/invoice/working',['GET','POST']],
 ]);
 
 async function hubInvoiceWizard(request,url,env,user) {
@@ -2322,8 +2322,11 @@ async function hubInvoiceWizard(request,url,env,user) {
     return jsonResponse({error:'Érvénytelen feltöltési formátum.'},415);
   if(upload&&Number(request.headers.get('content-length'))>11*1024*1024)
     return jsonResponse({error:'Az Excel-fájl legfeljebb 10 MB lehet.'},413);
-  const secret=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
-  if(!secret)return jsonResponse({error:'Az elszámolási feltöltés nincs beállítva.'},503);
+  const secret=key(env.HUB_INVOICE_API_SECRET);
+  const base=cleanEnv(env.HUB_INVOICE_API_URL);
+  if(!secret||!base)return jsonResponse({error:'A Hub Excel-feltöltő szolgáltatása még nincs beállítva.'},503);
+  const upstream=new URL(url.pathname+url.search,base);
+  if(upstream.protocol!=='https:')return jsonResponse({error:'A Hub Excel-feltöltő címének HTTPS-t kell használnia.'},503);
   const encoder=new TextEncoder();
   const encoded=base64UrlEncode(encoder.encode(JSON.stringify({
     actor:user.username,role:user.role,expires:Math.floor(Date.now()/1000)+60,
@@ -2332,14 +2335,13 @@ async function hubInvoiceWizard(request,url,env,user) {
   const signingKey=await crypto.subtle.importKey('raw',encoder.encode('jitthub-invoice-v1:'+secret),
     {name:'HMAC',hash:'SHA-256'},false,['sign']);
   const signature=base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC',signingKey,encoder.encode(encoded))));
-  const upstream=new URL(url.pathname+url.search,cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
   try{
     const response=await fetch(upstream,{method:request.method,redirect:'error',signal:AbortSignal.timeout(120000),
       headers:{accept:'application/json','x-jitt-invoice-auth':encoded+'.'+signature,
         ...(writing?{'content-type':contentType}:{})},...(writing?{body:request.body}:{})});
     if(response.ok)return new Response(response.body,{headers:{'content-type':'application/json','cache-control':'no-store'}});
     const error=await response.json().catch(()=>({}));
-    return jsonResponse({error:response.status<500&&typeof error.detail==='string'?
+    return jsonResponse({error:(response.status<500||response.status===503)&&typeof error.detail==='string'?
       error.detail:'Az elszámolási feltöltő most nem érhető el.'},response.status);
   }catch{
     return jsonResponse({error:'Az elszámolási feltöltő most nem érhető el.'},502);

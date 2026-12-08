@@ -22,7 +22,7 @@ test('Hub opens the November workbook wizard and saves the working copy', {skip:
         const request=route.request(), url=new URL(request.url());
         const reply=json=>route.fulfill({json});
         if(url.pathname==='/api/me')return reply({user:{role:'admin',username:'admin'}});
-        if(url.pathname==='/api/admin/pwa-invoice/raw/excel'){
+        if(url.pathname==='/api/hub/invoice/raw/excel'){
           const form=request.postDataBuffer().toString();
           assert.match(request.headers()['content-type'],/^multipart\/form-data; boundary=/);
           assert.match(form,/2026-11/);
@@ -30,8 +30,8 @@ test('Hub opens the November workbook wizard and saves the working copy', {skip:
           upload={id,session_id:'raw-42',source_file_name:'November.xlsx',status:'saved',sheet_count:1,raw_row_count:5};
           return reply({ok:true,upload});
         }
-        if(url.pathname==='/api/admin/pwa-invoice/raw')return reply({items:upload?[upload]:[],hasMore:false});
-        if(url.pathname==='/api/admin/pwa-invoice/working'){
+        if(url.pathname==='/api/hub/invoice/raw')return reply({items:upload?[upload]:[],hasMore:false});
+        if(url.pathname==='/api/hub/invoice/working'){
           if(request.method()==='POST'){
             assert.equal(request.postDataJSON().source_id,upload.id);
             working={id:'working-42',session_id:'work-42',source_session_id:'raw-42',source_upload_id:upload.id,

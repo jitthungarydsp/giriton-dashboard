@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       const generation=hubInvoiceGeneration;
       hubInvoiceWizard=createInvoiceRawWizard();
       hubInvoiceWizard.mount({
-        hub:true,target:dialog.querySelector('[data-invoice-wizard]'),
+        target:dialog.querySelector('[data-invoice-wizard]'),
         initialMonth:previousMonth.toISOString().slice(0,7),
         escapeHtml:esc,formatCount:value=>nf.format(value),
         formatMonthLabel:value=>new Intl.DateTimeFormat('hu-HU',{year:'numeric',month:'long',timeZone:'UTC'})

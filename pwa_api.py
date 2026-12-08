@@ -25954,37 +25954,12 @@ def admin_update_workflow_complaint(
 
 
 
-def invoice_admin_user(request: Request, session: str | None) -> dict[str, Any]:
-    token = request.headers.get("x-jitt-invoice-auth", "") if request is not None else ""
-    if not token:
-        return require_settlement_dashboard_admin(require_user(session))
-    secret = load_setting("SUPABASE_SERVICE_ROLE_KEY").strip().rstrip("/")
-    try:
-        encoded, supplied = token.split(".", 1)
-        if not secret or len(token) > 4096:
-            raise ValueError
-        signature = hmac.new(f"jitthub-invoice-v1:{secret}".encode(), encoded.encode("ascii"), hashlib.sha256).digest()
-        expected = base64.urlsafe_b64encode(signature).rstrip(b"=").decode()
-        if not hmac.compare_digest(expected.encode(), supplied.encode()):
-            raise ValueError
-        data = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
-        remaining = data["expires"] - time.time()
-        if (not 0 < remaining <= 60 or data["method"] != request.method
-                or data["path"] != request.url.path or data["query"] != request.url.query
-                or not isinstance(data["actor"], str) or not data["actor"].strip()):
-            raise ValueError
-        user = {"username": data["actor"], "role": data["role"]}
-    except (ValueError, KeyError, TypeError, OverflowError) as exc:
-        raise HTTPException(status_code=403, detail="Érvénytelen Hub-hitelesítés.") from exc
-    return require_settlement_dashboard_admin(user)
-
-
 @app.get("/api/admin/pwa-invoice/raw")
 def admin_list_invoice_raw(
     month: str, offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1, le=100),
-    giriton_pwa_session: str | None = Cookie(default=None), request: Request = None,
+    giriton_pwa_session: str | None = Cookie(default=None),
 ):
-    invoice_admin_user(request, giriton_pwa_session)
+    require_settlement_dashboard_admin(require_user(giriton_pwa_session))
     try:
         with invoice_database(load_setting("SUPABASE_URL"), load_setting("SUPABASE_SERVICE_ROLE_KEY")) as client:
             return list_raw_invoice_workbooks(client, month, offset, limit)
@@ -25995,9 +25970,9 @@ def admin_list_invoice_raw(
 @app.post("/api/admin/pwa-invoice/raw/excel")
 async def admin_upload_invoice_raw(
     month: str = Form(...), request_id: UUID = Form(...), excel_file: UploadFile = File(...),
-    giriton_pwa_session: str | None = Cookie(default=None), request: Request = None,
+    giriton_pwa_session: str | None = Cookie(default=None),
 ):
-    user = invoice_admin_user(request, giriton_pwa_session)
+    user = require_settlement_dashboard_admin(require_user(giriton_pwa_session))
     content = await excel_file.read(MAX_RAW_INVOICE_FILE_BYTES + 1)
     try:
         upload = await run_in_threadpool(save_raw_invoice_workbook, settlement_supabase_client(),
@@ -26031,8 +26006,8 @@ class InvoiceDeleteRequest(BaseModel):
 
 
 @app.post("/api/admin/pwa-invoice/raw/compare")
-def admin_compare_invoice_raw(payload: InvoiceCompareRequest, giriton_pwa_session: str | None = Cookie(default=None), request: Request = None):
-    invoice_admin_user(request, giriton_pwa_session)
+def admin_compare_invoice_raw(payload: InvoiceCompareRequest, giriton_pwa_session: str | None = Cookie(default=None)):
+    require_settlement_dashboard_admin(require_user(giriton_pwa_session))
     trace_id = secrets.token_hex(8)
     started = time.perf_counter()
     logger = logging.getLogger("uvicorn.error")
@@ -26058,8 +26033,8 @@ def admin_compare_invoice_raw(payload: InvoiceCompareRequest, giriton_pwa_sessio
 
 
 @app.post("/api/admin/pwa-invoice/raw/delete")
-def admin_delete_invoice_raw(payload: InvoiceDeleteRequest, giriton_pwa_session: str | None = Cookie(default=None), request: Request = None):
-    invoice_admin_user(request, giriton_pwa_session)
+def admin_delete_invoice_raw(payload: InvoiceDeleteRequest, giriton_pwa_session: str | None = Cookie(default=None)):
+    require_settlement_dashboard_admin(require_user(giriton_pwa_session))
     try:
         with invoice_database(load_setting("SUPABASE_URL"), load_setting("SUPABASE_SERVICE_ROLE_KEY")) as client:
             return delete_invoice_sources(client, payload.month, payload.selected_ids)
@@ -26071,9 +26046,9 @@ def admin_delete_invoice_raw(payload: InvoiceDeleteRequest, giriton_pwa_session:
 def admin_get_invoice_working(
     month: str, working_id: UUID | None = None, sheet: str | None = None,
     offset: int = Query(default=0, ge=0), limit: int = Query(default=30, ge=1, le=100),
-    giriton_pwa_session: str | None = Cookie(default=None), request: Request = None,
+    giriton_pwa_session: str | None = Cookie(default=None),
 ):
-    invoice_admin_user(request, giriton_pwa_session)
+    require_settlement_dashboard_admin(require_user(giriton_pwa_session))
     try:
         with invoice_database(load_setting("SUPABASE_URL"), load_setting("SUPABASE_SERVICE_ROLE_KEY")) as client:
             return get_invoice_working(client, month, working_id, sheet, offset, limit)
@@ -26082,8 +26057,8 @@ def admin_get_invoice_working(
 
 
 @app.post("/api/admin/pwa-invoice/working")
-def admin_select_invoice_working(payload: InvoiceWorkingRequest, giriton_pwa_session: str | None = Cookie(default=None), request: Request = None):
-    user = invoice_admin_user(request, giriton_pwa_session)
+def admin_select_invoice_working(payload: InvoiceWorkingRequest, giriton_pwa_session: str | None = Cookie(default=None)):
+    user = require_settlement_dashboard_admin(require_user(giriton_pwa_session))
     try:
         with invoice_database(load_setting("SUPABASE_URL"), load_setting("SUPABASE_SERVICE_ROLE_KEY")) as client:
             return select_invoice_working(client, payload.month,
@@ -27747,13 +27722,6 @@ async def create_atm_payment(
 def health():
     ready = getattr(app.state, "invoice_notification_ready", None)
     return {"status": "ok", "invoice_notifications": "ready" if ready and ready.is_set() else "starting"}
-
-
-@app.get("/invoice_raw.js")
-@app.get("/assets/invoice_raw.js")
-def invoice_wizard_script():
-    return FileResponse(PROJECT_ROOT / "jitt_hub" / "invoice_raw.js", media_type="application/javascript",
-                        headers={"Cache-Control": "no-store"})
 
 
 app.mount("/assets", StaticFiles(directory=PWA_ROOT), name="pwa-assets")

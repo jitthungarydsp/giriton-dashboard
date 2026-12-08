@@ -15,3 +15,19 @@ services:
         sync: false
       - key: PWA_SESSION_SECRET
         generateValue: true
+  - type: web
+    name: jitt-hub-invoice
+    runtime: python
+    plan: free
+    branch: main
+    autoDeploy: true
+    buildCommand: pip install -r requirements-hub-invoice.txt
+    startCommand: uvicorn hub_invoice_api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: HUB_INVOICE_API_SECRET
+        sync: false

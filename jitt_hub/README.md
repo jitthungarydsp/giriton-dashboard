@@ -52,3 +52,17 @@ A kapcsolat a `JITT_HUB_GITHUB_TOKEN` Cloudflare Worker secretet használja. Ál
 ```sh
 wrangler secret put JITT_HUB_GITHUB_TOKEN
 ```
+
+## Elszámolási Excel-feltöltő
+
+A varázsló külön Hub-szolgáltatást használ. Futtasd a
+[`sql/hub_invoice_workbooks.sql`](../sql/hub_invoice_workbooks.sql) migrációt,
+majd telepítsd a `render.yaml` fájlban definiált `jitt-hub-invoice` szolgáltatást.
+
+- A szolgáltatás beállításai a `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` és a
+  Hubbal közös `HUB_INVOICE_API_SECRET`.
+- A `jitthub` Workernek a szolgáltatás HTTPS-címe kell `HUB_INVOICE_API_URL`
+  változóként és a közös `HUB_INVOICE_API_SECRET` secretként.
+- Az eredeti fájlok a privát `hub-invoice-archive` tárolóba kerülnek. A
+  `public."HUB_INVOICE_RAW"` és a `public."HUB_INVOICE_WORK"` táblák a Hub
+  feltöltéseit, illetve havi munkapéldányait tartalmazzák.

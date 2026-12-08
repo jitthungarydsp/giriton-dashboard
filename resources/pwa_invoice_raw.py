@@ -145,7 +145,7 @@ def verify_existing(row, month, name, sha256, size):
     return row
 
 
-def save_workbook(client, content, filename, month, request_id, actor):
+def save_workbook(client, content, filename, month, request_id, actor, *, storage_bucket=BUCKET, storage_prefix=PREFIX):
     request_id = str(UUID(str(request_id)))
     month = month_start(month)
     name = PureWindowsPath(str(filename or "").replace("/", "\\")).name[:255]
@@ -159,18 +159,18 @@ def save_workbook(client, content, filename, month, request_id, actor):
     if existing:
         return verify_existing(existing, month, name, digest, len(content))
     raw = read_workbook(content, extension)
-    original_path = f"{PREFIX}/{request_id}/original{extension}"
+    original_path = f"{storage_prefix}/{request_id}/original{extension}"
     try:
-        bucket = client.storage.get_bucket(BUCKET)
+        bucket = client.storage.get_bucket(storage_bucket)
         public = bucket.get("public") if isinstance(bucket, dict) else getattr(bucket, "public", None)
         if public is not False:
             raise RawImportError("Az eredeti Excel mentéséhez privát tárhely szükséges.", 503)
         try:
-            client.storage.from_(BUCKET).upload(original_path, content,
+            client.storage.from_(storage_bucket).upload(original_path, content,
                 file_options={"content-type": "application/octet-stream", "upsert": "false"})
         except Exception:
             # A lost upload response / retry can leave the same original object in Storage.
-            original = client.storage.from_(BUCKET).download(original_path)
+            original = client.storage.from_(storage_bucket).download(original_path)
             if hashlib.sha256(original).hexdigest() != digest:
                 raise RawImportError("Az eredeti fájl tárolása nem igazolható; a korábbi fájlt nem írjuk felül.", 409)
     except RawImportError:
