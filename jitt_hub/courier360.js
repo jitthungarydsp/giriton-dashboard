@@ -442,7 +442,7 @@ function c360Finance(p){
   return `<div class="c360-finance-summary">
     <article class="panel c360-finance-total"><span>Kifizetendő</span><strong>${f?huf(f.payable):'—'}</strong><small>${details?.pendingCorrections?'Korrekció mentve, újraszámításra vár':snapshot?'Mentett változat · v'+esc(snapshot.version):'Nincs mentett változat'}</small></article>
     <article class="panel"><span>Elszámolás állapota</span><strong>${esc(f?.status||'Nincs rögzítve')}</strong><small>${snapshot?c360Date(snapshot.createdAt):''}</small></article>
-    <article class="panel"><span>Nyitott fizetési előleg</span><strong>${advance?huf(advance.remainingHuf):esc(unavailable)}</strong>${advance?`<small>Fennmaradó törlesztés · ${advance.pendingCount} elbírálásra váró igény${advance.pendingCount?' · '+huf(advance.pendingHuf):''}${advance.unlinkedCount?' · ütemezés nélküli előleg is van':''}</small>`:''}</article>
+    <button type="button" class="panel c360-advance-card" data-c360-advance aria-haspopup="dialog"><span>${advance&&(advance.activeCount||advance.pendingCount||advance.unlinkedCount||advance.remainingHuf>0)?'<i class="c360-advance-light" aria-label="Van nyitott előleg" role="img"></i> ':''}Nyitott fizetési előleg</span><strong>${advance?huf(advance.remainingHuf):esc(unavailable)}</strong>${advance?`<small>Fennmaradó törlesztés · ${advance.pendingCount} elbírálásra váró igény${advance.pendingCount?' · '+huf(advance.pendingHuf):''}${advance.unlinkedCount?' · ütemezés nélküli előleg is van':''}</small>`:''}</button>
     <article class="panel"><span>ÁFA-státusz</span><strong>${esc(details?.vatStatus||unavailable)}</strong></article>
   </div>
   <ol class="c360-finance-steps" aria-label="Elszámolás lépései">${steps.map(([key,label],i)=>`<li ${i===current?'aria-current="step"':''}>${paid||p.workflowStates?.[key]?.status==='done'?'✓ ':''}${label}</li>`).join('')}</ol>
@@ -615,6 +615,66 @@ async function c360UploadPortrait(form, courierId, dialog) {
   } finally {
     button.disabled=false;
   }
+}
+
+const c360AdvanceLabels={requested:'Elbírálásra vár',approved:'Jóváhagyva',closed:'Kifizetve és lezárva',
+  paid:'Kifizetve',rejected:'Elutasítva',open:'Nyitott',done:'Levonva',cancelled:'Törölve'};
+
+async function c360OpenAdvance() {
+  const p=courier360State.payload,dialog=$('#c360-advance-dialog');
+  if(!p||!dialog||dialog.open)return;
+  const body=dialog.querySelector('[data-advance-body]');
+  const status=dialog.querySelector('[data-advance-status]');
+  const path='/api/courier360-salary-advance?courier='+encodeURIComponent(p.courier.id);
+  const render=async()=>{
+    const {requests,installments,canManage}=await api(path);
+    if(!dialog.open||!dialog.isConnected)return;
+    body.innerHTML=requests.map(row=>{
+      const editable=canManage&&row.status!=='rejected';
+      const active=editable&&['requested','approved'].includes(row.status);
+      return `<section class="panel c360-advance-request"><h3>${huf(row.requested_amount_huf)} · ${esc(c360AdvanceLabels[row.status]||row.status)}</h3>
+        <p>${esc(row.start_date)} · ${esc(row.installment_months)} hónap · havi ${huf(row.monthly_amount_huf)}</p>
+        ${row.note?`<p class="c360-message">${esc(row.note)}</p>`:''}
+        ${editable?`<form data-advance-form data-id="${esc(row.id)}" data-expected="${esc(row.updated_at)}">
+          <div class="c360-advance-fields"><label>Összeg (Ft)<input name="amount" type="number" min="1" max="10000000" step="1" value="${esc(row.requested_amount_huf)}" required></label>
+          <label>Kezdő hónap<input name="start" type="month" value="${esc(row.start_date?.slice(0,7))}" required></label>
+          <label>Hónapok száma<input name="months" type="number" min="1" max="60" value="${esc(row.installment_months)}" required></label></div>
+          <label>Megjegyzés vagy elutasítás indoka<textarea name="note" maxlength="1000"></textarea></label>
+          <div class="c360-advance-actions"><button class="c360-button" value="schedule">Ütemezés mentése</button>
+          ${row.status==='requested'?'<button class="c360-button" value="approve" formnovalidate>Jóváhagyás és folyamat indítása</button>':''}
+          ${row.status==='approved'?'<button class="c360-button" value="close" formnovalidate>Kifizetve / lezárás</button>':''}
+          ${active?'<button class="c360-button" value="reject" formnovalidate>Elutasítás</button>':''}</div>
+        </form>`:''}</section>`;
+    }).join('') || c360Missing('Ehhez a futárhoz nincs fizetési előlegigény.');
+    if(installments.length)body.insertAdjacentHTML('beforeend',`<section class="panel c360-advance-request"><h3>Levonási részletek</h3>${
+      c360Table(['Hónap','Részlet','Összeg','Státusz'],installments.map(row=>[esc(row.period_start?.slice(0,7)),
+        esc(row.installment_no)+' / '+esc(row.installment_count),huf(row.amount_huf),esc(c360AdvanceLabels[row.status]||row.status)]))
+    }</section>`);
+  };
+  body.textContent='Előlegek betöltése…';
+  status.textContent='';
+  dialog.showModal();
+  dialog.onsubmit=async event=>{
+    const form=event.target;
+    if(!form.matches('[data-advance-form]'))return;
+    event.preventDefault();
+    const action=event.submitter?.value;
+    if(!action||body.inert)return;
+    if(action==='close'&&!confirm('Megerősíted, hogy az előleg már ki lett fizetve, és lezárható?'))return;
+    const fields=new FormData(form);
+    body.inert=true;
+    status.textContent='Mentés…';
+    try {
+      await api(path,{method:'POST',body:JSON.stringify({id:form.dataset.id,expected:form.dataset.expected,action,
+        note:fields.get('note'),amount:Number(fields.get('amount')),months:Number(fields.get('months')),start:fields.get('start')})});
+      status.textContent='Mentve.';
+      delete p.financeDetails;
+      c360LoadFinanceDetails(p);
+      await render();
+    }catch(error){status.textContent=error.message;}
+    finally{body.inert=false;}
+  };
+  try{await render();}catch(error){body.textContent='';status.textContent=error.message;}
 }
 
 async function openCourierProfile() {
@@ -1145,7 +1205,7 @@ function renderCourier360(){
   const p=courier360State.payload;if(!p)return;
   const root=$('#courier360-page');
   root.innerHTML=`${c360Header(false,true)}
-    <header class="c360-identity"><div><p class="crumb">FUTÁR 360°</p><h2>${esc(p.courier.name)}</h2></div>
+    <header class="c360-identity"><div><p class="crumb">FUTÁR 360°</p><h2><button type="button" class="c360-name-button" data-c360-profile aria-haspopup="dialog" title="Futár adatlapja">${esc(p.courier.name)}</button></h2></div>
       <div class="c360-controls"><label>Operatív nap <input type="date" id="c360-date" value="${esc(courier360State.date)}"></label><button type="button" class="c360-button" data-c360-yesterday>Tegnap</button><label>Operatív hónap <input type="month" id="c360-operational-month" value="${esc(c360OperationalMonth())}"></label><label>Elszámolási hónap <input type="month" id="c360-month" value="${esc(courier360State.month)}"></label></div></header>
     <nav class="c360-tabs" aria-label="Futáradatok">${c360Tabs.map(([key,label])=>`<button type="button" class="c360-tab ${courier360State.tab===key?'active':''}" aria-pressed="${courier360State.tab===key}" data-c360-go="${key}">${label}</button>`).join('')}</nav>
     <small id="c360-live-checked" aria-live="polite" ${courier360State.tab==='live' && p.date===c360Today() ? '' : 'hidden'}></small>
@@ -1167,6 +1227,10 @@ function renderCourier360(){
       <header><div><h2 id="c360-day-title"></h2><p>${esc(p.courier.name)} · #${esc(p.courier.id)}</p><p id="c360-day-freshness" class="c360-source"></p></div>
         <button type="button" class="c360-button" data-c360-close-day>Bezárás</button></header>
       <div id="c360-day-data" role="region" aria-label="Napi részletek" tabindex="0"></div>
+    </dialog>
+    <dialog id="c360-advance-dialog" class="c360-profile-dialog c360-day-dialog c360-finance-dialog" aria-labelledby="c360-advance-title">
+      <header><h2 id="c360-advance-title">Fizetési előleg · ${esc(p.courier.name)}</h2><form method="dialog"><button class="c360-button" autofocus>Bezárás</button></form></header>
+      <p role="status" data-advance-status></p><div data-advance-body></div>
     </dialog>
     <dialog id="c360-profile-dialog" class="c360-profile-dialog" aria-labelledby="c360-profile-dialog-title">
       <header><h2 id="c360-profile-dialog-title">Futár adatlapja</h2><form method="dialog"><button class="c360-button" autofocus>Bezárás</button></form></header>
@@ -1255,7 +1319,7 @@ async function loadCourier360({search=''}={}){
     }
   }catch(error){if(sequence!==courier360State.sequence)return;$('#courier360-page').innerHTML=`${c360Header()}<div class="notice" role="alert">${esc(error.message)}</div>`}
 }
-function closeCourier360(){rememberPinnedCourier();courier360State.sequence++;clearInterval(c360LiveTimer);c360LiveTimer=null;c360CalendarShifts=null;c360DayOpener=null;$('#c360-route-dialog')?.close();$('#c360-performance-dialog')?.close();$('#c360-day-dialog')?.close();$('#courier360-page').hidden=true;$('#app').classList.remove('courier360-open');updatePinnedCourierSelection();window.scrollTo(0,courier360State.previousScroll)}
+function closeCourier360(){rememberPinnedCourier();courier360State.sequence++;clearInterval(c360LiveTimer);c360LiveTimer=null;c360CalendarShifts=null;c360DayOpener=null;$('#c360-route-dialog')?.close();$('#c360-performance-dialog')?.close();$('#c360-day-dialog')?.close();$('#c360-profile-dialog')?.close();$('#c360-advance-dialog')?.close();$('#courier360-page').hidden=true;$('#app').classList.remove('courier360-open');updatePinnedCourierSelection();window.scrollTo(0,courier360State.previousScroll)}
 document.addEventListener('click',event=>{
   if(event.target.closest('[data-c360-pin]')){pinCurrentCourier();return}
   const pinned=event.target.closest('[data-c360-open-pinned]');
@@ -1290,6 +1354,7 @@ document.addEventListener('click',event=>{
   }
   if(event.target.closest('[data-c360-refresh]')){loadCourier360();return}
   if(event.target.closest('[data-c360-profile]')){openCourierProfile();return}
+  if(event.target.closest('[data-c360-advance]')){c360OpenAdvance();return}
   const route=event.target.closest('[data-c360-monthly-route]');
   if(route){c360OpenRoute(route.dataset.c360MonthlyRoute,route.dataset.routeDate);return}
   const financeItem=event.target.closest('[data-c360-finance-item]');

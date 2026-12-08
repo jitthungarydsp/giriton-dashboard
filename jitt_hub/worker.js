@@ -1416,7 +1416,8 @@ async function courier360FinanceDetails(url,env) {
     corrections,
     pendingCorrections:Boolean(snapshot.length&&corrections?.some(row=>Date.parse(row.updated_at)>Date.parse(snapshot[0].created_at))),
     vatStatus:key(profile?.[0]?.vat_status||courier360Json(stored.find(row=>row.source_key==='courier_profile')?.payload).vat_status),
-    advance:plans&&requests&&installments?{pendingCount:pending.length,pendingHuf:pending.reduce((sum,row)=>sum+money(row.requested_amount_huf),0),
+    advance:plans&&requests&&installments?{pendingCount:pending.length,activeCount:requests.filter(row=>row.status!=='paid'||!row.plan_id).length,
+      pendingHuf:pending.reduce((sum,row)=>sum+money(row.requested_amount_huf),0),
       remainingHuf:installments.reduce((sum,row)=>sum+money(row.amount_huf),0),unlinkedCount:unlinked.length}:null,
     drilldowns:courier360Json(stored.find(row=>row.source_key==='card_drilldowns')?.payload),
   });
@@ -1441,6 +1442,51 @@ async function courier360SaveFinanceCorrection(request,env,user) {
   const result=await response.json();
   if(result==='saved')return jsonResponse({ok:true});
   return jsonResponse({error:result==='locked'?'Az elfogadott, számlázott vagy lezárt elszámolást vissza kell nyitni a javításhoz.':'A pénzügyi adatok időközben változtak. Frissítsd az adatlapot.'},409);
+}
+
+async function courier360SalaryAdvance(request,env,user) {
+  const url=new URL(request.url),courier=key(url.searchParams.get('courier'));
+  if(!/^\d{1,12}$/.test(courier))return jsonResponse({error:'Érvénytelen futárazonosító.'},400);
+  const credential=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  if(!credential)return jsonResponse({error:'Az előlegkezelés nincs beállítva.'},503);
+  const canManage=['admin','superadmin'].includes(key(user.role).toLowerCase());
+  if(request.method==='GET'){
+    const source={...env,SUPABASE_READ_KEY:credential};
+    const courier_id='eq.'+courier;
+    const [requests,installments]=await Promise.all([
+      supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_salary_advance_request',{courier_id,
+        select:'id,status,requested_amount_huf,installment_months,monthly_amount_huf,start_date,note,requested_at,approved_at,paid_at,plan_id,process_id,updated_at',
+        order:'requested_at.desc,id.asc',limit:200}),
+      supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_salary_advance_installment',{courier_id,
+        select:'plan_id,period_start,amount_huf,installment_no,installment_count,status',
+        order:'period_start.asc,id.asc',limit:2000}),
+    ]);
+    return jsonResponse({requests,installments,canManage});
+  }
+  if(!canManage||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Az előleg módosításához adminjog szükséges.'},403);
+  if(!request.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'JSON kérés szükséges.'},415);
+  const b=await request.json().catch(()=>null);
+  if(!b||!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(b.id)||
+    typeof b.expected!=='string'||!Number.isFinite(Date.parse(b.expected))||
+    !['approve','reject','close','schedule'].includes(b.action)||typeof b.note!=='string'||b.note.length>1000||
+    (b.action==='schedule'&&(!Number.isInteger(b.amount)||b.amount<1||b.amount>10000000||
+      !Number.isInteger(b.months)||b.months<1||b.months>60||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(b.start))))
+    return jsonResponse({error:'Ellenőrizd az előleg adatait.'},422);
+  const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/rpc/manage_hub_salary_advance',{
+    method:'POST',headers:{apikey:credential,authorization:'Bearer '+credential,
+      'content-type':'application/json','content-profile':SETTLEMENT_SCHEMA},
+    body:JSON.stringify({p_request:b.id,p_courier:courier,p_expected:b.expected,p_action:b.action,p_actor:user.username,
+      p_note:b.note.trim(),...(b.action==='schedule'?{p_amount:b.amount,p_months:b.months,p_start:b.start+'-01'}:{})}),
+    signal:AbortSignal.timeout(12000),
+  });
+  if(!response.ok)return jsonResponse({error:'Az előleg mentése most nem érhető el.'},502);
+  const result=await response.json();
+  if(result==='saved')return jsonResponse({ok:true});
+  return jsonResponse({error:({
+    stale:'Az igény időközben változott. Nyisd meg újra.',
+    active_month:'Jóváhagyott igénynél a számlázási hónap már rögzített.',
+    below_paid:'Az összeg nem lehet kisebb a már levont részleteknél.',
+  })[result]||'A művelet az igény jelenlegi állapotában nem végezhető el.'},409);
 }
 
 function courier360FinanceComparison(snapshot,previous,previousItems=[]) {
@@ -3397,6 +3443,14 @@ export default {
       } catch {
         return jsonResponse({ error: 'A Jobok felület most nem érhető el.' }, 502);
       }
+    }
+
+    if(url.pathname==='/api/courier360-salary-advance'){
+      if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Csak GET vagy POST kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      try{return await courier360SalaryAdvance(request,env,access.user);}
+      catch{return jsonResponse({error:'A fizetési előleg adatai most nem érhetők el.'},502);}
     }
 
     if (['/api/courier360-payment-close','/api/courier360-bank-account','/api/courier360-complaint'].includes(url.pathname)) {

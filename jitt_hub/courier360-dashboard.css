@@ -171,6 +171,37 @@
   line-height: 1.1;
 }
 
+.c360-name-button {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.c360-name-button:hover { text-decoration: underline; text-underline-offset: .15em; }
+.c360-advance-card { display: grid; gap: .32rem; align-content: start; padding: .85rem; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.c360-advance-card:hover { border-color: var(--blue); }
+.c360-advance-light {
+  display: inline-block;
+  width: .56em;
+  height: .56em;
+  margin-right: .25em;
+  border-radius: 50%;
+  background: #89d8a7;
+  vertical-align: .1em;
+}
+#c360-advance-dialog [data-advance-body] { padding: 0 16px 16px; }
+#c360-advance-dialog [data-advance-status] { padding: 0 16px; }
+.c360-advance-request { margin-top: 12px; }
+.c360-advance-fields, .c360-advance-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.c360-advance-request form label { display: grid; gap: 4px; }
+.c360-advance-request input, .c360-advance-request textarea { font: inherit; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 7px; }
+.c360-advance-request input { width: 10em; max-width: 100%; }
+
 #courier360-page .c360-controls {
   margin: 0;
   align-items: flex-end;
