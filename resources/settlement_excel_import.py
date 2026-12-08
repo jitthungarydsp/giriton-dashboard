@@ -224,6 +224,8 @@ def save_excel_to_supabase(
     uploaded_file: BinaryIO | BytesIO,
     supabase: Client,
     batch_size: int = 500,
+    *,
+    session_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """
     Az összes sheet minden nem üres sorát elmenti a Supabase-be.
@@ -236,7 +238,7 @@ def save_excel_to_supabase(
         raise ValueError("A batch_size értékének legalább 1-nek kell lennie.")
 
     raw_rows = read_all_excel_sheets(uploaded_file)
-    session_id = str(uuid.uuid4())
+    session_id = str(session_id or uuid.uuid4())
     source_file_name = str(getattr(uploaded_file, "name", "") or "")
 
     import_rows = [

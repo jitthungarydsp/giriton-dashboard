@@ -1,3 +1,4 @@
+import logging
 import sys
 from textwrap import dedent
 
@@ -20,7 +21,6 @@ def finance_invoice_notification_rest(db):
 
 # These entry points process the queue without launching the Streamlit UI.
 if __name__ == "__main__" and sys.argv[1:] in (["--invoice-notifications-worker"], ["--invoice-notifications-once"]):
-    import logging
     from supabase import create_client
     from resources.email_sender import get_setting, send_custom_email, smtp_config
     from resources.invoice_admin_notifications import send_pending_invoice_notifications, start_invoice_admin_notifier
@@ -24965,6 +24965,34 @@ def render_excel_import_sidebar_tools(selected_month: str) -> None:
         st.success(f"Kiválasztva: {uploaded_excel.name}")
 
     selected_period_start = parse_month_option(selected_month)
+    hub_upload = None
+    if uploaded_excel is None:
+        try:
+            hub_uploads = (
+                get_db().schema("public").table("HUB_INVOICE_RAW")
+                .select("id,source_file_name,session_id")
+                .eq("settlement_month", selected_period_start.isoformat())
+                .is_("deleted_at", "null")
+                .order("created_at", desc=True)
+                .execute().data or []
+            )
+        except Exception:
+            logging.getLogger(__name__).exception("Could not load Hub settlement workbooks")
+            st.caption("A Hubon mentett Excel-fájlok listája most nem érhető el.")
+        else:
+            hub_upload_by_id = {row["id"]: row for row in hub_uploads}
+            if hub_upload_by_id:
+                hub_upload_id = st.selectbox(
+                    "A Hubon mentett Excel",
+                    options=list(hub_upload_by_id),
+                    index=None,
+                    format_func=lambda upload_id: (
+                        f"{hub_upload_by_id[upload_id]['source_file_name']} "
+                        f"· {hub_upload_by_id[upload_id]['session_id']}"
+                    ),
+                    key=f"hub_settlement_workbook_{selected_month}",
+                )
+                hub_upload = hub_upload_by_id.get(hub_upload_id)
     state_excel_session_id = st.session_state.get("settlement_excel_session_id")
     excel_import_session_id = (
         state_excel_session_id
@@ -24981,15 +25009,27 @@ def render_excel_import_sidebar_tools(selected_month: str) -> None:
         "Számítás betöltése",
         type="primary",
         use_container_width=True,
-        disabled=uploaded_excel is None,
+        disabled=uploaded_excel is None and hub_upload is None,
         key="load_excel_calculation",
         help="Importálja az Excelt, majd a paraméterezett szabályokkal kiszámítja a futárdíjakat.",
     ):
         try:
-            result = save_excel_to_supabase(
-                uploaded_excel,
-                get_db(),
-            )
+            db = get_db()
+            source_excel = uploaded_excel
+            if hub_upload is not None:
+                source = (
+                    db.schema("public").table("HUB_INVOICE_RAW").select("original_storage_path")
+                    .eq("id", hub_upload["id"]).is_("deleted_at", "null")
+                    .maybe_single().execute()
+                )
+                if source is None or not source.data:
+                    raise ValueError("A Hubon kijelölt Excel már nem érhető el.")
+                content = db.storage.from_("hub-invoice-archive").download(
+                    source.data["original_storage_path"]
+                )
+                source_excel = BytesIO(content)
+                source_excel.name = hub_upload["source_file_name"]
+            result = save_excel_to_supabase(source_excel, db)
             st.session_state["excel_calculation_loaded"] = True
             st.session_state["settlement_excel_session_id"] = result["session_id"]
             st.session_state["settlement_import_session_id"] = result["session_id"]

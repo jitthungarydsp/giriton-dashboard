@@ -3,8 +3,11 @@ import base64
 from contextlib import contextmanager
 import hashlib
 import hmac
+from io import BytesIO
 import json
+import logging
 import os
+from threading import Lock
 import time
 from uuid import UUID
 
@@ -17,11 +20,15 @@ from supabase import create_client
 from resources.pwa_invoice_database import invoice_database
 from resources.pwa_invoice_phase2 import compare_workbooks, delete_sources, get_working, select_working
 from resources.pwa_invoice_raw import MAX_FILE_BYTES, RawImportError, list_workbooks, save_workbook
+from resources.settlement_excel_import import get_supabase_client, save_excel_to_supabase
+from resources.settlement_parameters import recalculate_excel_base_rates
+from resources.settlement_processor import process_settlement_session
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 PREFIX = "/api/hub/invoice"
 BUCKET = "hub-invoice-archive"
+calculation_lock = Lock()
 TABLE_NAMES = {"PWA_INVOICE_RAW": "HUB_INVOICE_RAW", "PWA_INVOICE_WORK": "HUB_INVOICE_WORK"}
 FUNCTION_NAMES = {
     "pwa_invoice_raw_save": "hub_invoice_raw_save",
@@ -117,6 +124,11 @@ class InvoiceDelete(BaseModel):
     selected_ids: list[UUID] = Field(min_length=1, max_length=100)
 
 
+class InvoiceCalculation(BaseModel):
+    month: str
+    working_id: UUID
+
+
 @app.get("/api/health")
 def health():
     return {"status":"ok"}
@@ -167,3 +179,52 @@ def read_working(month: str, working_id: UUID | None = None, sheet: str | None =
 def choose_working(payload: InvoiceWorking, actor: str = Depends(hub_admin)):
     with hub_db() as client:
         return select_working(client, payload.month, payload.source_id, payload.request_id, payload.expected_id, actor)
+
+
+@app.post(PREFIX + "/working/calculate")
+def calculate_working(payload: InvoiceCalculation, actor: str = Depends(hub_admin)):
+    if not calculation_lock.acquire(blocking=False):
+        raise HTTPException(409, "Egy elszámolás számítása már folyamatban van.")
+    try:
+        with hub_db(with_storage=True) as archive:
+            current = get_working(archive, payload.month, None, None, 0, 30).get("working")
+            if not current or current["id"] != str(payload.working_id):
+                raise HTTPException(409, "Az előszoba időközben megváltozott. Frissítsd a listát.")
+            source = (
+                archive.table("PWA_INVOICE_RAW").select("original_storage_path,source_file_name")
+                .eq("id", current["source_upload_id"]).is_("deleted_at", "null").maybe_single().execute()
+            )
+            if not source or not source.data:
+                raise HTTPException(409, "Az előszoba eredeti Excel-fájlja már nem érhető el.")
+            db = get_supabase_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+            session_id = str(payload.working_id)
+            processed = db.table("courier_settlement_summary").select("session_id").eq(
+                "session_id", session_id
+            ).eq("period_start", payload.month + "-01").limit(1).execute().data
+            if processed:
+                recalculate_excel_base_rates(db, session_id)
+                return {"ok": True, "session_id": session_id}
+            existing = db.table("excel_import").select("session_id").eq(
+                "session_id", session_id
+            ).limit(1).execute().data
+            if not existing:
+                book = BytesIO(archive.storage.from_(BUCKET).download(source.data["original_storage_path"]))
+                book.name = source.data["source_file_name"]
+                save_excel_to_supabase(book, db, session_id=payload.working_id)
+            report = process_settlement_session(db, session_id)
+            if report.status not in {"completed", "completed_with_warnings"}:
+                raise HTTPException(422, "A közös elszámolás számítása hibával zárult.")
+            recalculate_excel_base_rates(db, session_id)
+            saved = db.table("courier_settlement_summary").select("session_id").eq(
+                "session_id", session_id
+            ).eq("period_start", payload.month + "-01").limit(1).execute().data
+            if not saved:
+                raise HTTPException(422, "A kiválasztott hónaphoz nem készült mentett futárösszesítő.")
+            return {"ok": True, "session_id": session_id}
+    except (HTTPException, RawImportError):
+        raise
+    except Exception:
+        logging.getLogger(__name__).exception("Hub settlement calculation failed")
+        raise HTTPException(502, "Az elszámolás mentése vagy számítása nem fejeződött be.")
+    finally:
+        calculation_lock.release()

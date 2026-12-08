@@ -2307,6 +2307,7 @@ const invoiceWizardMethods=new Map([
   ['/api/hub/invoice/raw/excel',['POST']],
   ['/api/hub/invoice/raw/compare',['POST']],
   ['/api/hub/invoice/raw/delete',['POST']],
+  ['/api/hub/invoice/working/calculate',['POST']],
   ['/api/hub/invoice/working',['GET','POST']],
 ]);
 
@@ -2341,7 +2342,7 @@ async function hubInvoiceWizard(request,url,env,user) {
         ...(writing?{'content-type':contentType}:{})},...(writing?{body:request.body}:{})});
     if(response.ok)return new Response(response.body,{headers:{'content-type':'application/json','cache-control':'no-store'}});
     const error=await response.json().catch(()=>({}));
-    return jsonResponse({error:(response.status<500||response.status===503)&&typeof error.detail==='string'?
+    return jsonResponse({error:(response.status<500||response.status===502||response.status===503)&&typeof error.detail==='string'?
       error.detail:'Az elszámolási feltöltő most nem érhető el.'},response.status);
   }catch{
     return jsonResponse({error:'Az elszámolási feltöltő most nem érhető el.'},502);
