@@ -30,7 +30,15 @@ const fixture = {
 
 (async()=>{
   const realFetchRows = context.supabaseFetch;
-  context.supabaseFetch = async (_env,_schema,table) => fixture[table] || [];
+  context.supabaseFetch = async (_env,_schema,table,params) => {
+    if (table === 'courier_finance_snapshot_item') {
+      assert.equal(params.snapshot_id,'in.(latest)');
+      assert.equal(params.order,'snapshot_id.asc,section.asc,item_key.asc');
+      assert.equal(params.section,'eq.finance');
+      assert.equal(params.amount_kind,'eq.huf');
+    }
+    return fixture[table] || [];
+  };
   const fixtureData = await (await context.settlementDashboard(new Request('https://hub.test/api/settlement-dashboard?month=2026-09'),{})).json();
   const row = fixtureData.couriers.find(r=>r.courierId==='7644');
   assert.ok(row, 'A courier without import row or active PWA user must still be included');

@@ -322,7 +322,7 @@ function courierWorkflowProgress(row, closure) {
   return {completed,current:hasEvidence ? settlementWorkflowKeys.find(action => !completed.includes(action)) || null : null};
 }
 
-async function loadLatestFinanceSnapshots(env, periodStart, courierId, { trendOnly = false } = {}) {
+async function loadLatestFinanceSnapshots(env, periodStart, courierId, { trendOnly = false, amountsOnly = false } = {}) {
   // Load the whole month's identities, including couriers without an import row.
   const select = trendOnly ? 'id,courier_id,version' : 'id,courier_id,courier_name,warehouse_label,version,metadata,created_at';
   let parents;
@@ -351,9 +351,11 @@ async function loadLatestFinanceSnapshots(env, periodStart, courierId, { trendOn
   for (let offset = 0; offset < snapshots.length; offset += batchSize) {
     const batch = snapshots.slice(offset, offset + batchSize);
     const items = await supabaseFetch(env, SETTLEMENT_SCHEMA, "courier_finance_snapshot_item", {
-      select: trendOnly?'snapshot_id,section,item_key,amount_value,amount_kind':"snapshot_id,section,item_key,item_label,amount_value,amount_kind,note,display_order",
-      ...(trendOnly?{section:'eq.finance',amount_kind:'eq.huf',item_key:'in.(delay_bonus,compliance_bonus,address_bonus_kifli,kiflis_bonus_malus,monthly_bonus,monthly_malus,bonus_malus,manual_bonus,manual_malus,customer_rating,loyalty_bonus)'}:{}),
-      snapshot_id: `in.(${batch.map(row => row.id).join(",")})`, order: "id.asc", limit: 100000,
+      select: trendOnly||amountsOnly?'snapshot_id,section,item_key,amount_value,amount_kind':"snapshot_id,section,item_key,item_label,amount_value,amount_kind,note,display_order",
+      ...(trendOnly||amountsOnly?{section:'eq.finance',amount_kind:'eq.huf'}:{}),
+      ...(trendOnly?{item_key:'in.(delay_bonus,compliance_bonus,address_bonus_kifli,kiflis_bonus_malus,monthly_bonus,monthly_malus,bonus_malus,manual_bonus,manual_malus,customer_rating,loyalty_bonus)'}:{}),
+      // Match the unique (snapshot_id, section, item_key) index for stable, bounded paging.
+      snapshot_id: `in.(${batch.map(row => row.id).join(",")})`, order: "snapshot_id.asc,section.asc,item_key.asc", limit: 100000,
     });
     for (const row of batch) row.items = items.filter(item => item.snapshot_id === row.id);
   }
@@ -561,7 +563,7 @@ async function settlementDashboard(request, env) {
       active: "eq.true",
       limit: 10000,
     }).catch(() => []),
-    loadLatestFinanceSnapshots(env, periodStart),
+    loadLatestFinanceSnapshots(env, periodStart, undefined, {amountsOnly:true}),
     supabaseFetch(env, SETTLEMENT_SCHEMA, "vw_admin_settlement_dashboard_fast", {
       select: "courier_id,dashboard_status_label",
       period_start: `eq.${periodStart}`, limit: 10000,
@@ -1448,10 +1450,10 @@ async function courier360SalaryAdvance(request,env,user) {
   const url=new URL(request.url),courier=key(url.searchParams.get('courier'));
   if(!/^\d{1,12}$/.test(courier))return jsonResponse({error:'Érvénytelen futárazonosító.'},400);
   const credential=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
-  if(!credential)return jsonResponse({error:'Az előlegkezelés nincs beállítva.'},503);
-  const canManage=['admin','superadmin'].includes(key(user.role).toLowerCase());
+  const isAdmin=['admin','superadmin'].includes(key(user.role).toLowerCase());
+  const canManage=isAdmin&&Boolean(credential);
   if(request.method==='GET'){
-    const source={...env,SUPABASE_READ_KEY:credential};
+    const source=credential?{...env,SUPABASE_READ_KEY:credential}:env;
     const courier_id='eq.'+courier;
     const [requests,installments]=await Promise.all([
       supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_salary_advance_request',{courier_id,
@@ -1461,9 +1463,11 @@ async function courier360SalaryAdvance(request,env,user) {
         select:'plan_id,period_start,amount_huf,installment_no,installment_count,status',
         order:'period_start.asc,id.asc',limit:2000}),
     ]);
-    return jsonResponse({requests,installments,canManage});
+    return jsonResponse({requests,installments,canManage,
+      ...(!credential&&isAdmin?{managementNotice:'Az előlegek megtekinthetők. Az éles Hub írási hozzáférésének beállítása még hiányzik.'}:{})});
   }
-  if(!canManage||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Az előleg módosításához adminjog szükséges.'},403);
+  if(!isAdmin||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Az előleg módosításához adminjog szükséges.'},403);
+  if(!credential)return jsonResponse({error:'Az éles Hub írási hozzáférésének beállítása még hiányzik.'},503);
   if(!request.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'JSON kérés szükséges.'},415);
   const b=await request.json().catch(()=>null);
   if(!b||!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(b.id)||
@@ -1479,7 +1483,11 @@ async function courier360SalaryAdvance(request,env,user) {
       p_note:b.note.trim(),...(b.action==='schedule'?{p_amount:b.amount,p_months:b.months,p_start:b.start+'-01'}:{})}),
     signal:AbortSignal.timeout(12000),
   });
-  if(!response.ok)return jsonResponse({error:'Az előleg mentése most nem érhető el.'},502);
+  if(!response.ok){
+    const error=await response.json().catch(()=>null);
+    if(error?.code==='PGRST202')return jsonResponse({error:'Az előlegkezelés adatbázis-migrációja még nincs telepítve.'},503);
+    return jsonResponse({error:'Az előleg mentése most nem érhető el.'},502);
+  }
   const result=await response.json();
   if(result==='saved')return jsonResponse({ok:true});
   return jsonResponse({error:({

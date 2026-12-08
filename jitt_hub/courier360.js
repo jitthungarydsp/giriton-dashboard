@@ -627,8 +627,9 @@ async function c360OpenAdvance() {
   const status=dialog.querySelector('[data-advance-status]');
   const path='/api/courier360-salary-advance?courier='+encodeURIComponent(p.courier.id);
   const render=async()=>{
-    const {requests,installments,canManage}=await api(path);
+    const {requests,installments,canManage,managementNotice}=await api(path);
     if(!dialog.open||!dialog.isConnected)return;
+    if(managementNotice)status.textContent=managementNotice;
     body.innerHTML=requests.map(row=>{
       const editable=canManage&&row.status!=='rejected';
       const active=editable&&['requested','approved'].includes(row.status);

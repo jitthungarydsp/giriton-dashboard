@@ -110,5 +110,56 @@ group by fetched_at, warehouse_id, warehouse_code, dsp_id;
 revoke all on public.vw_courier_hub_shift_capacity_history_warehouse from public, anon, authenticated;
 grant select on public.vw_courier_hub_shift_capacity_history_warehouse to service_role;
 
+-- Archive the actual calendar values after each refresh, including its
+-- published-capacity filtering and slot-count calculation.
+create table if not exists public.pwa_schedule_capacity_calendar_daily_history (
+    work_date date not null,
+    warehouse_id integer not null,
+    warehouse_code text not null,
+    dsp_id integer not null,
+    refreshed_at timestamptz not null,
+    required_slots integer not null,
+    booked_slots integer not null,
+    free_slots integer not null,
+    coverage_percent numeric(6, 2),
+    source_block_count integer not null,
+    source_updated_at timestamptz,
+    refresh_source text not null,
+    primary key (warehouse_id, dsp_id, work_date, refreshed_at)
+);
+
+alter table public.pwa_schedule_capacity_calendar_daily_history enable row level security;
+revoke all on public.pwa_schedule_capacity_calendar_daily_history from public, anon, authenticated;
+grant select, insert on public.pwa_schedule_capacity_calendar_daily_history to service_role;
+
+create or replace function public.capture_pwa_schedule_capacity_calendar_daily()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+    insert into public.pwa_schedule_capacity_calendar_daily_history (
+        work_date, warehouse_id, warehouse_code, dsp_id, refreshed_at,
+        required_slots, booked_slots, free_slots, coverage_percent,
+        source_block_count, source_updated_at, refresh_source
+    ) values (
+        new.work_date, new.warehouse_id, new.warehouse_code, new.dsp_id,
+        new.refreshed_at, new.required_slots, new.booked_slots, new.free_slots,
+        new.coverage_percent, new.source_block_count, new.source_updated_at,
+        new.refresh_source
+    )
+    on conflict (warehouse_id, dsp_id, work_date, refreshed_at) do nothing;
+    return null;
+end;
+$$;
+
+revoke all on function public.capture_pwa_schedule_capacity_calendar_daily() from public, anon, authenticated;
+grant execute on function public.capture_pwa_schedule_capacity_calendar_daily() to service_role;
+
+drop trigger if exists capture_pwa_schedule_capacity_calendar_daily on public.pwa_schedule_capacity_calendar_daily;
+create trigger capture_pwa_schedule_capacity_calendar_daily
+after insert or update of refreshed_at on public.pwa_schedule_capacity_calendar_daily
+for each row execute function public.capture_pwa_schedule_capacity_calendar_daily();
+
 notify pgrst, 'reload schema';
 commit;
