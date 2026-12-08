@@ -1,5 +1,5 @@
 /* Isolated RAW upload, comparison and working copy; no legacy settlement calculation. */
-(() => {
+function createInvoiceRawWizard() {
   let env, mountedTarget;
   const state = {step:1,month:"",items:[],queue:[],loading:false,uploading:false,loadedMonth:"",hasMore:false,seq:0,listError:"",message:"",selected:new Set(),primary:"",working:null,diff:null,detail:null,keys:{},busy:false,pendingWork:null};
   const esc = value => env.escapeHtml(String(value ?? ""));
@@ -24,13 +24,14 @@
     if (!env?.target) return;
     if (state.step === "2a") { renderComparison(); return; }
     if (state.step === 3) { renderWorking(); return; }
-    const steps = [[1,"Hónap","Elszámolási hónap kiválasztása"],[2,"Excel","Feltöltés és RAW mentés"],[3,"Előszoba","Elkülönített munkapéldány"],[4,"Validálás","Későbbi lépés"]];
+    const steps = [[1,"Hónap","Elszámolási hónap kiválasztása"],[2,"Excel","Feltöltés és RAW mentés"],[3,"Előszoba","Elkülönített munkapéldány"]];
+    if(!env.hub)steps.push([4,"Validálás","Későbbi lépés"]);
     env.target.innerHTML = `<div class="settlement-import-stepper">${steps.map(([n,title,description]) => `<div class="settlement-import-step ${n === state.step ? "active" : n < state.step ? "done" : ""}" ${n > 3 ? 'aria-disabled="true"' : ""}><span>${n}</span><strong>${title}</strong><small>${description}</small></div>`).join("")}</div>
-      <section class="settlement-import-panel invoice-raw-panel"><div class="settlement-import-copy"><p class="eyebrow">${state.step}. lépés · Phase 2</p>
+      <section class="settlement-import-panel invoice-raw-panel"><div class="settlement-import-copy">${env.hub?"":`<p class="eyebrow">${state.step}. lépés · Phase 2</p>`}
         <h3>${state.step === 1 ? "Válaszd ki az elszámolási hónapot" : "Excel fájlok feltöltése"}</h3>
         <p class="muted">${state.step === 1 ? "Ehhez a hónaphoz gyűjtjük a feltöltött Excel-fájlokat." : "Több Excel is kiválasztható. Minden fájlt az összes munkalapjával, külön RAW feltöltésként mentünk el. Számítás nem indul."}</p></div>
         ${state.step === 1 ? `<label>Elszámolási hónap<input id="invoice-raw-month" type="month" value="${esc(state.month)}" /></label><div class="settlement-import-actions"><button class="primary" type="button" data-invoice-raw-action="next">Tovább</button></div>` : `
-          <label>Excel fájlok<input id="invoice-raw-files" type="file" multiple accept=".xlsx,.xlsm,.xls" ${state.uploading || state.busy ? "disabled" : ""} /></label>
+          <label>Excel fájlok<input id="invoice-raw-files" type="file" multiple accept=".xlsx,.xlsm,.xls" ${state.loading || state.uploading || state.busy ? "disabled" : ""} /></label>
           <small class="muted">Legfeljebb 10 MB fájlonként. A feltöltött fájlok nem írják felül egymást.</small>
           ${state.queue.length ? `<div class="invoice-raw-queue" aria-live="polite">${state.queue.map(item => `<div><strong>${esc(item.file.name)}</strong><span>${item.status === "uploading" ? "Mentés folyamatban…" : item.status === "error" ? "Nem igazolt mentés" : "Feltöltésre vár"}</span>${item.error ? `<p class="notice error">${esc(item.error)}</p>` : ""}</div>`).join("")}</div>` : ""}
           <div class="settlement-import-actions"><button class="secondary" type="button" data-invoice-raw-action="back" ${state.uploading || state.busy ? "disabled" : ""}>Vissza</button><button class="primary" type="button" data-invoice-raw-action="upload" ${state.uploading || !state.queue.length ? "disabled" : ""}>${state.uploading ? "RAW mentés folyamatban…" : state.queue.some(item => item.status === "error") ? "Feltöltés / újrapróbálás" : "Excel fájlok feltöltése"}</button></div>
@@ -110,7 +111,7 @@
     const dialog=document.createElement("dialog");dialog.className="invoice-confirm-dialog";
     dialog.innerHTML=`<h3></h3><p></p><div class="settlement-import-actions"><button type="button" class="secondary" data-cancel>Megszakítás</button><button type="button" class="primary" data-confirm>Tovább</button></div>`;
     dialog.querySelector("h3").textContent=title;dialog.querySelector("p").textContent=text;
-    document.body.append(dialog);
+    (env.hub?env.target.closest("dialog"):document.body).append(dialog);
     return new Promise(resolve=>{
       let accepted=false;
       dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
@@ -259,7 +260,7 @@
     });
   }
 
-  window.JittInvoiceRaw={
+  return {
     mount(options){
       env=options;
       if(!state.month)state.month=options.initialMonth;
@@ -267,4 +268,6 @@
     },
     show(){render();if(state.step===3 && state.working && !state.busy)loadWorking(state.working.id);if(state.step===2 && state.loadedMonth!==state.month && !state.loading)loadList();},
   };
-})();
+}
+
+window.JittInvoiceRaw=createInvoiceRawWizard();

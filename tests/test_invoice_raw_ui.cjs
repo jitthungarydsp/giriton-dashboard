@@ -21,7 +21,7 @@ test('four workbooks, monthly listing, partial failure retry with same ID, no ca
   const requests=[];let failOnce=true;
   await page.route('http://localhost/',route=>route.fulfill({contentType:'text/html',body:`<meta name="viewport" content="width=device-width,initial-scale=1"><style>${fs.readFileSync(path.join(root,'pwa/styles.css'),'utf8')}</style><main class="app-shell"><section class="card"><div id="raw"></div></section></main>`}));
   await page.goto('http://localhost/');
-  await page.addScriptTag({path:path.join(root,'pwa/invoice_raw.js')});
+  await page.addScriptTag({path:path.join(root,'jitt_hub/invoice_raw.js')});
   await page.exposeFunction('testApi',async request=>{
     requests.push(request);
     assert.ok(request.url.startsWith('/api/admin/pwa-invoice/'));

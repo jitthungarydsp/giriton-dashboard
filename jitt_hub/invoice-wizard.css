@@ -1,0 +1,117 @@
+.hub-invoice-open {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.hub-invoice-dialog {
+  width: min(1120px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.hub-invoice-dialog::backdrop, .hub-invoice-dialog .invoice-confirm-dialog::backdrop {
+  background: rgb(7 11 22 / 65%);
+}
+.hub-invoice-dialog > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+.hub-invoice-dialog h2 { font-size: clamp(18px, 3vw, 23px); }
+.hub-invoice-dialog [data-invoice-wizard] { padding: clamp(12px, 3vw, 24px); }
+.hub-invoice-dialog .settlement-import-stepper {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.hub-invoice-dialog .settlement-import-step {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+.hub-invoice-dialog .settlement-import-step span { color: var(--muted); }
+.hub-invoice-dialog .settlement-import-step small { grid-column: 2; color: var(--muted); }
+.hub-invoice-dialog .settlement-import-step.active,
+.hub-invoice-dialog .invoice-primary {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.hub-invoice-dialog .invoice-raw-panel,
+.hub-invoice-dialog .invoice-raw-saved,
+.hub-invoice-dialog .invoice-diff-file,
+.hub-invoice-dialog .invoice-diff-details,
+.hub-invoice-dialog .invoice-work-info {
+  display: grid;
+  gap: 12px;
+  padding: clamp(10px, 2vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.hub-invoice-dialog .muted, .hub-invoice-dialog .empty-card { color: var(--muted); }
+.hub-invoice-dialog .settlement-import-copy, .hub-invoice-dialog .invoice-raw-queue { display: grid; gap: 6px; }
+.hub-invoice-dialog .invoice-raw-queue > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.hub-invoice-dialog label { display: grid; gap: 6px; max-width: 100%; }
+.hub-invoice-dialog input { accent-color: var(--blue); }
+.hub-invoice-dialog input:not([type="checkbox"]) {
+  width: min(100%, 28rem);
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--ink);
+  color-scheme: inherit;
+}
+.hub-invoice-dialog .settlement-import-actions,
+.hub-invoice-dialog .device-history-head,
+.hub-invoice-dialog .invoice-source-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hub-invoice-dialog .device-history-head { justify-content: space-between; }
+.hub-invoice-dialog button.secondary {
+  justify-self: start;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--ink);
+}
+.hub-invoice-dialog button.secondary.invoice-primary { border-color: var(--blue); background: var(--blue-soft); }
+.hub-invoice-dialog button:disabled { opacity: .58; cursor: default; }
+.hub-invoice-dialog .invoice-source { display: grid; gap: 3px; text-align: left; }
+.hub-invoice-dialog .invoice-raw-table-wrap { overflow: auto; }
+.hub-invoice-dialog table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.hub-invoice-dialog th, .hub-invoice-dialog td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.hub-invoice-dialog thead { color: var(--muted); }
+.hub-invoice-dialog .invoice-primary-button { display: block; margin-top: 5px; }
+.hub-invoice-dialog .invoice-selected { background: var(--blue-soft); }
+.hub-invoice-dialog .invoice-diff-row, .hub-invoice-dialog .invoice-preview-row { padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.hub-invoice-dialog .invoice-preview-row dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(8rem,1fr)); gap: 8px; }
+.hub-invoice-dialog .invoice-preview-row dd { margin: 0; overflow-wrap: anywhere; }
+.hub-invoice-dialog .invoice-preview-row dt { color: var(--muted); }
+.hub-invoice-dialog .invoice-confirm-dialog { width: min(500px,90%); padding: 18px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--card); }
+.hub-invoice-dialog .invoice-confirm-dialog p { margin: 10px 0; white-space: pre-line; }
+@media (max-width: 560px) {
+  .hub-invoice-dialog { width: calc(100% - 14px); }
+  .hub-invoice-dialog > header { padding: 12px; }
+  .hub-invoice-dialog .settlement-import-step { padding: 7px; }
+  .hub-invoice-dialog .settlement-import-step small { display: none; }
+}

@@ -163,8 +163,8 @@ class ComparisonTests(unittest.TestCase):
         guard = Mock(side_effect=Forbidden)
         client = Mock()
         ns = dict(InvoiceCompareRequest=object, InvoiceWorkingRequest=object, InvoiceDeleteRequest=object,
-                  Cookie=lambda **kw: None, Query=lambda **kw: None, UUID=UUID, require_user=lambda _: {},
-                  require_settlement_dashboard_admin=guard, settlement_supabase_client=client)
+                  Cookie=lambda **kw: None, Query=lambda **kw: None, UUID=UUID, Request=object,
+                  invoice_admin_user=guard, settlement_supabase_client=client)
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "endpoints", "exec"), ns)
         for name in names:
             with self.assertRaises(Forbidden): ns[name]("2026-09" if name=="admin_get_invoice_working" else SimpleNamespace())

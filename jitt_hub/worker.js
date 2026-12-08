@@ -2294,6 +2294,50 @@ async function hubQualityAction(request, env, user) {
   }
 }
 
+const invoiceWizardMethods=new Map([
+  ['/api/admin/pwa-invoice/raw',['GET']],
+  ['/api/admin/pwa-invoice/raw/excel',['POST']],
+  ['/api/admin/pwa-invoice/raw/compare',['POST']],
+  ['/api/admin/pwa-invoice/raw/delete',['POST']],
+  ['/api/admin/pwa-invoice/working',['GET','POST']],
+]);
+
+async function hubInvoiceWizard(request,url,env,user) {
+  if(!invoiceWizardMethods.get(url.pathname)?.includes(request.method))
+    return jsonResponse({error:'Érvénytelen feltöltési művelet.'},405);
+  const writing=request.method==='POST';
+  if(writing&&request.headers.get('origin')!==url.origin)
+    return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+  const contentType=request.headers.get('content-type')||'';
+  const upload=url.pathname.endsWith('/excel');
+  if(writing&&!(upload?/^multipart\/form-data;\s*boundary=/.test(contentType):/^application\/json(?:;|$)/.test(contentType)))
+    return jsonResponse({error:'Érvénytelen feltöltési formátum.'},415);
+  if(upload&&Number(request.headers.get('content-length'))>11*1024*1024)
+    return jsonResponse({error:'Az Excel-fájl legfeljebb 10 MB lehet.'},413);
+  const secret=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  if(!secret)return jsonResponse({error:'Az elszámolási feltöltés nincs beállítva.'},503);
+  const encoder=new TextEncoder();
+  const encoded=base64UrlEncode(encoder.encode(JSON.stringify({
+    actor:user.username,role:user.role,expires:Math.floor(Date.now()/1000)+60,
+    method:request.method,path:url.pathname,query:url.search.slice(1),
+  })));
+  const signingKey=await crypto.subtle.importKey('raw',encoder.encode('jitthub-invoice-v1:'+secret),
+    {name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const signature=base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC',signingKey,encoder.encode(encoded))));
+  const upstream=new URL(url.pathname+url.search,cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
+  try{
+    const response=await fetch(upstream,{method:request.method,redirect:'error',signal:AbortSignal.timeout(120000),
+      headers:{accept:'application/json','x-jitt-invoice-auth':encoded+'.'+signature,
+        ...(writing?{'content-type':contentType}:{})},...(writing?{body:request.body}:{})});
+    if(response.ok)return new Response(response.body,{headers:{'content-type':'application/json','cache-control':'no-store'}});
+    const error=await response.json().catch(()=>({}));
+    return jsonResponse({error:response.status<500&&typeof error.detail==='string'?
+      error.detail:'Az elszámolási feltöltő most nem érhető el.'},response.status);
+  }catch{
+    return jsonResponse({error:'Az elszámolási feltöltő most nem érhető el.'},502);
+  }
+}
+
 async function dailyWrittenComplaints(env, month) {
   const start = month + '-01';
   const [year, number] = month.split('-').map(Number);
@@ -3482,6 +3526,12 @@ export default {
       if ([operational,settlement].some(month => month !== null && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)))
         return jsonResponse({error:'Érvénytelen hónap.'},400);
       return dailyTasks(env, access.user, undefined, {operational,settlement});
+    }
+
+    if(invoiceWizardMethods.has(url.pathname)){
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      return hubInvoiceWizard(request,url,env,access.user);
     }
 
     if (url.pathname === '/api/hub-quality') {

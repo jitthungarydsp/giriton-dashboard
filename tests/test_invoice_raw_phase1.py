@@ -122,7 +122,7 @@ class EndpointTest(unittest.TestCase):
         for node in nodes: node.decorator_list=[]
         def reject(user): raise ApiError(403,'Admin required')
         ns=dict(UUID=UUID,Query=lambda **k:0,Cookie=lambda **k:None,Form=lambda *a:None,File=lambda *a:None,UploadFile=object,
-                require_user=lambda _: {},require_settlement_dashboard_admin=reject,HTTPException=ApiError,RawImportError=raw.RawImportError)
+                Request=object,invoice_admin_user=lambda *_: reject({}),HTTPException=ApiError,RawImportError=raw.RawImportError)
         exec(compile(ast.Module(body=nodes,type_ignores=[]),'raw_api','exec'),ns)
         with self.assertRaises(ApiError): ns['admin_list_invoice_raw']('2026-09',0,50)
         with self.assertRaises(ApiError): asyncio.run(ns['admin_upload_invoice_raw']('2026-09',uuid4(),None))
