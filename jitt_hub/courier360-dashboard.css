@@ -1018,3 +1018,15 @@
 [data-rating-dialog] form, [data-rating-dialog] [role="status"] {
   margin: 16px;
 }
+
+.monthly-finance-board th[draggable] {
+  vertical-align: bottom;
+}
+.monthly-finance-board th[draggable] button {
+  display: block;
+}
+.monthly-finance-board th .financial-column-total {
+  color: var(--ink);
+  font-size: 13px;
+  margin-bottom: 8px;
+}

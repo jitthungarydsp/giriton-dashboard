@@ -1307,7 +1307,8 @@ async function monthlyFinancialOverview(env,month,summary=false) {
         const vehicleDetails=vehicle?.detail_response_json?.vehicle;
         const vehicleSize=key(vehicle?.list_response_json?.size)||key(vehicleDetails?.size);
         const code=key(vehicle?.list_response_json?.fridgeType||vehicleDetails?.fridgeType);
-        const fridgeType=config==='330 L / 45 bags'?'Aktív':config==='383.2 L'?'Passzív':
+        const fridgeType=plateKey(plate)==='AIIW117'?'Aktív':
+          config==='330 L / 45 bags'?'Aktív':config==='383.2 L'?'Passzív':
           code.startsWith('ACTIVE')?'Aktív':/^(PASSIVE|EPS_BOX)/.test(code)?'Passzív':null;
         const fridgeCapacity=config.match(/([0-9]+[.,]?[0-9]*)\s*L\b/i)?.[1]||
           vehicle?.list_response_json?.fridgeCapacityLiters||vehicleDetails?.fridgeCapacityLiters||null;

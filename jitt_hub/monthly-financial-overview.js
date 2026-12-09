@@ -36,6 +36,12 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     row => row.atmEffectHuf, row => row.extraBonusHuf, row => row.finalAmountHuf,
     row => row.items.length + row.adjustments.length,
   ];
+  const totalCells = headers.map(() => {
+    const total = document.createElement('small');
+    total.className = 'financial-column-total';
+    total.title = 'A szűrésnek megfelelő összes futár összege, minden oldalról.';
+    return total;
+  });
   let sortColumn = null;
   let sortDirection = 1;
   let draggedColumn = null;
@@ -57,13 +63,14 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     button.textContent = label;
     button.title = 'Kattintás: rendezés. Húzás vagy Alt + nyílbillentyű: oszlop áthelyezése.';
     header.replaceChildren(button);
+    if (index >= 3 && index <= 15) header.prepend(totalCells[index]);
     header.draggable = true;
     button.onclick = () => {
       sortDirection = sortColumn === index ? -sortDirection : 1;
       sortColumn = index;
       headers.forEach((cell, column) => {
         cell.removeAttribute('aria-sort');
-        cell.firstChild.textContent = sortValues[column].label;
+        cell.querySelector('button').textContent = sortValues[column].label;
       });
       header.setAttribute('aria-sort', sortDirection === 1 ? 'ascending' : 'descending');
       button.textContent = label + (sortDirection === 1 ? ' ↑' : ' ↓');
@@ -155,6 +162,15 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     const visible = rows.filter(row =>
       (view === 'couriers' || !warehouse.value || row.warehouse === warehouse.value) &&
       (!query || `${row.courierName} ${row.courierId}`.toLocaleLowerCase('hu').includes(query)));
+    if (view === 'couriers') totalCells.forEach((cell, index) => {
+      if (index < 3 || index > 15) return;
+      const getValue = index === 8 ? row => row.customerRatingBonusHuf : sortValues[index];
+      const known = visible.filter(row => getValue(row) != null);
+      const total = known.reduce((sum, row) => sum + Number(getValue(row)), 0);
+      const missing = visible.length - known.length;
+      cell.textContent = (visible.length && !known.length ? '—' : amount(total)) +
+        (index === 8 ? ' bónusz' : '') + (missing ? ` · ${missing} hiányos` : '');
+    });
     if (view === 'couriers' && sortColumn != null) visible.sort((a,b) => {
       const value = sortValues[sortColumn];
       const first = value(a), second = value(b);
