@@ -1201,7 +1201,7 @@ function monthlyBaseFee(day, routeType, size, fleet, fridgeType, fridgeCapacity)
     else base=express?7350:11500;
   }
   if(base==null)return null;
-  return base+(routeType==='Régió'?1500:0);
+  return base+(routeType==='Régió'?1500:0)-(express?0:1000);
 }
 
 async function monthlyFinancialOverview(env,month,summary=false) {
@@ -1272,8 +1272,7 @@ async function monthlyFinancialOverview(env,month,summary=false) {
         const vehicleFleet=monthlyVehicleFleet(detail?.vehicle_ownership,route.internalVehicle);
         const vehicleUsageFeeHuf=monthlyVehicleUsageFee(day,pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity);
         const baseFeeHuf=monthlyBaseFee(day,pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity);
-        const netBaseFeeHuf=baseFeeHuf==null||vehicleUsageFeeHuf==null?null:
-          baseFeeHuf-vehicleUsageFeeHuf-(pricingRouteType==='Expressz'?0:1000);
+        const netBaseFeeHuf=baseFeeHuf==null||vehicleUsageFeeHuf==null?null:baseFeeHuf-vehicleUsageFeeHuf;
         const routeTip=[route.customerTipsTotal,route.tipsHuf,route.tipHuf]
           .map(value=>typeof value==='object'&&value!==null
             ? (!value.currency||value.currency==='HUF'?value.amount:null)
