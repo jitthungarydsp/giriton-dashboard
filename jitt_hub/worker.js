@@ -1365,6 +1365,7 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     if(!couriers.has(keyId))couriers.set(keyId,{courierId:keyId,courierName:key(name),total:0,completed:0,
       baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,unpricedCompleted:0,
       delayBonusHuf:null,complianceBonusHuf:null,missingDelayBonus:0,missingComplianceBonus:0,
+      atmEffectHuf:0,extraBonusHuf:0,otherEffectHuf:0,
       tipHuf:null,missingTips:0,types:new Map(),activeAdvance:false,activeAdvanceHuf:0,bonus:0,malus:0,items:[],adjustments:[]});
     const row=couriers.get(keyId);
     if(!row.courierName&&name)row.courierName=key(name);
@@ -1403,7 +1404,7 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     person(snapshot.courier_id,snapshot.courier_name).items=(snapshot.items||[])
       .filter(item=>item.section==='finance'&&item.amount_kind==='huf')
       .sort((a,b)=>Number(a.display_order)-Number(b.display_order))
-      .map(item=>({label:key(item.item_label||item.item_key),amount:item.amount_value==null?null:money(item.amount_value)}));
+      .map(item=>({key:item.item_key,label:key(item.item_label||item.item_key),amount:item.amount_value==null?null:money(item.amount_value)}));
   }
   for(const entry of adjustments){
     const row=person(entry.courier_id);
@@ -1411,6 +1412,12 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     const routeAdjustment=key(entry.source_key).startsWith('google_bonus_malus:');
     if(routeAdjustment&&entry.adjustment_type==='bonus')row.bonus+=Math.abs(amount);
     if(routeAdjustment&&entry.adjustment_type==='malus')row.malus+=Math.abs(amount);
+    if(entry.adjustment_type==='atm_deduction')row.atmEffectHuf-=Math.abs(amount);
+    else if(key(entry.source_key).startsWith('hub_monthly_upload:extra-bonus:'))row.extraBonusHuf+=amount;
+    else if(!routeAdjustment){
+      const negative=['malus','other_expense','correction_deduction'].includes(entry.adjustment_type);
+      row.otherEffectHuf+=negative?-Math.abs(amount):amount;
+    }
     row.adjustments.push({type:entry.adjustment_type,amount,day:entry.effective_date,note:entry.note,routeAdjustment});
   }
   const remainingByPlan=new Map();
@@ -1432,7 +1439,21 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
       row.activeAdvanceHuf+=money(advance.requested_amount_huf);
     }
   }
-  return [...couriers.values()].map(row=>({...row,types:[...row.types.values()].sort((a,b)=>a.label.localeCompare(b.label,'hu'))}))
+  return [...couriers.values()].map(row=>{
+    const hasUploadedAtm=row.adjustments.some(item=>item.type==='atm_deduction');
+    const hasUploadedBonus=adjustments.some(item=>key(item.courier_id)===row.courierId&&key(item.source_key).startsWith('hub_monthly_upload:extra-bonus:'));
+    for(const item of row.items){
+      if(['reserve','insurance_fee'].includes(item.key))row.otherEffectHuf-=Math.abs(item.amount||0);
+      if(['reserve_payment_credit','reserve_deduction_credit','previous_excel_balance'].includes(item.key))row.otherEffectHuf+=item.amount||0;
+      if(item.key==='atm_effect'&&!hasUploadedAtm)row.atmEffectHuf=-Math.abs(item.amount||0);
+      if(item.key==='address_bonus_kifli'&&!hasUploadedBonus)row.extraBonusHuf=item.amount||0;
+    }
+    const incomplete=row.unpricedCompleted>0||row.missingDelayBonus>0||row.missingComplianceBonus>0||row.netBaseFeeHuf==null;
+    row.finalAmountHuf=incomplete?null:row.netBaseFeeHuf+(row.delayBonusHuf||0)+(row.complianceBonusHuf||0)+
+      (row.customerRatingBonusHuf||0)+(row.tipHuf||0)+row.bonus-row.malus-row.activeAdvanceHuf+
+      row.atmEffectHuf+row.extraBonusHuf+row.otherEffectHuf;
+    return {...row,types:[...row.types.values()].sort((a,b)=>a.label.localeCompare(b.label,'hu'))};
+  })
     .sort((a,b)=>a.courierName.localeCompare(b.courierName,'hu')||a.courierId.localeCompare(b.courierId));
 }
 
@@ -2596,6 +2617,7 @@ async function hubQualityAction(request, env, user) {
 }
 
 const invoiceWizardMethods=new Map([
+  ['/api/hub/invoice/monthly-items/excel',['POST']],
   ['/api/hub/invoice/customer-rating/excel',['POST']],
   ['/api/hub/invoice/raw',['GET']],
   ['/api/hub/invoice/raw/excel',['POST']],
@@ -3822,6 +3844,23 @@ export default {
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
       try{return await courier360FinanceDetails(url,env)}
       catch{return jsonResponse({error:'A pénzügyi részletek most nem érhetők el.'},502)}
+    }
+
+    if(url.pathname==='/api/monthly-financial-refresh'){
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(key(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      if(!['POST','GET'].includes(request.method))return jsonResponse({error:'Érvénytelen művelet.'},405);
+      if(request.method==='POST'&&request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+      const month=url.searchParams.get('month')||'';
+      const requestId=url.searchParams.get('requestId');
+      if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||
+        (requestId&&!new RegExp('^'+month+'-[a-f0-9-]{36}$').test(requestId))||
+        (request.method==='GET'&&!requestId))return jsonResponse({error:'Érvénytelen frissítési kérés.'},400);
+      try{
+        const {monthlyFinanceRefresh}=await import('./functions/jobs-api.mjs');
+        return jsonResponse(await monthlyFinanceRefresh(env,month,request.method==='GET'?requestId:null));
+      }catch{return jsonResponse({error:'A forrásfrissítés most nem indítható vagy ellenőrizhető.'},502);}
     }
 
     if (url.pathname === '/api/monthly-financial-overview') {

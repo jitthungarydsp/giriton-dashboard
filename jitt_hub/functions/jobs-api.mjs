@@ -60,6 +60,22 @@ const catalog = [
 ];
 const catalogById = new Map(catalog.map(entry => [entry.id, entry]));
 const launchLocks = new Set();
+export async function monthlyFinanceRefresh(env, month, requestId) {
+  const token=String(env.JITT_HUB_GITHUB_TOKEN||'').trim();
+  if(!token)throw new Error('A GitHub Actions-kapcsolat nincs beállítva.');
+  const path='/actions/workflows/hub-monthly-finance-refresh.yml';
+  const {workflow_runs:runs=[]}=await githubRequest(token,path+'/runs?branch=main&event=workflow_dispatch&per_page=50');
+  if(requestId){
+    const run=runs.find(run=>run.display_title==='Hub finance '+requestId);
+    return {requestId,status:run?.status||'queued',conclusion:run?.conclusion||null,url:run?.html_url};
+  }
+  const active=runs.find(run=>run.status!=='completed'&&run.display_title?.startsWith('Hub finance '+month+'-'));
+  if(active)return {requestId:active.display_title.slice('Hub finance '.length),status:active.status};
+  const id=month+'-'+crypto.randomUUID();
+  const [year,number]=month.split('-');
+  await githubRequest(token,path+'/dispatches',{ref:'main',inputs:{request_id:id,year,month:String(Number(number))}});
+  return {requestId:id,status:'queued'};
+}
 const launchAcknowledged = new Map();
 let overviewCache;
 

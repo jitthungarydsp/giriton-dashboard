@@ -1,0 +1,118 @@
+name: Hub Monthly Finance Refresh
+run-name: Hub finance ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        required: true
+        type: string
+      year:
+        description: "Ev, pelda: 2026. Uresen: aktualis ev Budapest szerint."
+        required: false
+        default: ""
+      month:
+        description: "Honap 1-12. Uresen: aktualis honap Budapest szerint."
+        required: false
+        default: ""
+      warehouse_id:
+        description: "Opcionális warehouse: 1 vagy 2. Uresen: mindketto."
+        required: false
+        default: ""
+
+concurrency:
+  group: hub-monthly-finance-${{ inputs.year }}-${{ inputs.month }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GIRITON_GOOGLE_CREDENTIALS_JSON: ${{ secrets.GIRITON_GOOGLE_CREDENTIALS_JSON }}
+      COURIER_HUB_COOKIE: ${{ secrets.COURIER_HUB_COOKIE }}
+      COURIER_HUB_AUTHORIZATION: ${{ secrets.COURIER_HUB_AUTHORIZATION }}
+      COURIER_HUB_API_KEY: ${{ secrets.COURIER_HUB_API_KEY }}
+      COURIER_HUB_AUTH_DEBUG_DIR: results/courier-hub-auth
+      COURIER_HUB_AUTH_REFRESH_COMMAND: python scripts/refresh_courier_hub_auth.py --debug-dir results/courier-hub-auth
+      COURIER_HUB_USERNAME: ${{ secrets.COURIER_HUB_USERNAME }}
+      COURIER_HUB_PASSWORD: ${{ secrets.COURIER_HUB_PASSWORD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Validate environment
+        run: |
+          test -n "$SUPABASE_URL" || (echo "Missing SUPABASE_URL secret" && exit 1)
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing SUPABASE_SERVICE_ROLE_KEY secret" && exit 1)
+          test -n "$COURIER_HUB_COOKIE" || (echo "Missing COURIER_HUB_COOKIE secret" && exit 1)
+          test -n "$COURIER_HUB_AUTHORIZATION" || (echo "Missing COURIER_HUB_AUTHORIZATION secret" && exit 1)
+
+      - name: Resolve period
+        id: period
+        shell: bash
+        run: |
+          YEAR="${{ inputs.year }}"
+          MONTH="${{ inputs.month }}"
+          WAREHOUSE_ID="${{ inputs.warehouse_id }}"
+          DRY_RUN="false"
+
+          YEAR="${YEAR:-$(TZ=Europe/Budapest date +%Y)}"
+          MONTH="${MONTH:-$(TZ=Europe/Budapest date +%-m)}"
+          DRY_RUN="${DRY_RUN:-false}"
+
+          echo "year=$YEAR" >> "$GITHUB_OUTPUT"
+          echo "month=$MONTH" >> "$GITHUB_OUTPUT"
+          echo "warehouse_id=$WAREHOUSE_ID" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+
+          echo "YEAR=$YEAR"
+          echo "MONTH=$MONTH"
+          echo "WAREHOUSE_ID=${WAREHOUSE_ID:-all}"
+          echo "DRY_RUN=$DRY_RUN"
+
+      - name: Sync Courier Hub financial overview raw
+        run: |
+          CMD=(python scripts/sync_courier_financial_overview.py --year "${{ steps.period.outputs.year }}" --month "${{ steps.period.outputs.month }}" --skip-api-import)
+
+          if [ "${{ steps.period.outputs.dry_run }}" != "true" ]; then
+            CMD+=(--apply)
+          fi
+
+          if [ -n "${{ steps.period.outputs.warehouse_id }}" ]; then
+            CMD+=(--warehouse-id "${{ steps.period.outputs.warehouse_id }}")
+          fi
+
+          echo "Running financial overview sync."
+          "${CMD[@]}"
+
+      - name: Refresh vehicles
+        run: python scripts/sync_courier_hub_vehicles.py --warehouse-ids "1,2" --dsp-id 8 --page-size 2000
+
+      - name: Refresh route statistics
+        run: python scripts/build_courier_hub_statistics.py --year "${{ steps.period.outputs.year }}" --month "${{ steps.period.outputs.month }}" --skip-google-routes --apply
+
+      - name: Refresh route bonuses and penalties
+        run: python scripts/import_google_bonus_malus_adjustments.py --apply --allow-unmatched
+
+      - name: Upload Courier Hub auth debug artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: courier-hub-auth-debug
+          path: results/courier-hub-auth
+          if-no-files-found: ignore

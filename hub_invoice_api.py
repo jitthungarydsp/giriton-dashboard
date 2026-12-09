@@ -7,9 +7,11 @@ import hashlib
 import hmac
 from io import BytesIO
 import json
+import math
+import re
 import os
 import time
-from uuid import UUID
+from uuid import UUID, NAMESPACE_URL, uuid5
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -22,6 +24,7 @@ from resources.pwa_invoice_database import invoice_database
 from resources.pwa_invoice_phase2 import compare_workbooks, delete_sources, get_working, select_working
 from resources.pwa_invoice_raw import MAX_FILE_BYTES, RawImportError, list_workbooks, save_workbook
 from resources.customer_rating_import import parse_customer_rating_excel_v2, save_customer_rating_upload
+from resources.customer_rating_import import _normalized_field_key, _courier_id_key, parse_huf_value
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -176,6 +179,76 @@ async def upload_customer_rating(month: str = Form(...), excel_file: UploadFile 
         raise HTTPException(413, "A fájl legfeljebb 10 MB lehet.")
     try:
         return await run_in_threadpool(import_customer_rating, content, filename, month)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def import_monthly_finance_items(content, filename, month, kind, actor):
+    start = date.fromisoformat(month + "-01")
+    if start.isoformat()[:7] != month or kind not in {"atm", "extra-bonus"}:
+        raise ValueError("Érvénytelen hónap vagy tételtípus.")
+    if filename.lower().endswith(".csv"):
+        sheets = {"CSV": pd.read_csv(BytesIO(content), sep=None, engine="python")}
+    else:
+        sheets = pd.read_excel(BytesIO(content), sheet_name=None)
+    amounts = defaultdict(float)
+    aliases = {"atm": {"atm", "atmhatas", "atmlevonas", "balance", "balancehuf", "osszeg"},
+               "extra-bonus": {"bonus", "bonushuf", "bonusz", "szerzodesenkivulibonusz", "osszeg"}}
+    for frame in sheets.values():
+        columns = {_normalized_field_key(column): column for column in frame.columns}
+        identifier = next((columns[name] for name in ["courierid", "futarid", "driverid"] if name in columns), None)
+        amount = next((columns[name] for name in aliases[kind] if name in columns), None)
+        if identifier is None or amount is None:
+            continue
+        period = next((columns[name] for name in ["honap", "billingmonth", "elszamolasihonap"] if name in columns), None)
+        for _, row in frame.iterrows():
+            if period is not None:
+                parsed = pd.to_datetime(str(row[period]), errors="coerce")
+                if pd.isna(parsed) or parsed.strftime("%Y-%m") != month:
+                    continue
+            courier = _courier_id_key(row[identifier])
+            if not courier.isdigit():
+                raise ValueError("Hiányzó vagy hibás futárazonosító.")
+            if pd.isna(row[amount]) or not re.search(r"\d", str(row[amount])):
+                raise ValueError(f"Hiányzó vagy hibás összeg a futárnál: {courier}")
+            value = parse_huf_value(row[amount])
+            if not math.isfinite(value):
+                raise ValueError("Az összeg nem véges szám.")
+            amounts[courier] += abs(value) if kind == "atm" else value
+    if not amounts:
+        raise ValueError("Nem található adat. Szükséges oszlopok: courier_id és összeg. A hónap opcionális.")
+    if kind == "extra-bonus" and any(value < 0 for value in amounts.values()):
+        raise ValueError("A szerződésen kívüli bónusz összege nem lehet negatív.")
+    last = (start.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    records = [{
+        "id": str(uuid5(NAMESPACE_URL, f"jitthub-monthly:{month}:{kind}:{courier}")),
+        "session_id": None, "courier_id": courier,
+        "source_key": f"hub_monthly_upload:{kind}:{month}:{courier}",
+        "adjustment_type": "atm_deduction" if kind == "atm" else "bonus",
+        "amount_huf": value, "effective_date": start.isoformat(),
+        "valid_from": start.isoformat(), "valid_to": last.isoformat(),
+        "is_active": True, "deleted_at": None, "deleted_by": None,
+        "created_by": actor, "updated_at": pd.Timestamp.now("UTC").isoformat(),
+        "note": filename,
+    } for courier, value in amounts.items()]
+    if len(records) > 2000:
+        raise ValueError("Legfeljebb 2000 futár tölthető fel egyszerre.")
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    db.schema("settlement").table("courier_settlement_adjustment").upsert(records, on_conflict="id").execute()
+    return {"count": len(records), "month": month}
+
+
+@app.post(PREFIX + "/monthly-items/excel")
+async def upload_monthly_finance_items(month: str = Form(...), kind: str = Form(...),
+                                      excel_file: UploadFile = File(...), actor: str = Depends(hub_admin)):
+    filename = excel_file.filename or ""
+    if not filename.lower().endswith((".xlsx", ".xls", ".csv")):
+        raise HTTPException(415, "XLSX, XLS vagy CSV fájl tölthető fel.")
+    content = await excel_file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, "A fájl legfeljebb 10 MB lehet.")
+    try:
+        return await run_in_threadpool(import_monthly_finance_items, content, filename, month, kind, actor)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 

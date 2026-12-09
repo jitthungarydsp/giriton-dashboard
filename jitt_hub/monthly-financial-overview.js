@@ -33,6 +33,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     row => row.baseFeeHuf, row => row.vehicleUsageFeeHuf, row => row.netBaseFeeHuf,
     row => row.delayBonusHuf, row => row.complianceBonusHuf, row => row.customerRating,
     row => row.tipHuf, row => row.activeAdvanceHuf, row => row.bonus, row => row.malus,
+    row => row.atmEffectHuf, row => row.extraBonusHuf, row => row.finalAmountHuf,
     row => row.items.length + row.adjustments.length,
   ];
   let sortColumn = null;
@@ -94,7 +95,18 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
   const ratingDialog = panel.querySelector('[data-rating-dialog]');
   const ratingForm = ratingDialog.querySelector('form');
   const ratingStatus = ratingDialog.querySelector('[role="status"]');
+  let uploadKind = 'rating';
+  for (const button of panel.querySelectorAll('[data-monthly-upload]')) button.onclick = () => {
+    uploadKind = button.dataset.monthlyUpload;
+    ratingForm.reset();
+    ratingForm.elements.month.value = month.value;
+    ratingStatus.textContent = 'Szükséges oszlopok: courier_id és összeg. Új feltöltés az érintett futárok havi összegét cseréli.';
+    ratingDialog.querySelector('h2').textContent = button.textContent;
+    ratingDialog.showModal();
+  };
   panel.querySelector('[data-rating-open]').onclick = () => {
+    uploadKind = 'rating';
+    ratingDialog.querySelector('h2').textContent = 'Ügyfélértékelés feltöltése';
     ratingForm.reset();
     ratingForm.elements.month.value = month.value;
     ratingStatus.textContent = '';
@@ -107,10 +119,12 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     submit.disabled = true;
     ratingStatus.textContent = 'Feltöltés…';
     try {
-      const result = await api('/api/hub/invoice/customer-rating/excel',{
-        method:'POST', headers:{accept:'application/json'}, body:new FormData(ratingForm),
+      const payload = new FormData(ratingForm);
+      payload.set('kind', uploadKind);
+      const result = await api(uploadKind === 'rating' ? '/api/hub/invoice/customer-rating/excel' : '/api/hub/invoice/monthly-items/excel',{
+        method:'POST', headers:{accept:'application/json'}, body:payload,
       });
-      ratingStatus.textContent = `${result.count} értékelési sor mentve (${result.month}).`;
+      ratingStatus.textContent = `${result.count} sor mentve (${result.month}).`;
       if (view === 'couriers' && month.value === result.month) await load();
     } catch (error) {
       ratingStatus.textContent = error.message;
@@ -131,7 +145,9 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       <td>${bonus(row.delayBonusHuf, row.missingDelayBonus)}</td><td>${bonus(row.complianceBonusHuf, row.missingComplianceBonus)}</td>
       <td>${row.customerRating == null ? '—' : esc(Number(row.customerRating).toLocaleString('hu-HU',{maximumFractionDigits:3}))}${row.customerRatingBonusHuf == null ? '' : `<small>${amount(row.customerRatingBonusHuf)} bónusz</small>`}</td>
       <td>${amount(row.tipHuf)}${row.missingTips ? `<small>${row.missingTips} túra borravalóadat nélkül</small>` : ''}</td>
-      <td>${amount(row.activeAdvanceHuf ?? 0)}</td><td>${amount(row.bonus)}</td><td>${amount(row.malus)}</td><td>${details}</td></tr>`;
+      <td>${amount(row.activeAdvanceHuf ?? 0)}</td><td>${amount(row.bonus)}</td><td>${amount(row.malus)}</td>
+      <td>${amount(row.atmEffectHuf)}</td><td>${amount(row.extraBonusHuf)}</td>
+      <td>${row.finalAmountHuf == null ? 'Ellenőrizendő' : amount(row.finalAmountHuf)}</td><td>${details}</td></tr>`;
   }
 
   function render() {
@@ -195,6 +211,44 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
 
   month.onchange = load;
   refresh.onclick = load;
+  let refreshJob = null;
+  let refreshPoll = null;
+  const fullRefresh = panel.querySelector('[data-financial-full-refresh]');
+  async function checkRefresh() {
+    const job = refreshJob;
+    if (!job) return;
+    try {
+      const result = await api('/api/monthly-financial-refresh?' + new URLSearchParams(job));
+      if (refreshJob !== job) return;
+      if (result.status === 'completed') {
+        refreshJob = null;
+        fullRefresh.disabled = false;
+        if (result.conclusion === 'success') {
+          if (month.value === job.month) await load();
+          status.textContent = 'A teljes forrásfrissítés elkészült.';
+        } else status.textContent = 'A forrásfrissítés hibával zárult. A mentett adatok újraolvashatók a Frissítés gombbal.';
+      } else {
+        status.textContent = 'Forrásadatok frissítése folyamatban…';
+        refreshPoll = setTimeout(checkRefresh, 15000);
+      }
+    } catch (error) {
+      status.textContent = error.message + ' Az állapotellenőrzés újraindul.';
+      refreshPoll = setTimeout(checkRefresh, 15000);
+    }
+  }
+  fullRefresh.onclick = async () => {
+    fullRefresh.disabled = true;
+    status.textContent = 'Teljes forrásfrissítés indítása…';
+    try {
+      const targetMonth = month.value;
+      const result = await api('/api/monthly-financial-refresh?' + new URLSearchParams({month:targetMonth}), {method:'POST'});
+      refreshJob = {month:targetMonth,requestId:result.requestId};
+      checkRefresh();
+    } catch (error) {
+      fullRefresh.disabled = false;
+      status.textContent = error.message;
+    }
+  };
   warehouse.onchange = search.oninput = pageSizeSelect.onchange = () => { page = 0; render(); };
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
@@ -231,6 +285,9 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     refresh.disabled = false;
     status.textContent = '';
     ratingDialog.close();
+    clearTimeout(refreshPoll);
+    refreshJob = null;
+    fullRefresh.disabled = false;
     body.replaceChildren();
     courierBody.replaceChildren();
     render();
