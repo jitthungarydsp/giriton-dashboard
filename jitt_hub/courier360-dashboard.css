@@ -1,5 +1,6 @@
 .courier360-open,
-.attendance-active {
+.attendance-active,
+.monthly-finance-active {
   --bg: #0c0d18;
   --card: #131520;
   --ink: #f1f1fa;
@@ -14,7 +15,8 @@
 }
 
 .courier360-open .sidebar,
-.attendance-active .sidebar {
+.attendance-active .sidebar,
+.monthly-finance-active .sidebar {
   background: #10111d;
   border-right: 1px solid var(--line);
 }
@@ -30,7 +32,8 @@
 }
 
 .courier360-open .nav button.active,
-.attendance-active .nav button.active {
+.attendance-active .nav button.active,
+.monthly-finance-active .nav button.active {
   background: var(--blue-soft);
   box-shadow: inset 2px 0 #a28bff;
 }
@@ -753,6 +756,7 @@
 
 
 .attendance-active .toolbar,
+.monthly-finance-active .toolbar,
 .attendance-active .content > #error {
   display: none;
 }
@@ -819,7 +823,8 @@
   margin-inline-start: auto;
 }
 
-#attendance-warehouse {
+#attendance-warehouse,
+.monthly-finance-board select {
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 8px 10px;
@@ -833,7 +838,9 @@
 }
 
 #attendance-date,
-#attendance-status {
+#attendance-status,
+.monthly-finance-board [data-financial-status],
+.monthly-finance-board [data-financial-count] {
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
@@ -877,6 +884,41 @@
 .attendance-table small {
   display: block;
   margin-top: 3px;
+}
+
+.monthly-finance-board .c360-controls {
+  align-items: flex-end;
+  margin-bottom: 8px;
+}
+
+.monthly-finance-board .c360-controls .c360-button {
+  min-height: 34px;
+}
+
+.monthly-finance-board .table-wrap {
+  margin-top: 16px;
+}
+
+.monthly-finance-board table {
+  min-width: 930px;
+}
+
+.monthly-finance-board th:last-child,
+.monthly-finance-board td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.monthly-finance-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.monthly-finance-pagination [data-financial-count] {
+  margin-inline-end: auto;
 }
 
 .attendance-profile {

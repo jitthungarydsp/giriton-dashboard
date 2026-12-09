@@ -5,7 +5,6 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
   const refresh = panel.querySelector('[data-financial-refresh]');
   const previous = panel.querySelector('[data-financial-previous]');
   const next = panel.querySelector('[data-financial-next]');
-  const totals = panel.querySelector('[data-financial-totals]');
   const status = panel.querySelector('[data-financial-status]');
   const body = panel.querySelector('[data-financial-routes]');
   const pageSize = 50;
@@ -20,21 +19,9 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       (!warehouse.value || row.warehouse === warehouse.value) &&
       (!query || `${row.courierName} ${row.courierId}`.toLocaleLowerCase('hu').includes(query)));
     page = Math.min(page, Math.max(0, Math.ceil(visible.length/pageSize)-1));
-    const couriers = new Map();
-    for (const row of visible) {
-      const person = couriers.get(row.courierId) || {name: row.courierName, routes: 0, tips: 0, known: 0};
-      person.routes++;
-      if (row.tipHuf != null) {
-        person.tips += row.tipHuf;
-        person.known++;
-      }
-      couriers.set(row.courierId, person);
-    }
     const amount = value => value == null ? '—' : huf(value);
-    totals.innerHTML = [...couriers].sort((a,b) => a[1].name.localeCompare(b[1].name,'hu')).map(([id,row]) =>
-      `<tr><td>${esc(row.name || id)}</td><td>${esc(id)}</td><td>${row.routes}</td><td>${amount(row.known ? row.tips : null)}</td><td>${row.routes-row.known}</td></tr>`).join('');
     body.innerHTML = visible.slice(page*pageSize,(page+1)*pageSize).map(row =>
-      `<tr><td>${esc(row.day)}</td><td>${esc(row.warehouse)}</td><td>${esc(row.courierName || row.courierId)}</td><td>${esc(row.routeId)}</td><td>${esc(row.vehiclePlate || '—')}</td><td>${esc(row.vehicleModel || '—')}</td><td>${esc(row.fridgeType || '—')}</td><td>${esc(row.fridgeCapacity ?? '—')}</td><td>${amount(row.tipHuf)}</td></tr>`).join('');
+      `<tr><td>${esc(row.day)}</td><td>${esc(row.warehouse)}</td><td><strong>${esc(row.courierName || row.courierId)}</strong>${row.courierName && row.courierId ? `<small>#${esc(row.courierId)}</small>` : ''}</td><td>${esc(row.routeId)}</td><td>${esc(row.vehiclePlate || '—')}</td><td>${esc(row.vehicleModel || '—')}</td><td>${esc(row.fridgeType || '—')}</td><td>${esc(row.fridgeCapacity ?? '—')}</td><td>${amount(row.tipHuf)}</td></tr>`).join('');
     previous.disabled = page === 0;
     next.disabled = (page+1)*pageSize >= visible.length;
     panel.querySelector('[data-financial-count]').textContent = visible.length
