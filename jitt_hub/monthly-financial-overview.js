@@ -75,7 +75,10 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
         ? 'Pénzügyi forrás frissítve '+new Date(result.updatedAt).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'})
         : (rows.length?'A kiválasztott hónap mentett tételei.':'Ehhez a hónaphoz még nincs mentett adat.');
     } catch (error) {
-      if (id === request) status.textContent = error.message;
+      if (id === request) {
+        status.textContent = error.message;
+        if (!rows.length) panel.querySelector('[data-financial-count]').textContent = '';
+      }
     } finally {
       if (id === request) refresh.disabled = false;
     }

@@ -1169,13 +1169,20 @@ function monthlyFridgeBelow1000(fleet, capacity) {
   return Number.isFinite(liters)&&liters>0?liters<1000:null;
 }
 
+function monthlyPricingVehicleCategory(size) {
+  const category=key(size).toUpperCase();
+  if(category==='SMALL')return 'L1';
+  if(category==='LARGE')return 'L2';
+  return category;
+}
+
 function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeCapacity) {
   if(day<'2026-11-01')return null;
   if(!routeType)return null;
   const express=routeType==='Expressz';
   if(fleet==='Kiflis autó')return express?2500:6000;
   if(fleet==='Futár saját autója')return 0;
-  const category=key(size).toUpperCase();
+  const category=monthlyPricingVehicleCategory(size);
   if(category==='L1'){
     if(fridgeType==='Passzív')return express?2000:5200;
     if(fridgeType==='Aktív')return express?2500:6000;
@@ -1190,7 +1197,7 @@ function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeC
 function monthlyBaseFee(day, routeType, size, fleet, fridgeType, fridgeCapacity) {
   if(day<'2026-11-01'||!routeType||!fleet)return null;
   const express=routeType==='Expressz';
-  const category=key(size).toUpperCase();
+  const category=monthlyPricingVehicleCategory(size);
   const below1000=monthlyFridgeBelow1000(fleet,fridgeCapacity);
   let base;
   if(fleet==='Kiflis autó')base=express?5150:10500;
@@ -1248,7 +1255,7 @@ async function monthlyFinancialOverview(env,month,summary=false) {
     const warehouse=index+1;
     for(const courier of couriers){
       if(courier.updated_at&&(!updatedAt||courier.updated_at>updatedAt))updatedAt=courier.updated_at;
-      const payload=courier360Json(courier.response_json);
+      const payload=courier360Json(courier.response_json)??{};
       for(const route of Array.isArray(payload.routes)?payload.routes:[]){
         const id=key(route?.routeId||route?.route_id||route?.id);
         const day=key(route?.deliveryDate).slice(0,10);
@@ -3748,7 +3755,11 @@ export default {
       const month=url.searchParams.get('month')||'';
       if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen hónap.'},400);
       try{return await monthlyFinancialOverview(env,month,url.searchParams.get('view')==='couriers')}
-      catch{return jsonResponse({error:'A havi pénzügyi adatok most nem érhetők el.'},502)}
+      catch(error){
+        const sourceError=/^(?:public|settlement)\.([a-z0-9_]+): HTTP (\d{3})\b/.exec(error?.message||'');
+        console.warn('Monthly financial overview failed',month,sourceError?.[1]||error?.name||'Error',sourceError?.[2]||'');
+        return jsonResponse({error:'A havi pénzügyi adatok most nem érhetők el.'},502);
+      }
     }
 
     if (url.pathname === '/api/daily-tasks') {
