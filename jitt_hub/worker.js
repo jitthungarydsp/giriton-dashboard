@@ -1202,11 +1202,16 @@ async function monthlyFinancialOverview(env,month) {
           code.startsWith('ACTIVE')?'Aktív':/^(PASSIVE|EPS_BOX)/.test(code)?'Passzív':null;
         const fridgeCapacity=config.match(/([0-9]+[.,]?[0-9]*)\s*L\b/i)?.[1]||
           vehicle?.list_response_json?.fridgeCapacityLiters||vehicleDetails?.fridgeCapacityLiters||null;
-        const routeTip=[route.customerTipsTotal,route.tipsHuf,route.tipHuf].find(value=>value!=null&&value!=='');
+        const routeTip=[route.customerTipsTotal,route.tipsHuf,route.tipHuf]
+          .map(value=>typeof value==='object'&&value!==null
+            ? (!value.currency||value.currency==='HUF'?value.amount:null)
+            : value)
+          .find(value=>(typeof value==='number'||typeof value==='string')&&
+            String(value).trim()!==''&&Number.isFinite(Number(value)));
         rows.set(identity,{day,warehouse:'BUD'+warehouse,courierId:courier.courier_id,
           courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
           vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),
-          fridgeType,fridgeCapacity,tipHuf:routeTip!=null&&routeTip!==''?money(routeTip):tips.get(identity)??null});
+          fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null});
       }
     }
   }
