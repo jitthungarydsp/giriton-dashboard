@@ -1143,7 +1143,7 @@ async function loadCourier360JittAdjustments(env,courierId,month) {
   return {...totals,rows};
 }
 
-async function monthlyFinancialOverview(env,month) {
+async function monthlyFinancialOverview(env,month,summary=false) {
   const [year,number]=month.split('-').map(Number);
   const first=month+'-01';
   const next=new Date(Date.UTC(year,number,1)).toISOString().slice(0,10);
@@ -1156,19 +1156,21 @@ async function monthlyFinancialOverview(env,month) {
       order:'courier_id,updated_at.desc',limit:2000,
     })),
     read('courier_financial_overview_compliance',{...period,warehouse_id:'in.(1,2)',
-      select:'warehouse_id,courier_id,route_id,vehicle_plate,vehicle_model,fridge_config',order:'warehouse_id,courier_id,route_id',limit:30000}),
+      select:'warehouse_id,courier_id,route_id,vehicle_plate,vehicle_model,fridge_config,warehouse_arrived_at',order:'warehouse_id,courier_id,route_id',limit:30000}),
     read('courier_hub_vehicle_raw',{dsp_id:'eq.8',warehouse_id:'in.(1,2)',
       select:'warehouse_id,registration_number,vehicle_type,list_response_json,detail_response_json,removed',
       order:'removed.asc.nullslast,warehouse_id,vehicle_id',limit:4000}),
     read('courier_hub_route_statistics',{dsp_id:'eq.8',warehouse_id:'in.(1,2)',and:`(work_date.gte.${first},work_date.lt.${next})`,
-      select:'warehouse_id,courier_id,route_id,tip_huf,tip_source',order:'warehouse_id,courier_id,route_id,source_updated_at.desc.nullslast',limit:30000}),
+      select:'warehouse_id,courier_id,route_id,tip_huf,tip_source,returned_at,route_type,route_type_label',order:'warehouse_id,courier_id,route_id,source_updated_at.desc.nullslast',limit:30000}),
   ]);
   const routeKey=(warehouse,courier,id)=>`${warehouse}/${courier}/${id}`;
   const detailByRoute=new Map(details.map(row=>[routeKey(row.warehouse_id,row.courier_id,row.route_id),row]));
   const tips=new Map();
+  const performance=new Map();
   for(const row of statistics) {
     const id=routeKey(row.warehouse_id,row.courier_id,row.route_id);
     if(row.tip_huf!=null&&row.tip_source&&row.tip_source!=='nincs adat'&&!tips.has(id))tips.set(id,money(row.tip_huf));
+    if(!performance.has(id)||(!performance.get(id).returned_at&&row.returned_at))performance.set(id,row);
   }
   const plateKey=plate=>key(plate).toUpperCase().replace(/[^A-Z0-9]/g,'');
   const fleet=new Map();
@@ -1192,11 +1194,13 @@ async function monthlyFinancialOverview(env,month) {
         const identity=routeKey(warehouse,courier.courier_id,id);
         if(!/^\d+$/.test(id)||day<first||day>=next||rows.has(identity))continue;
         const detail=detailByRoute.get(identity);
+        const recorded=performance.get(identity);
         const plate=key(detail?.vehicle_plate)||key(route.vehicleRegistrationNumber);
         const options=fleet.get(plateKey(plate))||[];
         const vehicle=options.find(item=>item.warehouse_id===warehouse)||options[0];
         const config=key(detail?.fridge_config);
         const vehicleDetails=vehicle?.detail_response_json?.vehicle;
+        const vehicleSize=key(vehicle?.list_response_json?.size)||key(vehicleDetails?.size);
         const code=key(vehicle?.list_response_json?.fridgeType||vehicleDetails?.fridgeType);
         const fridgeType=config==='330 L / 45 bags'?'Aktív':config==='383.2 L'?'Passzív':
           code.startsWith('ACTIVE')?'Aktív':/^(PASSIVE|EPS_BOX)/.test(code)?'Passzív':null;
@@ -1210,12 +1214,67 @@ async function monthlyFinancialOverview(env,month) {
             String(value).trim()!==''&&Number.isFinite(Number(value)));
         rows.set(identity,{day,warehouse:'BUD'+warehouse,courierId:courier.courier_id,
           courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
-          vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),
-          fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null});
+          vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),vehicleSize,
+          fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null,
+          completed:[recorded?.returned_at,detail?.warehouse_arrived_at].some(value=>Number.isFinite(Date.parse(value))),
+          routeType:key(recorded?.route_type_label||recorded?.route_type||route.routeLayer||route.routeType)||'Ismeretlen'});
       }
     }
   }
-  return jsonResponse({month,updatedAt,rows:[...rows.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.warehouse.localeCompare(b.warehouse)||a.courierName.localeCompare(b.courierName,'hu')||a.routeId.localeCompare(b.routeId))});
+  const routes=[...rows.values()];
+  if(summary)return jsonResponse({month,updatedAt,rows:await monthlyFinancialCouriers(source,first,next,routes)});
+  return jsonResponse({month,updatedAt,rows:routes.sort((a,b)=>a.day.localeCompare(b.day)||a.warehouse.localeCompare(b.warehouse)||a.courierName.localeCompare(b.courierName,'hu')||a.routeId.localeCompare(b.routeId))});
+}
+
+async function monthlyFinancialCouriers(env,first,next,routes) {
+  const read=(table,params)=>supabaseFetch(env,SETTLEMENT_SCHEMA,table,{order:'id.asc',limit:30000,...params});
+  const [snapshots,adjustments,plans,requests]=await Promise.all([
+    loadLatestFinanceSnapshots(env,first),
+    read('courier_settlement_adjustment',{select:'courier_id,adjustment_type,amount_huf,effective_date,source_key,note',
+      is_active:'eq.true',deleted_at:'is.null',and:`(effective_date.gte.${first},effective_date.lt.${next})`}),
+    read('courier_salary_advance_plan',{select:'courier_id,courier_name',status:'eq.open'}),
+    read('courier_salary_advance_request',{select:'courier_id,courier_name',status:'in.(approved,paid)',plan_id:'is.null'}),
+  ]);
+  const couriers=new Map();
+  const person=(id,name)=>{
+    const keyId=key(id);
+    if(!couriers.has(keyId))couriers.set(keyId,{courierId:keyId,courierName:key(name),total:0,completed:0,
+      tipHuf:null,missingTips:0,types:new Map(),activeAdvance:false,bonus:0,malus:0,items:[],adjustments:[]});
+    const row=couriers.get(keyId);
+    if(!row.courierName&&name)row.courierName=key(name);
+    return row;
+  };
+  for(const route of routes){
+    const row=person(route.courierId,route.courierName);
+    row.total++;
+    if(route.completed)row.completed++;
+    if(route.tipHuf==null)row.missingTips++;
+    else row.tipHuf=(row.tipHuf??0)+route.tipHuf;
+    const type=row.types.get(route.routeType)||{label:route.routeType,total:0,completed:0};
+    type.total++;
+    if(route.completed)type.completed++;
+    row.types.set(route.routeType,type);
+  }
+  for(const snapshot of snapshots){
+    person(snapshot.courier_id,snapshot.courier_name).items=(snapshot.items||[])
+      .filter(item=>item.section==='finance'&&item.amount_kind==='huf')
+      .sort((a,b)=>Number(a.display_order)-Number(b.display_order))
+      .map(item=>({label:key(item.item_label||item.item_key),amount:item.amount_value==null?null:money(item.amount_value)}));
+  }
+  for(const entry of adjustments){
+    const row=person(entry.courier_id);
+    const amount=money(entry.amount_huf);
+    const routeAdjustment=key(entry.source_key).startsWith('google_bonus_malus:');
+    if(routeAdjustment&&entry.adjustment_type==='bonus')row.bonus+=Math.abs(amount);
+    if(routeAdjustment&&entry.adjustment_type==='malus')row.malus+=Math.abs(amount);
+    row.adjustments.push({type:entry.adjustment_type,amount,day:entry.effective_date,note:entry.note,routeAdjustment});
+  }
+  for(const advance of [...plans,...requests]) {
+    const row=couriers.get(key(advance.courier_id));
+    if(row)row.activeAdvance=true;
+  }
+  return [...couriers.values()].map(row=>({...row,types:[...row.types.values()].sort((a,b)=>a.label.localeCompare(b.label,'hu'))}))
+    .sort((a,b)=>a.courierName.localeCompare(b.courierName,'hu')||a.courierId.localeCompare(b.courierId));
 }
 
 async function courier360Statistics(env,courierId,periodStart,now,canManageQuality=false){
@@ -3611,7 +3670,7 @@ export default {
       if(access.error)return access.error;
       const month=url.searchParams.get('month')||'';
       if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen hónap.'},400);
-      try{return await monthlyFinancialOverview(env,month)}
+      try{return await monthlyFinancialOverview(env,month,url.searchParams.get('view')==='couriers')}
       catch{return jsonResponse({error:'A havi pénzügyi adatok most nem érhetők el.'},502)}
     }
 
