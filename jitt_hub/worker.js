@@ -1162,6 +1162,13 @@ function monthlyPricingRouteType(routeType) {
   return null;
 }
 
+function monthlyFridgeBelow1000(fleet, capacity) {
+  const value=key(capacity);
+  if(!value)return fleet==='Saját flottás'?true:null;
+  const liters=Number(value.replace(',','.'));
+  return Number.isFinite(liters)&&liters>0?liters<1000:null;
+}
+
 function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeCapacity) {
   if(day<'2026-11-01')return null;
   if(!routeType)return null;
@@ -1175,27 +1182,26 @@ function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeC
   }
   if(category!=='L2')return null;
   if(fridgeType==='Passzív')return express?2000:4500;
-  const liters=Number(key(fridgeCapacity).replace(',','.'));
-  if(fridgeType!=='Aktív'||!Number.isFinite(liters)||liters<=0)return null;
-  return liters>=1000?(express?4000:5500):(express?3000:5000);
+  const below1000=monthlyFridgeBelow1000(fleet,fridgeCapacity);
+  if(fridgeType!=='Aktív'||below1000==null)return null;
+  return below1000?(express?3000:5000):(express?4000:5500);
 }
 
-function monthlyNetBaseFee(routeType, size, fleet, fridgeType, fridgeCapacity, usageFee) {
-  if(!fleet||usageFee==null)return null;
+function monthlyBaseFee(day, routeType, size, fleet, fridgeType, fridgeCapacity) {
+  if(day<'2026-11-01'||!routeType||!fleet)return null;
   const express=routeType==='Expressz';
   const category=key(size).toUpperCase();
-  const liters=Number(key(fridgeCapacity).replace(',','.'));
+  const below1000=monthlyFridgeBelow1000(fleet,fridgeCapacity);
   let base;
   if(fleet==='Kiflis autó')base=express?5150:10500;
   else if(category==='L1'&&fridgeType==='Passzív')base=express?5000:10500;
-  else if(category==='L2'&&fridgeType==='Passzív'&&liters>0&&liters<1000)base=express?5350:10500;
-  else if(category==='L2'&&fridgeType==='Aktív'&&Number.isFinite(liters)&&liters>0){
-    if(liters>=1000)base=express?7350:11500;
-    else base=express?6350:11000;
+  else if(category==='L2'&&fridgeType==='Passzív'&&below1000)base=express?5350:10500;
+  else if(category==='L2'&&fridgeType==='Aktív'&&below1000!=null){
+    if(below1000)base=express?6350:11000;
+    else base=express?7350:11500;
   }
   if(base==null)return null;
-  const regionSupplement=routeType==='Régió'?1500:0;
-  return base+regionSupplement-(express?0:1000)-usageFee;
+  return base+(routeType==='Régió'?1500:0);
 }
 
 async function monthlyFinancialOverview(env,month,summary=false) {
@@ -1265,6 +1271,9 @@ async function monthlyFinancialOverview(env,month,summary=false) {
           .map(monthlyPricingRouteType).find(Boolean);
         const vehicleFleet=monthlyVehicleFleet(detail?.vehicle_ownership,route.internalVehicle);
         const vehicleUsageFeeHuf=monthlyVehicleUsageFee(day,pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity);
+        const baseFeeHuf=monthlyBaseFee(day,pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity);
+        const netBaseFeeHuf=baseFeeHuf==null||vehicleUsageFeeHuf==null?null:
+          baseFeeHuf-vehicleUsageFeeHuf-(pricingRouteType==='Expressz'?0:1000);
         const routeTip=[route.customerTipsTotal,route.tipsHuf,route.tipHuf]
           .map(value=>typeof value==='object'&&value!==null
             ? (!value.currency||value.currency==='HUF'?value.amount:null)
@@ -1275,7 +1284,7 @@ async function monthlyFinancialOverview(env,month,summary=false) {
           courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
           vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),vehicleSize,
           vehicleFleet,vehicleUsageFeeHuf,pricingRouteType,
-          netBaseFeeHuf:monthlyNetBaseFee(pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity,vehicleUsageFeeHuf),
+          baseFeeHuf,netBaseFeeHuf,
           fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null,
           completed:[recorded?.returned_at,detail?.warehouse_arrived_at].some(value=>Number.isFinite(Date.parse(value))),
           routeType:key(recorded?.route_type_label||recorded?.route_type||route.routeLayer||route.routeType)||'Ismeretlen'});
