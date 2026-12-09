@@ -1162,9 +1162,9 @@ function monthlyPricingRouteType(routeType) {
   return null;
 }
 
-function monthlyFridgeBelow1000(fleet, capacity) {
-  const value=key(capacity);
-  if(!value)return fleet==='Saját flottás'?true:null;
+function monthlyFridgeBelow1000(capacity) {
+  const value=String(capacity??'').trim();
+  if(!value)return true;
   const liters=Number(value.replace(',','.'));
   return Number.isFinite(liters)&&liters>0?liters<1000:null;
 }
@@ -1172,7 +1172,7 @@ function monthlyFridgeBelow1000(fleet, capacity) {
 function monthlyPricingVehicleCategory(size) {
   const category=key(size).toUpperCase();
   if(category==='SMALL')return 'L1';
-  if(category==='LARGE')return 'L2';
+  if(category==='MEDIUM'||category==='LARGE')return 'L2';
   return category;
 }
 
@@ -1189,7 +1189,7 @@ function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeC
   }
   if(category!=='L2')return null;
   if(fridgeType==='Passzív')return express?2000:4500;
-  const below1000=monthlyFridgeBelow1000(fleet,fridgeCapacity);
+  const below1000=monthlyFridgeBelow1000(fridgeCapacity);
   if(fridgeType!=='Aktív'||below1000==null)return null;
   return below1000?(express?3000:5000):(express?4000:5500);
 }
@@ -1198,7 +1198,7 @@ function monthlyBaseFee(day, routeType, size, fleet, fridgeType, fridgeCapacity)
   if(day<'2026-11-01'||!routeType||!fleet)return null;
   const express=routeType==='Expressz';
   const category=monthlyPricingVehicleCategory(size);
-  const below1000=monthlyFridgeBelow1000(fleet,fridgeCapacity);
+  const below1000=monthlyFridgeBelow1000(fridgeCapacity);
   let base;
   if(fleet==='Kiflis autó')base=express?5150:10500;
   else if(category==='L1'&&fridgeType==='Passzív')base=express?5000:10500;
