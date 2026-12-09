@@ -1143,6 +1143,76 @@ async function loadCourier360JittAdjustments(env,courierId,month) {
   return {...totals,rows};
 }
 
+async function monthlyFinancialOverview(env,month) {
+  const [year,number]=month.split('-').map(Number);
+  const first=month+'-01';
+  const next=new Date(Date.UTC(year,number,1)).toISOString().slice(0,10);
+  const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+  const read=(table,params)=>supabaseFetch(source,PUBLIC_SCHEMA,table,params);
+  const period={year:'eq.'+year,month:'eq.'+number,dsp_id:'eq.8'};
+  const [bud1,bud2,details,vehicles,statistics]=await Promise.all([
+    ...[1,2].map(warehouse=>read('courier_financial_overview_raw_bud'+warehouse,{
+      ...period,status_code:'eq.200',select:'courier_id,courier_name,response_json,updated_at',
+      order:'courier_id,updated_at.desc',limit:2000,
+    })),
+    read('courier_financial_overview_compliance',{...period,warehouse_id:'in.(1,2)',
+      select:'warehouse_id,courier_id,route_id,vehicle_plate,vehicle_model,fridge_config',order:'warehouse_id,courier_id,route_id',limit:30000}),
+    read('courier_hub_vehicle_raw',{dsp_id:'eq.8',warehouse_id:'in.(1,2)',
+      select:'warehouse_id,registration_number,vehicle_type,list_response_json,detail_response_json,removed',
+      order:'removed.asc.nullslast,warehouse_id,vehicle_id',limit:4000}),
+    read('courier_hub_route_statistics',{dsp_id:'eq.8',warehouse_id:'in.(1,2)',and:`(work_date.gte.${first},work_date.lt.${next})`,
+      select:'warehouse_id,courier_id,route_id,tip_huf,tip_source',order:'warehouse_id,courier_id,route_id,source_updated_at.desc.nullslast',limit:30000}),
+  ]);
+  const routeKey=(warehouse,courier,id)=>`${warehouse}/${courier}/${id}`;
+  const detailByRoute=new Map(details.map(row=>[routeKey(row.warehouse_id,row.courier_id,row.route_id),row]));
+  const tips=new Map();
+  for(const row of statistics) {
+    const id=routeKey(row.warehouse_id,row.courier_id,row.route_id);
+    if(row.tip_huf!=null&&row.tip_source&&row.tip_source!=='nincs adat'&&!tips.has(id))tips.set(id,money(row.tip_huf));
+  }
+  const plateKey=plate=>key(plate).toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const fleet=new Map();
+  for(const vehicle of vehicles){
+    const plate=plateKey(vehicle.registration_number);
+    if(!plate)continue;
+    const options=fleet.get(plate)||[];
+    options.push(vehicle);
+    fleet.set(plate,options);
+  }
+  const rows=new Map();
+  let updatedAt=null;
+  for(const [index,couriers] of [bud1,bud2].entries()){
+    const warehouse=index+1;
+    for(const courier of couriers){
+      if(courier.updated_at&&(!updatedAt||courier.updated_at>updatedAt))updatedAt=courier.updated_at;
+      const payload=courier360Json(courier.response_json);
+      for(const route of Array.isArray(payload.routes)?payload.routes:[]){
+        const id=key(route?.routeId||route?.route_id||route?.id);
+        const day=key(route?.deliveryDate).slice(0,10);
+        const identity=routeKey(warehouse,courier.courier_id,id);
+        if(!/^\d+$/.test(id)||day<first||day>=next||rows.has(identity))continue;
+        const detail=detailByRoute.get(identity);
+        const plate=key(detail?.vehicle_plate)||key(route.vehicleRegistrationNumber);
+        const options=fleet.get(plateKey(plate))||[];
+        const vehicle=options.find(item=>item.warehouse_id===warehouse)||options[0];
+        const config=key(detail?.fridge_config);
+        const vehicleDetails=vehicle?.detail_response_json?.vehicle;
+        const code=key(vehicle?.list_response_json?.fridgeType||vehicleDetails?.fridgeType);
+        const fridgeType=config==='330 L / 45 bags'?'Aktív':config==='383.2 L'?'Passzív':
+          code.startsWith('ACTIVE')?'Aktív':/^(PASSIVE|EPS_BOX)/.test(code)?'Passzív':null;
+        const fridgeCapacity=config.match(/([0-9]+[.,]?[0-9]*)\s*L\b/i)?.[1]||
+          vehicle?.list_response_json?.fridgeCapacityLiters||vehicleDetails?.fridgeCapacityLiters||null;
+        const routeTip=[route.customerTipsTotal,route.tipsHuf,route.tipHuf].find(value=>value!=null&&value!=='');
+        rows.set(identity,{day,warehouse:'BUD'+warehouse,courierId:courier.courier_id,
+          courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
+          vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),
+          fridgeType,fridgeCapacity,tipHuf:routeTip!=null&&routeTip!==''?money(routeTip):tips.get(identity)??null});
+      }
+    }
+  }
+  return jsonResponse({month,updatedAt,rows:[...rows.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.warehouse.localeCompare(b.warehouse)||a.courierName.localeCompare(b.courierName,'hu')||a.routeId.localeCompare(b.routeId))});
+}
+
 async function courier360Statistics(env,courierId,periodStart,now,canManageQuality=false){
   const next=new Date(Date.UTC(Number(periodStart.slice(0,4)),Number(periodStart.slice(5,7)),1)).toISOString().slice(0,10);
   const dateFilter=`(work_date.gte.${periodStart},work_date.lt.${next})`;
@@ -3528,6 +3598,16 @@ export default {
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
       try{return await courier360FinanceDetails(url,env)}
       catch{return jsonResponse({error:'A pénzügyi részletek most nem érhetők el.'},502)}
+    }
+
+    if (url.pathname === '/api/monthly-financial-overview') {
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      const month=url.searchParams.get('month')||'';
+      if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen hónap.'},400);
+      try{return await monthlyFinancialOverview(env,month)}
+      catch{return jsonResponse({error:'A havi pénzügyi adatok most nem érhetők el.'},502)}
     }
 
     if (url.pathname === '/api/daily-tasks') {
