@@ -137,7 +137,7 @@ def parse_customer_rating_excel(uploaded_file, billing_month: date, dashboard_da
     required = {
         "courier_id": ["courierid", "futarid", "driverid"],
         "courier_name": ["couriername", "futarneve", "futarnev", "drivername"],
-        "courier_rating": ["courierrating", "rating", "ertekeles", "ugyfelertekeles"],
+        "courier_rating": ["courierrating", "rating", "ertekeles", "ugyfelertekeles", "courierrating"],
         "deliver_at": ["deliverat", "deliverydate", "datum", "date"],
     }
     resolved: dict[str, str] = {}
@@ -409,10 +409,10 @@ def parse_customer_rating_excel_v2(uploaded_file, billing_month: date, dashboard
         rating_columns = {_normalized_field_key(column): column for column in rating_raw.columns}
         rating_resolved = {
             "courier_id": next((rating_columns[name] for name in ["courierid", "couriername", "courier_id", "futarid"] if name in rating_columns), ""),
-            "first_delivery": next((rating_columns[name] for name in ["firstdelivery", "elsokiszallitas"] if name in rating_columns), ""),
-            "last_delivery": next((rating_columns[name] for name in ["lastdelivery", "utolsokiszallitas"] if name in rating_columns), ""),
-            "rating_count": next((rating_columns[name] for name in ["courierratingscount", "courierratingcount", "ertekelesdb", "ratingcount"] if name in rating_columns), ""),
-            "average_rating": next((rating_columns[name] for name in ["averagecourierrating", "averagerating", "atlagosertekeles", "ugyfelertekeles"] if name in rating_columns), ""),
+            "first_delivery": next((rating_columns[name] for name in ["firstdelivery", "elsokiszallitas", "elsokezbesites"] if name in rating_columns), ""),
+            "last_delivery": next((rating_columns[name] for name in ["lastdelivery", "utolsokiszallitas", "utolsokezbesites"] if name in rating_columns), ""),
+            "rating_count": next((rating_columns[name] for name in ["courierratingscount", "courierratingcount", "ertekelesdb", "ratingcount", "ertekelesekszama"] if name in rating_columns), ""),
+            "average_rating": next((rating_columns[name] for name in ["averagecourierrating", "averagerating", "atlagosertekeles", "ugyfelertekeles", "courierrating"] if name in rating_columns), ""),
         }
         if not all(rating_resolved.values()):
             raise ValueError("A CSV-ből hiányzik a futárazonosító, az első/utolsó kiszállítás, az értékelések száma vagy az átlagos értékelés oszlop.")
@@ -462,10 +462,10 @@ def parse_customer_rating_excel_v2(uploaded_file, billing_month: date, dashboard
         rating_columns = {_normalized_field_key(column): column for column in rating_raw.columns}
         rating_resolved = {
             "courier_id": next((rating_columns[name] for name in ["couriername", "courierid", "driverid", "futarid"] if name in rating_columns), ""),
-            "first_delivery": next((rating_columns[name] for name in ["firstdelivery", "elsokiszallitas"] if name in rating_columns), ""),
-            "last_delivery": next((rating_columns[name] for name in ["lastdelivery", "utolsokiszallitas"] if name in rating_columns), ""),
-            "rating_count": next((rating_columns[name] for name in ["courierratingscount", "courierratingcount", "ertekelesdb", "ratingcount"] if name in rating_columns), ""),
-            "average_rating": next((rating_columns[name] for name in ["averagecourierrating", "averagerating", "atlagosertekeles", "ugyfelertekeles"] if name in rating_columns), ""),
+            "first_delivery": next((rating_columns[name] for name in ["firstdelivery", "elsokiszallitas", "elsokezbesites"] if name in rating_columns), ""),
+            "last_delivery": next((rating_columns[name] for name in ["lastdelivery", "utolsokiszallitas", "utolsokezbesites"] if name in rating_columns), ""),
+            "rating_count": next((rating_columns[name] for name in ["courierratingscount", "courierratingcount", "ertekelesdb", "ratingcount", "ertekelesekszama"] if name in rating_columns), ""),
+            "average_rating": next((rating_columns[name] for name in ["averagecourierrating", "averagerating", "atlagosertekeles", "ugyfelertekeles", "courierrating"] if name in rating_columns), ""),
         }
         if not all(rating_resolved.values()):
             continue
