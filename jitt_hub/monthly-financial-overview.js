@@ -31,6 +31,8 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     const details = items || adjustments ? `<details><summary>Mentett tételek</summary>${items ? `<strong>Elszámolási tételek</strong>${items}` : ''}${adjustments ? `<strong>Korrekciók és bónuszok</strong>${adjustments}` : ''}</details>` : '—';
     return `<tr><td><strong>${esc(row.courierName||row.courierId)}</strong><small>#${esc(row.courierId)}</small></td>
       <td>${row.completed} / ${row.total}</td><td>${types||'—'}</td>
+      <td>${amount(row.baseFeeHuf)}</td><td>${amount(row.vehicleUsageFeeHuf)}</td>
+      <td>${amount(row.netBaseFeeHuf)}${row.unpricedCompleted ? `<small>${row.unpricedCompleted} kifutott túra ellenőrizendő</small>` : ''}</td>
       <td>${amount(row.tipHuf)}${row.missingTips ? `<small>${row.missingTips} túra borravalóadat nélkül</small>` : ''}</td>
       <td>${row.activeAdvance?'Van':'Nincs'}</td><td>${amount(row.bonus)}</td><td>${amount(row.malus)}</td><td>${details}</td></tr>`;
   }

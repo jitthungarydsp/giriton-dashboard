@@ -1308,6 +1308,7 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
   const person=(id,name)=>{
     const keyId=key(id);
     if(!couriers.has(keyId))couriers.set(keyId,{courierId:keyId,courierName:key(name),total:0,completed:0,
+      baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,unpricedCompleted:0,
       tipHuf:null,missingTips:0,types:new Map(),activeAdvance:false,bonus:0,malus:0,items:[],adjustments:[]});
     const row=couriers.get(keyId);
     if(!row.courierName&&name)row.courierName=key(name);
@@ -1316,7 +1317,14 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
   for(const route of routes){
     const row=person(route.courierId,route.courierName);
     row.total++;
-    if(route.completed)row.completed++;
+    if(route.completed){
+      row.completed++;
+      if(route.netBaseFeeHuf!=null){
+        row.baseFeeHuf=(row.baseFeeHuf??0)+route.baseFeeHuf;
+        row.vehicleUsageFeeHuf=(row.vehicleUsageFeeHuf??0)+route.vehicleUsageFeeHuf;
+        row.netBaseFeeHuf=(row.netBaseFeeHuf??0)+route.netBaseFeeHuf;
+      }else if(route.day>='2026-11-01')row.unpricedCompleted++;
+    }
     if(route.tipHuf==null)row.missingTips++;
     else row.tipHuf=(row.tipHuf??0)+route.tipHuf;
     const type=row.types.get(route.routeType)||{label:route.routeType,total:0,completed:0};
