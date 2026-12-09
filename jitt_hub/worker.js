@@ -1143,6 +1143,25 @@ async function loadCourier360JittAdjustments(env,courierId,month) {
   return {...totals,rows};
 }
 
+function monthlyVehicleUsageFee(day, routeType, size, ownership, fridgeType, fridgeCapacity) {
+  if(day<'2026-11-01')return null;
+  const type=key(routeType).toUpperCase();
+  const express=/^(EXP|EXPRESS|EXPRESSZ)$/.test(type);
+  if(!express&&!/^(NORMAL|NORMÁL|CITY|REGION|REGIONAL|RÉGIÓ|RÉGIÓS)$/.test(type))return null;
+  const owner=key(ownership).toUpperCase();
+  if(['COURIER_OWNED','COURIER_OWN_VEHICLE','FUTÁR SAJÁT AUTÓJA'].includes(owner))return 0;
+  const category=key(size).toUpperCase();
+  if(category==='L1'){
+    if(fridgeType==='Passzív')return express?2000:5200;
+    if(fridgeType==='Aktív')return express?2500:6000;
+  }
+  if(category!=='L2')return null;
+  if(fridgeType==='Passzív')return express?2000:4500;
+  const liters=Number(key(fridgeCapacity).replace(',','.'));
+  if(fridgeType!=='Aktív'||!Number.isFinite(liters)||liters<=0)return null;
+  return liters>=1000?(express?4000:5500):(express?3000:5000);
+}
+
 async function monthlyFinancialOverview(env,month,summary=false) {
   const [year,number]=month.split('-').map(Number);
   const first=month+'-01';
@@ -1156,7 +1175,7 @@ async function monthlyFinancialOverview(env,month,summary=false) {
       order:'courier_id,updated_at.desc',limit:2000,
     })),
     read('courier_financial_overview_compliance',{...period,warehouse_id:'in.(1,2)',
-      select:'warehouse_id,courier_id,route_id,vehicle_plate,vehicle_model,fridge_config,warehouse_arrived_at',order:'warehouse_id,courier_id,route_id',limit:30000}),
+      select:'warehouse_id,courier_id,route_id,vehicle_plate,vehicle_model,vehicle_ownership,fridge_config,warehouse_arrived_at',order:'warehouse_id,courier_id,route_id',limit:30000}),
     read('courier_hub_vehicle_raw',{dsp_id:'eq.8',warehouse_id:'in.(1,2)',
       select:'warehouse_id,registration_number,vehicle_type,list_response_json,detail_response_json,removed',
       order:'removed.asc.nullslast,warehouse_id,vehicle_id',limit:4000}),
@@ -1206,6 +1225,7 @@ async function monthlyFinancialOverview(env,month,summary=false) {
           code.startsWith('ACTIVE')?'Aktív':/^(PASSIVE|EPS_BOX)/.test(code)?'Passzív':null;
         const fridgeCapacity=config.match(/([0-9]+[.,]?[0-9]*)\s*L\b/i)?.[1]||
           vehicle?.list_response_json?.fridgeCapacityLiters||vehicleDetails?.fridgeCapacityLiters||null;
+        const sourceRouteType=route.routeLayer||route.routeType||recorded?.route_type||recorded?.route_type_label;
         const routeTip=[route.customerTipsTotal,route.tipsHuf,route.tipHuf]
           .map(value=>typeof value==='object'&&value!==null
             ? (!value.currency||value.currency==='HUF'?value.amount:null)
@@ -1215,6 +1235,7 @@ async function monthlyFinancialOverview(env,month,summary=false) {
         rows.set(identity,{day,warehouse:'BUD'+warehouse,courierId:courier.courier_id,
           courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
           vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),vehicleSize,
+          vehicleUsageFeeHuf:monthlyVehicleUsageFee(day,sourceRouteType,vehicleSize,detail?.vehicle_ownership,fridgeType,fridgeCapacity),
           fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null,
           completed:[recorded?.returned_at,detail?.warehouse_arrived_at].some(value=>Number.isFinite(Date.parse(value))),
           routeType:key(recorded?.route_type_label||recorded?.route_type||route.routeLayer||route.routeType)||'Ismeretlen'});
