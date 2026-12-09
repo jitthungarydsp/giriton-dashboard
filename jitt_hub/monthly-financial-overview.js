@@ -32,7 +32,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     row => row.types.map(type => type.label).join(', '),
     row => row.baseFeeHuf, row => row.vehicleUsageFeeHuf, row => row.netBaseFeeHuf,
     row => row.delayBonusHuf, row => row.complianceBonusHuf, row => row.customerRating,
-    row => row.tipHuf, row => Number(row.activeAdvance), row => row.bonus, row => row.malus,
+    row => row.tipHuf, row => row.activeAdvanceHuf, row => row.bonus, row => row.malus,
     row => row.items.length + row.adjustments.length,
   ];
   let sortColumn = null;
@@ -131,7 +131,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       <td>${bonus(row.delayBonusHuf, row.missingDelayBonus)}</td><td>${bonus(row.complianceBonusHuf, row.missingComplianceBonus)}</td>
       <td>${row.customerRating == null ? '—' : esc(Number(row.customerRating).toLocaleString('hu-HU',{maximumFractionDigits:3}))}${row.customerRatingBonusHuf == null ? '' : `<small>${amount(row.customerRatingBonusHuf)} bónusz</small>`}</td>
       <td>${amount(row.tipHuf)}${row.missingTips ? `<small>${row.missingTips} túra borravalóadat nélkül</small>` : ''}</td>
-      <td>${row.activeAdvance?'Van':'Nincs'}</td><td>${amount(row.bonus)}</td><td>${amount(row.malus)}</td><td>${details}</td></tr>`;
+      <td>${amount(row.activeAdvanceHuf ?? 0)}</td><td>${amount(row.bonus)}</td><td>${amount(row.malus)}</td><td>${details}</td></tr>`;
   }
 
   function render() {

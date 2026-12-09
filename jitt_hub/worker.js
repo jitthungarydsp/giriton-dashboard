@@ -1169,7 +1169,8 @@ function monthlyFridgeBelow1000(capacity) {
   return Number.isFinite(liters)&&liters>0?liters<1000:null;
 }
 
-function monthlyPricingVehicleCategory(size) {
+function monthlyPricingVehicleCategory(size, fleet, fridgeType) {
+  if(fleet==='Saját flottás'&&fridgeType==='Aktív')return 'L2';
   const category=key(size).toUpperCase();
   if(category==='SMALL')return 'L1';
   if(category==='MEDIUM'||category==='LARGE')return 'L2';
@@ -1182,7 +1183,7 @@ function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeC
   const express=routeType==='Expressz';
   if(fleet==='Kiflis autó')return express?2500:6000;
   if(fleet==='Futár saját autója')return 0;
-  const category=monthlyPricingVehicleCategory(size);
+  const category=monthlyPricingVehicleCategory(size,fleet,fridgeType);
   if(category==='L1'){
     if(fridgeType==='Passzív')return express?2000:5200;
     if(fridgeType==='Aktív')return express?2500:6000;
@@ -1197,7 +1198,7 @@ function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeC
 function monthlyBaseFee(day, routeType, size, fleet, fridgeType, fridgeCapacity) {
   if(day<'2026-11-01'||!routeType||!fleet)return null;
   const express=routeType==='Expressz';
-  const category=monthlyPricingVehicleCategory(size);
+  const category=monthlyPricingVehicleCategory(size,fleet,fridgeType);
   const below1000=monthlyFridgeBelow1000(fridgeCapacity);
   let base;
   if(fleet==='Kiflis autó')base=express?5150:10500;
@@ -1346,16 +1347,17 @@ async function monthlyFinancialOverview(env,month,summary=false) {
 
 async function monthlyFinancialCouriers(env,first,next,routes) {
   const read=(table,params)=>supabaseFetch(env,SETTLEMENT_SCHEMA,table,{order:'id.asc',limit:30000,...params});
-  const [snapshots,adjustments,plans,requests,ratings]=await Promise.all([
+  const [snapshots,adjustments,plans,requests,ratings,installments]=await Promise.all([
     loadLatestFinanceSnapshots(env,first),
     read('courier_settlement_adjustment',{select:'courier_id,adjustment_type,amount_huf,effective_date,source_key,note',
       is_active:'eq.true',deleted_at:'is.null',and:`(effective_date.gte.${first},effective_date.lt.${next})`}),
-    read('courier_salary_advance_plan',{select:'courier_id,courier_name',status:'eq.open'}),
-    read('courier_salary_advance_request',{select:'courier_id,courier_name',status:'in.(approved,paid)',plan_id:'is.null'}),
+    read('courier_salary_advance_plan',{select:'id,courier_id,courier_name',status:'eq.open'}),
+    read('courier_salary_advance_request',{select:'courier_id,courier_name,requested_amount_huf',status:'in.(approved,paid)',plan_id:'is.null'}),
     supabaseFetch(env,PUBLIC_SCHEMA,'bill_jitt_invoice_customer_rating_bonus',{
       billing_month:'eq.'+first,select:'source_spreadsheet_id,courier_id,driver_name,average_rating,rating_count,bonus_total_huf',
       order:'imported_at.asc.nullslast,source_spreadsheet_id.asc,source_row_number.asc',limit:10000,
     }).catch(()=>[]),
+    read('courier_salary_advance_installment',{select:'plan_id,amount_huf',status:'eq.open'}),
   ]);
   const couriers=new Map();
   const person=(id,name)=>{
@@ -1363,7 +1365,7 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     if(!couriers.has(keyId))couriers.set(keyId,{courierId:keyId,courierName:key(name),total:0,completed:0,
       baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,unpricedCompleted:0,
       delayBonusHuf:null,complianceBonusHuf:null,missingDelayBonus:0,missingComplianceBonus:0,
-      tipHuf:null,missingTips:0,types:new Map(),activeAdvance:false,bonus:0,malus:0,items:[],adjustments:[]});
+      tipHuf:null,missingTips:0,types:new Map(),activeAdvance:false,activeAdvanceHuf:0,bonus:0,malus:0,items:[],adjustments:[]});
     const row=couriers.get(keyId);
     if(!row.courierName&&name)row.courierName=key(name);
     return row;
@@ -1411,9 +1413,24 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     if(routeAdjustment&&entry.adjustment_type==='malus')row.malus+=Math.abs(amount);
     row.adjustments.push({type:entry.adjustment_type,amount,day:entry.effective_date,note:entry.note,routeAdjustment});
   }
-  for(const advance of [...plans,...requests]) {
+  const remainingByPlan=new Map();
+  for(const installment of installments){
+    const id=key(installment.plan_id);
+    remainingByPlan.set(id,(remainingByPlan.get(id)||0)+money(installment.amount_huf));
+  }
+  for(const advance of plans) {
     const row=couriers.get(key(advance.courier_id));
-    if(row)row.activeAdvance=true;
+    if(row){
+      row.activeAdvance=true;
+      row.activeAdvanceHuf+=remainingByPlan.get(key(advance.id))||0;
+    }
+  }
+  for(const advance of requests){
+    const row=couriers.get(key(advance.courier_id));
+    if(row){
+      row.activeAdvance=true;
+      row.activeAdvanceHuf+=money(advance.requested_amount_huf);
+    }
   }
   return [...couriers.values()].map(row=>({...row,types:[...row.types.values()].sort((a,b)=>a.label.localeCompare(b.label,'hu'))}))
     .sort((a,b)=>a.courierName.localeCompare(b.courierName,'hu')||a.courierId.localeCompare(b.courierId));
