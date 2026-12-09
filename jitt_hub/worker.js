@@ -1143,6 +1143,17 @@ async function loadCourier360JittAdjustments(env,courierId,month) {
   return {...totals,rows};
 }
 
+function monthlyVehicleFleet(ownership, internalVehicle) {
+  const owner=key(ownership).toUpperCase().replace(/[\s-]+/g,'_');
+  if(['COURIER_OWNED','COURIER_OWN_VEHICLE','FUTÁR_SAJÁT_AUTÓJA'].includes(owner))return 'Futár saját autója';
+  if(['KIFLI','KIFLI_OWNED','KIFLI_CAR','CLIENT_OWNED','INTERNAL','INTERN'].includes(owner))return 'Kiflis autó';
+  if(['DSP','DSP_OWNED','DSP_CAR','DSP_FLEET','EXTERNAL','EXTERN'].includes(owner))return 'Saját flottás';
+  const internal=String(internalVehicle??'').trim().toLowerCase();
+  if(['true','internal','intern'].includes(internal))return 'Kiflis autó';
+  if(['false','external','extern'].includes(internal))return 'Saját flottás';
+  return null;
+}
+
 function monthlyVehicleUsageFee(day, routeType, size, ownership, fridgeType, fridgeCapacity) {
   if(day<'2026-11-01')return null;
   const type=key(routeType).toUpperCase();
@@ -1235,6 +1246,7 @@ async function monthlyFinancialOverview(env,month,summary=false) {
         rows.set(identity,{day,warehouse:'BUD'+warehouse,courierId:courier.courier_id,
           courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
           vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),vehicleSize,
+          vehicleFleet:monthlyVehicleFleet(detail?.vehicle_ownership,route.internalVehicle),
           vehicleUsageFeeHuf:monthlyVehicleUsageFee(day,sourceRouteType,vehicleSize,detail?.vehicle_ownership,fridgeType,fridgeCapacity),
           fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null,
           completed:[recorded?.returned_at,detail?.warehouse_arrived_at].some(value=>Number.isFinite(Date.parse(value))),
