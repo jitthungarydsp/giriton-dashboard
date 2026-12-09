@@ -145,7 +145,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     const items = row.items.map(item => `<div class="c360-pair"><span>${esc(item.label)}</span><b>${amount(item.amount)}</b></div>`).join('');
     const adjustments = row.adjustments.map(item => `<div class="c360-pair"><span>${esc(adjustmentLabels.get(item.type)||item.type)} · ${esc(item.day)}${item.note ? `<small>${esc(item.note)}</small>` : ''}</span><b>${amount(item.amount)}</b></div>`).join('');
     const details = items || adjustments ? `<details><summary>Mentett tételek</summary>${items ? `<strong>Elszámolási tételek</strong>${items}` : ''}${adjustments ? `<strong>Korrekciók és bónuszok</strong>${adjustments}` : ''}</details>` : '—';
-    return `<tr><td><strong>${esc(row.courierName||row.courierId)}</strong><small>#${esc(row.courierId)}</small></td>
+    return `<tr><td><button type="button" class="financial-courier-link" data-financial-courier-id="${esc(row.courierId)}">${esc(row.courierName||row.courierId)}</button><small>#${esc(row.courierId)}</small></td>
       <td>${row.completed} / ${row.total}</td><td>${types||'—'}</td>
       <td>${amount(row.baseFeeHuf)}</td><td>${amount(row.vehicleUsageFeeHuf)}</td>
       <td>${amount(row.netBaseFeeHuf)}${row.unpricedCompleted ? `<small>${row.unpricedCompleted} kifutott túra ellenőrizendő</small>` : ''}</td>
@@ -225,6 +225,12 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     }
   }
 
+  courierBody.addEventListener('click', event => {
+    const button = event.target.closest('[data-financial-courier-id]');
+    if (button) openCourier360(button.dataset.financialCourierId, {
+      month:month.value, tab:'finance', backLabel:'Vissza a havi pénzügyi összesítőhöz',
+    });
+  });
   month.onchange = load;
   refresh.onclick = load;
   let refreshJob = null;
