@@ -1154,11 +1154,18 @@ function monthlyVehicleFleet(ownership, internalVehicle) {
   return null;
 }
 
+function monthlyPricingRouteType(routeType) {
+  const type=key(routeType).toUpperCase();
+  if(/^(EXP|EXPRESS|EXPRESSZ)$/.test(type))return 'Expressz';
+  if(/^(REGION|REGIONAL|RÉGIÓ|RÉGIÓS|REGIONÁLIS)$/.test(type))return 'Régió';
+  if(/^(NORMAL|NORMÁL|CITY)$/.test(type))return 'City';
+  return null;
+}
+
 function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeCapacity) {
   if(day<'2026-11-01')return null;
-  const type=key(routeType).toUpperCase();
-  const express=/^(EXP|EXPRESS|EXPRESSZ)$/.test(type);
-  if(!express&&!/^(NORMAL|NORMÁL|CITY|REGION|REGIONAL|RÉGIÓ|RÉGIÓS)$/.test(type))return null;
+  if(!routeType)return null;
+  const express=routeType==='Expressz';
   if(fleet==='Kiflis autó')return express?2500:6000;
   if(fleet==='Futár saját autója')return 0;
   const category=key(size).toUpperCase();
@@ -1171,6 +1178,24 @@ function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeC
   const liters=Number(key(fridgeCapacity).replace(',','.'));
   if(fridgeType!=='Aktív'||!Number.isFinite(liters)||liters<=0)return null;
   return liters>=1000?(express?4000:5500):(express?3000:5000);
+}
+
+function monthlyNetBaseFee(routeType, size, fleet, fridgeType, fridgeCapacity, usageFee) {
+  if(!fleet||usageFee==null)return null;
+  const express=routeType==='Expressz';
+  const category=key(size).toUpperCase();
+  const liters=Number(key(fridgeCapacity).replace(',','.'));
+  let base;
+  if(fleet==='Kiflis autó')base=express?5150:10500;
+  else if(category==='L1'&&fridgeType==='Passzív')base=express?5000:10500;
+  else if(category==='L2'&&fridgeType==='Passzív'&&liters>0&&liters<1000)base=express?5350:10500;
+  else if(category==='L2'&&fridgeType==='Aktív'&&Number.isFinite(liters)&&liters>0){
+    if(liters>=1000)base=express?7350:11500;
+    else base=express?6350:11000;
+  }
+  if(base==null)return null;
+  const regionSupplement=routeType==='Régió'?1500:0;
+  return base+regionSupplement-(express?0:1000)-usageFee;
 }
 
 async function monthlyFinancialOverview(env,month,summary=false) {
@@ -1236,8 +1261,10 @@ async function monthlyFinancialOverview(env,month,summary=false) {
           code.startsWith('ACTIVE')?'Aktív':/^(PASSIVE|EPS_BOX)/.test(code)?'Passzív':null;
         const fridgeCapacity=config.match(/([0-9]+[.,]?[0-9]*)\s*L\b/i)?.[1]||
           vehicle?.list_response_json?.fridgeCapacityLiters||vehicleDetails?.fridgeCapacityLiters||null;
-        const sourceRouteType=route.routeLayer||route.routeType||recorded?.route_type||recorded?.route_type_label;
+        const pricingRouteType=[route.routeLayer,route.routeType,recorded?.route_type,recorded?.route_type_label]
+          .map(monthlyPricingRouteType).find(Boolean);
         const vehicleFleet=monthlyVehicleFleet(detail?.vehicle_ownership,route.internalVehicle);
+        const vehicleUsageFeeHuf=monthlyVehicleUsageFee(day,pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity);
         const routeTip=[route.customerTipsTotal,route.tipsHuf,route.tipHuf]
           .map(value=>typeof value==='object'&&value!==null
             ? (!value.currency||value.currency==='HUF'?value.amount:null)
@@ -1247,8 +1274,8 @@ async function monthlyFinancialOverview(env,month,summary=false) {
         rows.set(identity,{day,warehouse:'BUD'+warehouse,courierId:courier.courier_id,
           courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
           vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),vehicleSize,
-          vehicleFleet,
-          vehicleUsageFeeHuf:monthlyVehicleUsageFee(day,sourceRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity),
+          vehicleFleet,vehicleUsageFeeHuf,pricingRouteType,
+          netBaseFeeHuf:monthlyNetBaseFee(pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity,vehicleUsageFeeHuf),
           fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null,
           completed:[recorded?.returned_at,detail?.warehouse_arrived_at].some(value=>Number.isFinite(Date.parse(value))),
           routeType:key(recorded?.route_type_label||recorded?.route_type||route.routeLayer||route.routeType)||'Ismeretlen'});

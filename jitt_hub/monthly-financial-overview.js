@@ -17,6 +17,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     ['other_expense','Egyéb költség'],['customer_rating','Ügyfélértékelés'],
   ]);
   const amount = value => value == null ? '—' : huf(value);
+  const rate = (day, value) => day < '2026-11-01' ? '—' : value == null ? 'Ellenőrizendő' : amount(value);
   let selectedMonth = '';
   let view = 'routes';
   let rows = [];
@@ -44,7 +45,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     const pageRows = visible.slice(page*pageSize,(page+1)*pageSize);
     if (view === 'couriers') courierBody.innerHTML = pageRows.map(courierRow).join('');
     else body.innerHTML = pageRows.map(row =>
-      `<tr><td>${esc(row.day)}</td><td>${esc(row.warehouse)}</td><td><strong>${esc(row.courierName || row.courierId)}</strong>${row.courierName && row.courierId ? `<small>#${esc(row.courierId)}</small>` : ''}</td><td>${esc(row.routeId)}</td><td>${esc(row.vehiclePlate || '—')}</td><td>${esc(row.vehicleModel || '—')}</td><td>${esc(row.vehicleFleet || '—')}</td><td>${esc(vehicleSizes.get(row.vehicleSize) || row.vehicleSize || '—')}</td><td>${esc(row.fridgeType || '—')}</td><td>${esc(row.fridgeCapacity ?? '—')}</td><td>${amount(row.tipHuf)}</td><td>${row.day < "2026-11-01" ? "—" : row.vehicleUsageFeeHuf == null ? "Ellenőrizendő" : amount(row.vehicleUsageFeeHuf)}</td></tr>`).join('');
+      `<tr><td>${esc(row.day)}</td><td>${esc(row.warehouse)}</td><td><strong>${esc(row.courierName || row.courierId)}</strong>${row.courierName && row.courierId ? `<small>#${esc(row.courierId)}</small>` : ''}</td><td>${esc(row.routeId)}</td><td>${esc(row.pricingRouteType || row.routeType)}</td><td>${esc(row.vehiclePlate || '—')}</td><td>${esc(row.vehicleModel || '—')}</td><td>${esc(row.vehicleFleet || '—')}</td><td>${esc(vehicleSizes.get(row.vehicleSize) || row.vehicleSize || '—')}</td><td>${esc(row.fridgeType || '—')}</td><td>${esc(row.fridgeCapacity ?? '—')}</td><td>${amount(row.tipHuf)}</td><td>${rate(row.day, row.vehicleUsageFeeHuf)}</td><td>${rate(row.day, row.netBaseFeeHuf)}</td></tr>`).join('');
     previous.disabled = page === 0;
     next.disabled = (page+1)*pageSize >= visible.length;
     panel.querySelector('[data-financial-count]').textContent = visible.length
