@@ -173,7 +173,7 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          CMD=(python scripts/sync_courier_hub_vehicles.py --warehouse-ids "2" --dsp-id 8 --page-size 2000)
+          CMD=(python scripts/sync_courier_hub_vehicles.py --warehouse-ids "1,2" --dsp-id 8 --page-size 2000)
           if [ "${{ steps.window.outputs.dry_run }}" = "true" ]; then CMD+=(--dry-run); fi
           "${CMD[@]}"
 
