@@ -1154,13 +1154,13 @@ function monthlyVehicleFleet(ownership, internalVehicle) {
   return null;
 }
 
-function monthlyVehicleUsageFee(day, routeType, size, ownership, fridgeType, fridgeCapacity) {
+function monthlyVehicleUsageFee(day, routeType, size, fleet, fridgeType, fridgeCapacity) {
   if(day<'2026-11-01')return null;
   const type=key(routeType).toUpperCase();
   const express=/^(EXP|EXPRESS|EXPRESSZ)$/.test(type);
   if(!express&&!/^(NORMAL|NORMÁL|CITY|REGION|REGIONAL|RÉGIÓ|RÉGIÓS)$/.test(type))return null;
-  const owner=key(ownership).toUpperCase();
-  if(['COURIER_OWNED','COURIER_OWN_VEHICLE','FUTÁR SAJÁT AUTÓJA'].includes(owner))return 0;
+  if(fleet==='Kiflis autó')return express?2500:6000;
+  if(fleet==='Futár saját autója')return 0;
   const category=key(size).toUpperCase();
   if(category==='L1'){
     if(fridgeType==='Passzív')return express?2000:5200;
@@ -1237,6 +1237,7 @@ async function monthlyFinancialOverview(env,month,summary=false) {
         const fridgeCapacity=config.match(/([0-9]+[.,]?[0-9]*)\s*L\b/i)?.[1]||
           vehicle?.list_response_json?.fridgeCapacityLiters||vehicleDetails?.fridgeCapacityLiters||null;
         const sourceRouteType=route.routeLayer||route.routeType||recorded?.route_type||recorded?.route_type_label;
+        const vehicleFleet=monthlyVehicleFleet(detail?.vehicle_ownership,route.internalVehicle);
         const routeTip=[route.customerTipsTotal,route.tipsHuf,route.tipHuf]
           .map(value=>typeof value==='object'&&value!==null
             ? (!value.currency||value.currency==='HUF'?value.amount:null)
@@ -1246,8 +1247,8 @@ async function monthlyFinancialOverview(env,month,summary=false) {
         rows.set(identity,{day,warehouse:'BUD'+warehouse,courierId:courier.courier_id,
           courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
           vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),vehicleSize,
-          vehicleFleet:monthlyVehicleFleet(detail?.vehicle_ownership,route.internalVehicle),
-          vehicleUsageFeeHuf:monthlyVehicleUsageFee(day,sourceRouteType,vehicleSize,detail?.vehicle_ownership,fridgeType,fridgeCapacity),
+          vehicleFleet,
+          vehicleUsageFeeHuf:monthlyVehicleUsageFee(day,sourceRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity),
           fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null,
           completed:[recorded?.returned_at,detail?.warehouse_arrived_at].some(value=>Number.isFinite(Date.parse(value))),
           routeType:key(recorded?.route_type_label||recorded?.route_type||route.routeLayer||route.routeType)||'Ismeretlen'});
