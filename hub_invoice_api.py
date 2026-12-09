@@ -1,8 +1,11 @@
 """JITT Hub workbook service. Own storage, with the shared workbook algorithms."""
 import base64
+from collections import defaultdict
 from contextlib import contextmanager
+from datetime import date, timedelta
 import hashlib
 import hmac
+from io import BytesIO
 import json
 import os
 import time
@@ -10,6 +13,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
+import pandas as pd
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from supabase import create_client
@@ -17,6 +21,7 @@ from supabase import create_client
 from resources.pwa_invoice_database import invoice_database
 from resources.pwa_invoice_phase2 import compare_workbooks, delete_sources, get_working, select_working
 from resources.pwa_invoice_raw import MAX_FILE_BYTES, RawImportError, list_workbooks, save_workbook
+from resources.customer_rating_import import parse_customer_rating_excel_v2, save_customer_rating_upload
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -120,6 +125,59 @@ class InvoiceDelete(BaseModel):
 @app.get("/api/health")
 def health():
     return {"status":"ok"}
+
+
+def import_customer_rating(content, filename, month):
+    start = date.fromisoformat(month + "-01")
+    if start.isoformat()[:7] != month:
+        raise ValueError("Érvénytelen hónap.")
+    following = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    table = db.table("courier_hub_route_statistics")
+    routes = defaultdict(set)
+    for offset in range(0, 30000, 500):
+        batch = (table.select("courier_id,warehouse_id,route_id").eq("dsp_id", 8).in_("warehouse_id", [1, 2])
+                 .gte("work_date", start.isoformat()).lt("work_date", following.isoformat())
+                 .not_.is_("returned_at", "null").order("courier_id").order("warehouse_id")
+                 .order("route_id").range(offset, offset + 499).execute().data)
+        for row in batch:
+            if row["courier_id"] and row["route_id"]:
+                routes[row["courier_id"]].add((row["warehouse_id"], row["route_id"]))
+        if len(batch) < 500:
+            break
+    else:
+        raise ValueError("A havi túraadatok lekérdezése túllépte a feldolgozási határt.")
+    if not routes:
+        raise ValueError("A kiválasztott hónaphoz még nincs mentett kifutott túra.")
+    dashboard = pd.DataFrame([{"Courier ID": courier, "Futár": courier, "Kör": len(ids)}
+                              for courier, ids in routes.items()])
+
+    def load_rules(first, last):
+        rows = (db.schema("settlement").table("cfg_jitt_customer_rating_rules").select("*")
+                .eq("is_active", True).is_("deleted_at", "null").lte("valid_from", last.isoformat())
+                .or_(f"valid_to.is.null,valid_to.gte.{first.isoformat()}").order("priority").order("id").execute().data)
+        return pd.DataFrame(rows)
+
+    workbook = BytesIO(content)
+    workbook.name = filename
+    ratings = parse_customer_rating_excel_v2(workbook, start, dashboard, load_rules)
+    save_customer_rating_upload(ratings, start, db)
+    return {"count": len(ratings), "month": month}
+
+
+@app.post(PREFIX + "/customer-rating/excel")
+async def upload_customer_rating(month: str = Form(...), excel_file: UploadFile = File(...),
+                                 actor: str = Depends(hub_admin)):
+    filename = excel_file.filename or ""
+    if not filename.lower().endswith((".xlsx", ".xls", ".csv")):
+        raise HTTPException(415, "XLSX, XLS vagy CSV fájl tölthető fel.")
+    content = await excel_file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, "A fájl legfeljebb 10 MB lehet.")
+    try:
+        return await run_in_threadpool(import_customer_rating, content, filename, month)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.get(PREFIX + "/raw")

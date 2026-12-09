@@ -1211,6 +1211,37 @@ function monthlyBaseFee(day, routeType, size, fleet, fridgeType, fridgeCapacity)
   return base+(routeType==='Régió'?1500:0)-(express?0:1000);
 }
 
+function monthlyRouteQualityBonus(route, feeTypes, rules, day, dayType, routeType, warehouse) {
+  if(!Array.isArray(route.ruleBreakdown)||!rules?.length||!routeType)return null;
+  const entries=route.ruleBreakdown.filter(item=>feeTypes.includes(key(item?.feeType).toLowerCase()));
+  if(!entries.length)return null;
+  const tierCode=value=>key(value).toLowerCase().replace(/[^a-z0-9]/g,'');
+  const tiers=entries.map(item=>tierCode(item.matchedTier)).filter(Boolean);
+  const amounts=entries.map(({amount})=>amount&&typeof amount==='object'?
+    (!amount.currency||amount.currency==='HUF'?amount.amount:null):amount);
+  const hasAmount=amounts.every(value=>key(value)||value===0)&&amounts.every(value=>Number.isFinite(Number(value)));
+  if(!tiers.length&&!hasAmount)return null;
+  const sourceAmount=amounts.reduce((sum,value)=>sum+Number(value),0);
+  const applicable=rules.filter(rule=>day>=rule.valid_from&&(!rule.valid_to||day<=rule.valid_to)&&
+    (rule.day_type==='any'||rule.day_type===dayType)&&(rule.route_type==='any'||rule.route_type===routeType)&&
+    (!key(rule.warehouse_code)||key(rule.warehouse_code).toUpperCase()===warehouse));
+  const rule=applicable.find(rule=>tiers.includes(tierCode(rule.level_code)))||
+    (hasAmount&&applicable.find(rule=>(rule.threshold_min!=null||rule.threshold_max!=null)&&
+      (rule.threshold_min==null||(rule.threshold_min_inclusive?sourceAmount>=Number(rule.threshold_min):sourceAmount>Number(rule.threshold_min)))&&
+      (rule.threshold_max==null||(rule.threshold_max_inclusive?sourceAmount<=Number(rule.threshold_max):sourceAmount<Number(rule.threshold_max)))))||
+    (hasAmount&&sourceAmount!==0&&applicable.find(rule=>{
+      const companyAmount=Number(rule.company_amount_huf);
+      return Math.abs(companyAmount-sourceAmount)<=0.5||
+        (rule.calculation_unit==='per_order'&&Math.abs(companyAmount*Number(route.orderCount)-sourceAmount)<=0.5);
+    }));
+  if(!rule)return hasAmount&&sourceAmount===0?0:null;
+  if(rule.calculation_unit==='per_order'){
+    const orders=route.orderCount;
+    return (key(orders)||orders===0)&&Number.isFinite(Number(orders))?Number(rule.courier_amount_huf)*Number(orders):null;
+  }
+  return ['fixed','per_route'].includes(rule.calculation_unit)?Number(rule.courier_amount_huf):null;
+}
+
 async function monthlyFinancialOverview(env,month,summary=false) {
   const [year,number]=month.split('-').map(Number);
   const first=month+'-01';
@@ -1218,7 +1249,9 @@ async function monthlyFinancialOverview(env,month,summary=false) {
   const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
   const read=(table,params)=>supabaseFetch(source,PUBLIC_SCHEMA,table,params);
   const period={year:'eq.'+year,month:'eq.'+number,dsp_id:'eq.8'};
-  const [bud1,bud2,details,vehicles,statistics]=await Promise.all([
+  const rulePeriod={is_active:'eq.true',deleted_at:'is.null',valid_from:'lt.'+next,or:`(valid_to.is.null,valid_to.gte.${first})`};
+  const readRules=(table,order)=>supabaseFetch(source,SETTLEMENT_SCHEMA,table,{...rulePeriod,order,limit:3000}).catch(()=>null);
+  const [bud1,bud2,details,vehicles,statistics,days,delayRules,complianceRules]=await Promise.all([
     ...[1,2].map(warehouse=>read('courier_financial_overview_raw_bud'+warehouse,{
       ...period,status_code:'eq.200',select:'courier_id,courier_name,response_json,updated_at',
       order:'courier_id,updated_at.desc',limit:2000,
@@ -1230,6 +1263,9 @@ async function monthlyFinancialOverview(env,month,summary=false) {
       order:'removed.asc.nullslast,warehouse_id,vehicle_id',limit:4000}),
     read('courier_hub_route_statistics',{dsp_id:'eq.8',warehouse_id:'in.(1,2)',and:`(work_date.gte.${first},work_date.lt.${next})`,
       select:'warehouse_id,courier_id,route_id,tip_huf,tip_source,returned_at,route_type,route_type_label',order:'warehouse_id,courier_id,route_id,source_updated_at.desc.nullslast',limit:30000}),
+    readRules('cfg_jitt_day_definitions','priority,id'),
+    readRules('cfg_jitt_delay_bonus_rules','calculation_mode.asc,priority,id'),
+    readRules('cfg_jitt_compliance_bonus_rules','calculation_mode.asc,priority,id'),
   ]);
   const routeKey=(warehouse,courier,id)=>`${warehouse}/${courier}/${id}`;
   const detailByRoute=new Map(details.map(row=>[routeKey(row.warehouse_id,row.courier_id,row.route_id),row]));
@@ -1276,6 +1312,12 @@ async function monthlyFinancialOverview(env,month,summary=false) {
           vehicle?.list_response_json?.fridgeCapacityLiters||vehicleDetails?.fridgeCapacityLiters||null;
         const pricingRouteType=[route.routeLayer,route.routeType,recorded?.route_type,recorded?.route_type_label]
           .map(monthlyPricingRouteType).find(Boolean);
+        const bonusRouteType={City:'normal','Régió':'regional','Expressz':'express'}[pricingRouteType];
+        const weekday=new Date(day).getUTCDay()||7;
+        const dayType=days?.find(rule=>day>=rule.valid_from&&(!rule.valid_to||day<=rule.valid_to)&&
+          rule.weekdays?.includes(weekday))?.day_type||'normal';
+        const delayBonusHuf=days&&monthlyRouteQualityBonus(route,['delay_performance','dataport_delay_performance'],delayRules,day,dayType,bonusRouteType,'BUD'+warehouse);
+        const complianceBonusHuf=days&&monthlyRouteQualityBonus(route,['compliance'],complianceRules,day,dayType,bonusRouteType,'BUD'+warehouse);
         const vehicleFleet=monthlyVehicleFleet(detail?.vehicle_ownership,route.internalVehicle);
         const vehicleUsageFeeHuf=monthlyVehicleUsageFee(day,pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity);
         const baseFeeHuf=monthlyBaseFee(day,pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity);
@@ -1290,7 +1332,7 @@ async function monthlyFinancialOverview(env,month,summary=false) {
           courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
           vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),vehicleSize,
           vehicleFleet,vehicleUsageFeeHuf,pricingRouteType,
-          baseFeeHuf,netBaseFeeHuf,
+          baseFeeHuf,netBaseFeeHuf,delayBonusHuf,complianceBonusHuf,
           fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null,
           completed:[recorded?.returned_at,detail?.warehouse_arrived_at].some(value=>Number.isFinite(Date.parse(value))),
           routeType:key(recorded?.route_type_label||recorded?.route_type||route.routeLayer||route.routeType)||'Ismeretlen'});
@@ -1304,18 +1346,23 @@ async function monthlyFinancialOverview(env,month,summary=false) {
 
 async function monthlyFinancialCouriers(env,first,next,routes) {
   const read=(table,params)=>supabaseFetch(env,SETTLEMENT_SCHEMA,table,{order:'id.asc',limit:30000,...params});
-  const [snapshots,adjustments,plans,requests]=await Promise.all([
+  const [snapshots,adjustments,plans,requests,ratings]=await Promise.all([
     loadLatestFinanceSnapshots(env,first),
     read('courier_settlement_adjustment',{select:'courier_id,adjustment_type,amount_huf,effective_date,source_key,note',
       is_active:'eq.true',deleted_at:'is.null',and:`(effective_date.gte.${first},effective_date.lt.${next})`}),
     read('courier_salary_advance_plan',{select:'courier_id,courier_name',status:'eq.open'}),
     read('courier_salary_advance_request',{select:'courier_id,courier_name',status:'in.(approved,paid)',plan_id:'is.null'}),
+    supabaseFetch(env,PUBLIC_SCHEMA,'bill_jitt_invoice_customer_rating_bonus',{
+      billing_month:'eq.'+first,select:'source_spreadsheet_id,courier_id,driver_name,average_rating,rating_count,bonus_total_huf',
+      order:'imported_at.asc.nullslast,source_spreadsheet_id.asc,source_row_number.asc',limit:10000,
+    }).catch(()=>[]),
   ]);
   const couriers=new Map();
   const person=(id,name)=>{
     const keyId=key(id);
     if(!couriers.has(keyId))couriers.set(keyId,{courierId:keyId,courierName:key(name),total:0,completed:0,
       baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,unpricedCompleted:0,
+      delayBonusHuf:null,complianceBonusHuf:null,missingDelayBonus:0,missingComplianceBonus:0,
       tipHuf:null,missingTips:0,types:new Map(),activeAdvance:false,bonus:0,malus:0,items:[],adjustments:[]});
     const row=couriers.get(keyId);
     if(!row.courierName&&name)row.courierName=key(name);
@@ -1326,6 +1373,10 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     row.total++;
     if(route.completed){
       row.completed++;
+      if(route.delayBonusHuf==null)row.missingDelayBonus++;
+      else row.delayBonusHuf=(row.delayBonusHuf??0)+route.delayBonusHuf;
+      if(route.complianceBonusHuf==null)row.missingComplianceBonus++;
+      else row.complianceBonusHuf=(row.complianceBonusHuf??0)+route.complianceBonusHuf;
       if(route.netBaseFeeHuf!=null){
         row.baseFeeHuf=(row.baseFeeHuf??0)+route.baseFeeHuf;
         row.vehicleUsageFeeHuf=(row.vehicleUsageFeeHuf??0)+route.vehicleUsageFeeHuf;
@@ -1338,6 +1389,13 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     type.total++;
     if(route.completed)type.completed++;
     row.types.set(route.routeType,type);
+  }
+  const firstRatingSource=ratings[0]?.source_spreadsheet_id;
+  for(const rating of ratings){
+    if(rating.source_spreadsheet_id!==firstRatingSource||!key(rating.courier_id))continue;
+    const row=person(rating.courier_id,rating.driver_name);
+    if(row.customerRating==null)row.customerRating=rating.average_rating;
+    row.customerRatingBonusHuf=(row.customerRatingBonusHuf??0)+money(rating.bonus_total_huf);
   }
   for(const snapshot of snapshots){
     person(snapshot.courier_id,snapshot.courier_name).items=(snapshot.items||[])
@@ -2521,6 +2579,7 @@ async function hubQualityAction(request, env, user) {
 }
 
 const invoiceWizardMethods=new Map([
+  ['/api/hub/invoice/customer-rating/excel',['POST']],
   ['/api/hub/invoice/raw',['GET']],
   ['/api/hub/invoice/raw/excel',['POST']],
   ['/api/hub/invoice/raw/compare',['POST']],
@@ -3775,6 +3834,9 @@ export default {
     if(invoiceWizardMethods.has(url.pathname)){
       const access=await requireDashboardUser(request,env);
       if(access.error)return access.error;
+      if(url.pathname==='/api/hub/invoice/customer-rating/excel'&&
+        !['admin','superadmin'].includes(key(access.user.role).toLowerCase()))
+        return jsonResponse({error:'Admin jogosultság szükséges.'},403);
       return hubInvoiceWizard(request,url,env,access.user);
     }
 

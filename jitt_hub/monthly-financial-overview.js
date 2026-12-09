@@ -18,11 +18,106 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
   ]);
   const amount = value => value == null ? '—' : huf(value);
   const rate = (day, value) => day < '2026-11-01' ? '—' : value == null ? 'Ellenőrizendő' : amount(value);
+  const bonus = (value, missing = 0) => (value == null ? 'Ellenőrizendő' : amount(value)) +
+    (missing ? `<small>${missing} kifutott túra ellenőrizendő</small>` : '');
   let selectedMonth = '';
   let view = 'routes';
   let rows = [];
   let page = 0;
   let request = 0;
+  const headers = [...courierBody.closest('table').tHead.rows[0].cells];
+  const columnOrder = headers.map((_, index) => index);
+  const sortValues = [
+    row => row.courierName || row.courierId, row => row.completed,
+    row => row.types.map(type => type.label).join(', '),
+    row => row.baseFeeHuf, row => row.vehicleUsageFeeHuf, row => row.netBaseFeeHuf,
+    row => row.delayBonusHuf, row => row.complianceBonusHuf, row => row.customerRating,
+    row => row.tipHuf, row => Number(row.activeAdvance), row => row.bonus, row => row.malus,
+    row => row.items.length + row.adjustments.length,
+  ];
+  let sortColumn = null;
+  let sortDirection = 1;
+  let draggedColumn = null;
+  const collator = new Intl.Collator('hu', {numeric:true});
+
+  function moveColumn(column, target) {
+    const from = columnOrder.indexOf(column);
+    if (target < 0 || target >= columnOrder.length || from === target) return;
+    columnOrder.splice(from, 1);
+    columnOrder.splice(target, 0, column);
+    headers[0].parentNode.append(...columnOrder.map(index => headers[index]));
+    render();
+  }
+
+  headers.forEach((header, index) => {
+    const button = document.createElement('button');
+    const label = header.textContent;
+    button.type = 'button';
+    button.textContent = label;
+    button.title = 'Kattintás: rendezés. Húzás vagy Alt + nyílbillentyű: oszlop áthelyezése.';
+    header.replaceChildren(button);
+    header.draggable = true;
+    button.onclick = () => {
+      sortDirection = sortColumn === index ? -sortDirection : 1;
+      sortColumn = index;
+      headers.forEach((cell, column) => {
+        cell.removeAttribute('aria-sort');
+        cell.firstChild.textContent = sortValues[column].label;
+      });
+      header.setAttribute('aria-sort', sortDirection === 1 ? 'ascending' : 'descending');
+      button.textContent = label + (sortDirection === 1 ? ' ↑' : ' ↓');
+      page = 0;
+      render();
+    };
+    sortValues[index].label = label;
+    button.onkeydown = event => {
+      if (!event.altKey || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      moveColumn(index, columnOrder.indexOf(index) + (event.key === 'ArrowLeft' ? -1 : 1));
+      button.focus();
+    };
+    header.ondragstart = event => {
+      draggedColumn = index;
+      event.dataTransfer.setData('text/plain', label);
+      event.dataTransfer.effectAllowed = 'move';
+    };
+    header.ondragend = () => { draggedColumn = null; };
+    header.ondragover = event => { if (draggedColumn != null) event.preventDefault(); };
+    header.ondrop = event => {
+      if (draggedColumn == null) return;
+      event.preventDefault();
+      moveColumn(draggedColumn, columnOrder.indexOf(index));
+      draggedColumn = null;
+    };
+  });
+
+  const ratingDialog = panel.querySelector('[data-rating-dialog]');
+  const ratingForm = ratingDialog.querySelector('form');
+  const ratingStatus = ratingDialog.querySelector('[role="status"]');
+  panel.querySelector('[data-rating-open]').onclick = () => {
+    ratingForm.reset();
+    ratingForm.elements.month.value = month.value;
+    ratingStatus.textContent = '';
+    ratingDialog.showModal();
+  };
+  ratingDialog.querySelector('[data-rating-close]').onclick = () => ratingDialog.close();
+  ratingForm.onsubmit = async event => {
+    event.preventDefault();
+    const submit = ratingForm.querySelector('[type="submit"]');
+    submit.disabled = true;
+    ratingStatus.textContent = 'Feltöltés…';
+    try {
+      const result = await api('/api/hub/invoice/customer-rating/excel',{
+        method:'POST', headers:{accept:'application/json'}, body:new FormData(ratingForm),
+      });
+      ratingStatus.textContent = `${result.count} értékelési sor mentve (${result.month}).`;
+      if (view === 'couriers' && month.value === result.month) await load();
+    } catch (error) {
+      ratingStatus.textContent = error.message;
+    } finally {
+      submit.disabled = false;
+    }
+  };
 
   function courierRow(row) {
     const types = row.types.map(type => `<div>${esc(type.label)} · ${type.completed}/${type.total}</div>`).join('');
@@ -33,6 +128,8 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       <td>${row.completed} / ${row.total}</td><td>${types||'—'}</td>
       <td>${amount(row.baseFeeHuf)}</td><td>${amount(row.vehicleUsageFeeHuf)}</td>
       <td>${amount(row.netBaseFeeHuf)}${row.unpricedCompleted ? `<small>${row.unpricedCompleted} kifutott túra ellenőrizendő</small>` : ''}</td>
+      <td>${bonus(row.delayBonusHuf, row.missingDelayBonus)}</td><td>${bonus(row.complianceBonusHuf, row.missingComplianceBonus)}</td>
+      <td>${row.customerRating == null ? '—' : esc(Number(row.customerRating).toLocaleString('hu-HU',{maximumFractionDigits:3}))}${row.customerRatingBonusHuf == null ? '' : `<small>${amount(row.customerRatingBonusHuf)} bónusz</small>`}</td>
       <td>${amount(row.tipHuf)}${row.missingTips ? `<small>${row.missingTips} túra borravalóadat nélkül</small>` : ''}</td>
       <td>${row.activeAdvance?'Van':'Nincs'}</td><td>${amount(row.bonus)}</td><td>${amount(row.malus)}</td><td>${details}</td></tr>`;
   }
@@ -42,12 +139,24 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     const visible = rows.filter(row =>
       (view === 'couriers' || !warehouse.value || row.warehouse === warehouse.value) &&
       (!query || `${row.courierName} ${row.courierId}`.toLocaleLowerCase('hu').includes(query)));
+    if (view === 'couriers' && sortColumn != null) visible.sort((a,b) => {
+      const value = sortValues[sortColumn];
+      const first = value(a), second = value(b);
+      if (first == null || second == null) return Number(first == null) - Number(second == null);
+      return sortDirection * (typeof first === 'number' ? first - second : collator.compare(first,second));
+    });
     const pageSize = pageSizeSelect.value === 'all' ? Math.max(1, visible.length) : Number(pageSizeSelect.value);
     page = Math.min(page, Math.max(0, Math.ceil(visible.length/pageSize)-1));
     const pageRows = visible.slice(page*pageSize,(page+1)*pageSize);
-    if (view === 'couriers') courierBody.innerHTML = pageRows.map(courierRow).join('');
+    if (view === 'couriers') {
+      courierBody.innerHTML = pageRows.map(courierRow).join('');
+      for (const row of courierBody.rows) {
+        const cells = [...row.cells];
+        row.append(...columnOrder.map(index => cells[index]));
+      }
+    }
     else body.innerHTML = pageRows.map(row =>
-      `<tr><td>${esc(row.day)}</td><td>${esc(row.warehouse)}</td><td><strong>${esc(row.courierName || row.courierId)}</strong>${row.courierName && row.courierId ? `<small>#${esc(row.courierId)}</small>` : ''}</td><td>${esc(row.routeId)}</td><td>${esc(row.pricingRouteType || row.routeType)}</td><td>${esc(row.vehiclePlate || '—')}</td><td>${esc(row.vehicleModel || '—')}</td><td>${esc(row.vehicleFleet || '—')}</td><td>${esc(vehicleSizes.get(row.vehicleSize) || row.vehicleSize || '—')}</td><td>${esc(row.fridgeType || '—')}</td><td>${esc(row.fridgeCapacity ?? '—')}</td><td>${amount(row.tipHuf)}</td><td>${rate(row.day, row.baseFeeHuf)}</td><td>${rate(row.day, row.vehicleUsageFeeHuf)}</td><td>${rate(row.day, row.netBaseFeeHuf)}</td></tr>`).join('');
+      `<tr><td>${esc(row.day)}</td><td>${esc(row.warehouse)}</td><td><strong>${esc(row.courierName || row.courierId)}</strong>${row.courierName && row.courierId ? `<small>#${esc(row.courierId)}</small>` : ''}</td><td>${esc(row.routeId)}</td><td>${esc(row.pricingRouteType || row.routeType)}</td><td>${esc(row.vehiclePlate || '—')}</td><td>${esc(row.vehicleModel || '—')}</td><td>${esc(row.vehicleFleet || '—')}</td><td>${esc(vehicleSizes.get(row.vehicleSize) || row.vehicleSize || '—')}</td><td>${esc(row.fridgeType || '—')}</td><td>${esc(row.fridgeCapacity ?? '—')}</td><td>${amount(row.tipHuf)}</td><td>${rate(row.day, row.baseFeeHuf)}</td><td>${rate(row.day, row.vehicleUsageFeeHuf)}</td><td>${rate(row.day, row.netBaseFeeHuf)}</td><td>${bonus(row.delayBonusHuf)}</td><td>${bonus(row.complianceBonusHuf)}</td></tr>`).join('');
     previous.disabled = page === 0;
     next.disabled = (page+1)*pageSize >= visible.length;
     panel.querySelector('[data-financial-count]').textContent = visible.length
@@ -121,6 +230,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     page = 0;
     refresh.disabled = false;
     status.textContent = '';
+    ratingDialog.close();
     body.replaceChildren();
     courierBody.replaceChildren();
     render();
