@@ -1,4 +1,5 @@
 function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
+  const sourceSelect = panel.querySelector('[name="financial-source"]');
   const month = panel.querySelector('[name="financial-month"]');
   const warehouse = panel.querySelector('[name="financial-warehouse"]');
   const search = panel.querySelector('[name="financial-courier"]');
@@ -34,7 +35,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     row => row.delayBonusHuf, row => row.complianceBonusHuf, row => row.customerRatingBonusHuf,
     row => row.tipHuf, row => row.activeAdvanceHuf, row => row.bonus, row => row.malus,
     row => row.atmEffectHuf, row => row.extraBonusHuf, row => row.finalAmountHuf,
-    row => row.items.length + row.adjustments.length,
+    row => row.items.length + row.adjustments.length, row => row.source,
   ];
   const totalCells = headers.map(() => {
     const total = document.createElement('small');
@@ -154,7 +155,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       <td>${amount(row.tipHuf)}${row.missingTips ? `<small>${row.missingTips} túra borravalóadat nélkül</small>` : ''}</td>
       <td>${amount(row.activeAdvanceHuf ?? 0)}</td><td>${amount(row.bonus)}</td><td>${amount(row.malus)}</td>
       <td>${amount(row.atmEffectHuf)}</td><td>${amount(row.extraBonusHuf)}</td>
-      <td>${row.finalAmountHuf == null ? 'Ellenőrizendő' : amount(row.finalAmountHuf)}</td><td>${details}</td></tr>`;
+      <td>${row.finalAmountHuf == null ? 'Ellenőrizendő' : amount(row.finalAmountHuf)}</td><td>${details}</td><td>${esc(row.source)}</td></tr>`;
   }
 
   function render() {
@@ -168,7 +169,15 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       const known = visible.filter(row => getValue(row) != null);
       const total = known.reduce((sum, row) => sum + Number(getValue(row)), 0);
       const missing = visible.length - known.length;
-      cell.textContent = (visible.length && !known.length ? '—' : amount(total)) +
+      if (sourceSelect.value === 'both') {
+        cell.textContent = ['API','Excel'].map(source => {
+          const selected = visible.filter(row => row.source === source);
+          const priced = selected.filter(row => getValue(row) != null);
+          const sum = priced.reduce((value, row) => value + Number(getValue(row)), 0);
+          return source + ' ' + (selected.length && !priced.length ? '—' : amount(sum)) +
+            (selected.length > priced.length ? ` · ${selected.length - priced.length} hiányos` : '');
+        }).join(' / ');
+      } else cell.textContent = (visible.length && !known.length ? '—' : amount(total)) +
         (index === 8 ? ' bónusz' : '') + (missing ? ` · ${missing} hiányos` : '');
     });
     if (view === 'couriers' && sortColumn != null) visible.sort((a,b) => {
@@ -188,7 +197,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       }
     }
     else body.innerHTML = pageRows.map(row =>
-      `<tr><td>${esc(row.day)}</td><td>${esc(row.warehouse)}</td><td><strong>${esc(row.courierName || row.courierId)}</strong>${row.courierName && row.courierId ? `<small>#${esc(row.courierId)}</small>` : ''}</td><td>${esc(row.routeId)}</td><td>${esc(row.pricingRouteType || row.routeType)}</td><td>${esc(row.vehiclePlate || '—')}</td><td>${esc(row.vehicleModel || '—')}</td><td>${esc(row.vehicleFleet || '—')}</td><td>${esc(vehicleSizes.get(row.vehicleSize) || row.vehicleSize || '—')}</td><td>${esc(row.fridgeType || '—')}</td><td>${esc(row.fridgeCapacity ?? '—')}</td><td>${amount(row.tipHuf)}</td><td>${rate(row.day, row.baseFeeHuf)}</td><td>${rate(row.day, row.vehicleUsageFeeHuf)}</td><td>${rate(row.day, row.netBaseFeeHuf)}</td><td>${bonus(row.delayBonusHuf)}</td><td>${bonus(row.complianceBonusHuf)}</td></tr>`).join('');
+      `<tr><td>${esc(row.day)}</td><td>${esc(row.warehouse)}</td><td><strong>${esc(row.courierName || row.courierId)}</strong>${row.courierName && row.courierId ? `<small>#${esc(row.courierId)}</small>` : ''}</td><td>${esc(row.routeId)}</td><td>${esc(row.pricingRouteType || row.routeType)}</td><td>${esc(row.vehiclePlate || '—')}</td><td>${esc(row.vehicleModel || '—')}</td><td>${esc(row.vehicleFleet || '—')}</td><td>${esc(vehicleSizes.get(row.vehicleSize) || row.vehicleSize || '—')}</td><td>${esc(row.fridgeType || '—')}</td><td>${esc(row.fridgeCapacity ?? '—')}</td><td>${amount(row.tipHuf)}</td><td>${rate(row.day, row.baseFeeHuf)}</td><td>${rate(row.day, row.vehicleUsageFeeHuf)}</td><td>${rate(row.day, row.netBaseFeeHuf)}</td><td>${bonus(row.delayBonusHuf)}</td><td>${bonus(row.complianceBonusHuf)}</td><td>${esc(row.source)}</td></tr>`).join('');
     previous.disabled = page === 0;
     next.disabled = (page+1)*pageSize >= visible.length;
     panel.querySelector('[data-financial-count]').textContent = visible.length
@@ -208,7 +217,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     refresh.disabled = true;
     status.textContent = 'Betöltés…';
     try {
-      const result = await api('/api/monthly-financial-overview?'+new URLSearchParams({month:month.value,view}));
+      const result = await api('/api/monthly-financial-overview?'+new URLSearchParams({month:month.value,view,source:sourceSelect.value}));
       if (id !== request) return;
       rows = result.rows;
       render();
@@ -231,7 +240,17 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       month:month.value, tab:'finance', backLabel:'Vissza a havi pénzügyi összesítőhöz',
     });
   });
-  month.onchange = load;
+  function updateSourceLabels() {
+    const label = month.value >= '2026-11' ? 'Cím alapú bónusz' : 'Szerződésen kívüli bónusz';
+    const button = panel.querySelector('[data-monthly-upload="extra-bonus"]');
+    button.textContent = label + ' feltöltése';
+    const index = 14;
+    sortValues[index].label = label;
+    headers[index].querySelector('button').textContent = label +
+      (sortColumn === index ? (sortDirection === 1 ? ' ↑' : ' ↓') : '');
+  }
+  month.onchange = () => { updateSourceLabels(); load(); };
+  sourceSelect.onchange = () => { rows = []; page = 0; render(); load(); };
   refresh.onclick = load;
   let refreshJob = null;
   let refreshPoll = null;
@@ -297,6 +316,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       const [year,index] = current.split('-').map(Number);
       month.value = new Date(Date.UTC(year,index-2,1)).toISOString().slice(0,7);
     }
+    updateSourceLabels();
     return load();
   };
   open.clear = () => {

@@ -1243,11 +1243,69 @@ function monthlyRouteQualityBonus(route, feeTypes, rules, day, dayType, routeTyp
   return ['fixed','per_route'].includes(rule.calculation_unit)?Number(rule.courier_amount_huf):null;
 }
 
-async function monthlyFinancialOverview(env,month,summary=false) {
+async function monthlyExcelRoutes(env, first, next) {
+  const filter={and:`(route_date.gte.${first},route_date.lt.${next})`,
+    source_sheet:'not.ilike.API financial overview*'};
+  const [latest]=await supabaseFetch(env,SETTLEMENT_SCHEMA,'jit_row',{
+    ...filter,select:'session_id,created_at',order:'created_at.desc,id.desc',limit:1,
+  });
+  if(!latest)return {rows:[],updatedAt:null};
+  const records=await supabaseFetch(env,SETTLEMENT_SCHEMA,'jit_row',{
+    ...filter,session_id:'eq.'+latest.session_id,is_route_primary:'eq.true',
+    select:'*',order:'route_date.asc,id.asc',limit:30000,
+  });
+  const master=await supabaseFetch(env,PUBLIC_SCHEMA,'courier_master',{
+    select:'courier_id,courier_name',order:'courier_id.asc',limit:10000,
+  });
+  const nameKey=value=>key(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+    .replace(/\b\d{3,6}\b/g,'').split(/\s+/).filter(Boolean).sort().join(' ');
+  const identities=new Map();
+  for(const person of master){
+    const name=nameKey(person.courier_name);
+    if(identities.has(name)&&identities.get(name)!==key(person.courier_id))identities.set(name,null);
+    else if(!identities.has(name))identities.set(name,key(person.courier_id));
+  }
+  if(records.length===30000)throw new Error('Excel route limit exceeded');
+  const number=value=>{
+    if(value==null||key(value)==='')return null;
+    const parsed=Number(String(value).replace(/\s|Ft/gi,'').replace(',','.'));
+    return Number.isFinite(parsed)?parsed:null;
+  };
+  const rows=[];
+  for(const record of records){
+    if(/(?:^|[\W_])no(?:$|[\W_])/i.test(record.source_sheet||''))continue;
+    const data=courier360Json(record.normalized_data)??{};
+    const courierId=key(record.courier_id||data.courier_id||data['Courier ID']||
+      /(?:^|\D)(\d{4,6})(?!\d)/.exec(data.Driver||'')?.[1]||identities.get(nameKey(data.Driver||data.driver_name)));
+    if(!courierId)continue;
+    const base=number(data['Fixed Base Rate']??data['Fixed Rate']??data.fixed_rate_huf);
+    const fee=number(data['Vehicle Fee']??data.vehicle_fee);
+    const usage=fee==null?null:Math.abs(fee);
+    rows.push({
+      source:'Excel',day:record.route_date,warehouse:key(data.Location||data.warehouse_code),
+      courierId,courierName:key(record.driver_name||data.Driver||data.driver_name),
+      routeId:key(record.route_unique_id||data['Route Unique ID']||data.route_unique_id||record.id),
+      routeType:key(data['Route Type']||data.route_type)||'Ismeretlen',
+      pricingRouteType:monthlyPricingRouteType(data['Route Type']||data.route_type),
+      vehiclePlate:key(data['License Plate']||data.vehicle_plate),
+      baseFeeHuf:base,vehicleUsageFeeHuf:usage,
+      netBaseFeeHuf:base!=null&&usage!=null?base-usage:null,
+      tipHuf:record.courier_tip_huf==null?null:number(record.courier_tip_huf),
+      delayBonusHuf:number(record.courier_delay_bonus_huf),
+      complianceBonusHuf:number(record.courier_compliance_bonus_huf),completed:true,
+    });
+  }
+  return {rows,updatedAt:latest.created_at};
+}
+
+async function monthlyFinancialOverview(env,month,summary=false,selectedSource='api') {
   const [year,number]=month.split('-').map(Number);
   const first=month+'-01';
   const next=new Date(Date.UTC(year,number,1)).toISOString().slice(0,10);
   const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+  const excel=selectedSource!=='api'?await monthlyExcelRoutes(source,first,next):null;
+  if(selectedSource==='excel')return jsonResponse({month,updatedAt:excel.updatedAt,rows:summary?
+    (await monthlyFinancialCouriers(source,first,next,excel.rows)).map(row=>({...row,source:'Excel'})):excel.rows});
   const read=(table,params)=>supabaseFetch(source,PUBLIC_SCHEMA,table,params);
   const period={year:'eq.'+year,month:'eq.'+number,dsp_id:'eq.8'};
   const rulePeriod={is_active:'eq.true',deleted_at:'is.null',valid_from:'lt.'+next,or:`(valid_to.is.null,valid_to.gte.${first})`};
@@ -1341,8 +1399,13 @@ async function monthlyFinancialOverview(env,month,summary=false) {
       }
     }
   }
-  const routes=[...rows.values()];
-  if(summary)return jsonResponse({month,updatedAt,rows:await monthlyFinancialCouriers(source,first,next,routes)});
+  const routes=[...rows.values()].map(row=>({...row,source:'API'}));
+  if(summary){
+    const apiRows=(await monthlyFinancialCouriers(source,first,next,routes)).map(row=>({...row,source:'API'}));
+    const excelRows=excel?(await monthlyFinancialCouriers(source,first,next,excel.rows)).map(row=>({...row,source:'Excel'})):[];
+    return jsonResponse({month,updatedAt,rows:[...apiRows,...excelRows]});
+  }
+  if(excel)routes.push(...excel.rows);
   return jsonResponse({month,updatedAt,rows:routes.sort((a,b)=>a.day.localeCompare(b.day)||a.warehouse.localeCompare(b.warehouse)||a.courierName.localeCompare(b.courierName,'hu')||a.routeId.localeCompare(b.routeId))});
 }
 
@@ -3870,7 +3933,9 @@ export default {
       if(access.error)return access.error;
       const month=url.searchParams.get('month')||'';
       if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen hónap.'},400);
-      try{return await monthlyFinancialOverview(env,month,url.searchParams.get('view')==='couriers')}
+      const selectedSource=url.searchParams.get('source')||'api';
+      if(!['api','excel','both'].includes(selectedSource))return jsonResponse({error:'Érvénytelen adatforrás.'},400);
+      try{return await monthlyFinancialOverview(env,month,url.searchParams.get('view')==='couriers',selectedSource)}
       catch(error){
         const sourceError=/^(?:public|settlement)\.([a-z0-9_]+): HTTP (\d{3})\b/.exec(error?.message||'');
         console.warn('Monthly financial overview failed',month,sourceError?.[1]||error?.name||'Error',sourceError?.[2]||'');
