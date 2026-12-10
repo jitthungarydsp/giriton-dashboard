@@ -24,7 +24,7 @@ from resources.pwa_invoice_database import invoice_database
 from resources.pwa_invoice_phase2 import compare_workbooks, delete_sources, get_working, select_working
 from resources.pwa_invoice_raw import MAX_FILE_BYTES, RawImportError, list_workbooks, save_workbook
 from resources.customer_rating_import import parse_customer_rating_excel_v2, save_customer_rating_upload
-from resources.customer_rating_import import _normalized_field_key, _courier_id_key, parse_huf_value
+from resources.customer_rating_import import _normalized_field_key, _courier_id_key, _courier_match_key, parse_huf_value
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -191,30 +191,56 @@ def import_monthly_finance_items(content, filename, month, kind, actor):
         sheets = {"CSV": pd.read_csv(BytesIO(content), sep=None, engine="python")}
     else:
         sheets = pd.read_excel(BytesIO(content), sheet_name=None)
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    names = defaultdict(set)
+    for offset in range(0, 10000, 500):
+        people = (db.table("courier_master").select("courier_id,courier_name")
+                  .order("courier_id").range(offset, offset + 499).execute().data)
+        for person in people:
+            courier = _courier_id_key(person["courier_id"])
+            names[_courier_match_key(person["courier_name"])].add(courier)
+        if len(people) < 500:
+            break
+    else:
+        raise ValueError("A futártörzs lekérdezése túllépte a feldolgozási határt.")
     amounts = defaultdict(float)
+    unmatched = []
     aliases = {"atm": {"atm", "atmhatas", "atmlevonas", "balance", "balancehuf", "osszeg"},
-               "extra-bonus": {"bonus", "bonushuf", "bonusz", "szerzodesenkivulibonusz", "osszeg"}}
+               "extra-bonus": ["osszesen", "bonus", "bonushuf", "bonusz", "szerzodesenkivulibonusz", "osszeg"]}
     for frame in sheets.values():
         columns = {_normalized_field_key(column): column for column in frame.columns}
-        identifier = next((columns[name] for name in ["courierid", "futarid", "driverid"] if name in columns), None)
+        identifier = next((columns[name] for name in ["courierid", "futarid", "driverid", "driver", "couriername", "futarnev"] if name in columns), None)
         amount = next((columns[name] for name in aliases[kind] if name in columns), None)
         if identifier is None or amount is None:
             continue
         period = next((columns[name] for name in ["honap", "billingmonth", "elszamolasihonap"] if name in columns), None)
         for _, row in frame.iterrows():
+            if pd.isna(row[identifier]) or _normalized_field_key(row[identifier]) in {"osszesen", "total", "grandtotal"}:
+                continue
             if period is not None:
                 parsed = pd.to_datetime(str(row[period]), errors="coerce")
                 if pd.isna(parsed) or parsed.strftime("%Y-%m") != month:
                     continue
             courier = _courier_id_key(row[identifier])
             if not courier.isdigit():
-                raise ValueError("Hiányzó vagy hibás futárazonosító.")
+                matches = names.get(_courier_match_key(row[identifier]), set())
+                if not matches:
+                    tokens = set(_courier_match_key(row[identifier]).split())
+                    if len(tokens) >= 2:
+                        matches = set().union(*(ids for name, ids in names.items()
+                                               if tokens.issubset(set(name.split()))))
+                courier = next(iter(matches)) if len(matches) == 1 else ""
+            if not courier.isdigit():
+                unmatched.append(str(row[identifier]).strip())
+                continue
             if pd.isna(row[amount]) or not re.search(r"\d", str(row[amount])):
                 raise ValueError(f"Hiányzó vagy hibás összeg a futárnál: {courier}")
             value = parse_huf_value(row[amount])
             if not math.isfinite(value):
                 raise ValueError("Az összeg nem véges szám.")
             amounts[courier] += abs(value) if kind == "atm" else value
+    if unmatched:
+        raise ValueError("Nem azonosítható egyértelműen a futártörzsből: " + ", ".join(sorted(set(unmatched))[:15]))
     if not amounts:
         raise ValueError("Nem található adat. Szükséges oszlopok: courier_id és összeg. A hónap opcionális.")
     if kind == "extra-bonus" and any(value < 0 for value in amounts.values()):
@@ -233,7 +259,6 @@ def import_monthly_finance_items(content, filename, month, kind, actor):
     } for courier, value in amounts.items()]
     if len(records) > 2000:
         raise ValueError("Legfeljebb 2000 futár tölthető fel egyszerre.")
-    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     db.schema("settlement").table("courier_settlement_adjustment").upsert(records, on_conflict="id").execute()
     return {"count": len(records), "month": month}
 
