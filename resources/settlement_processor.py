@@ -874,6 +874,18 @@ def _process_sheet(
     list[dict[str, Any]],
 ]:
     """Analyze one sheet and build its persistence payload."""
+    from resources.settlement_sheet_policy import excluded_from_settlement
+
+    if excluded_from_settlement(sheet_name):
+        return (
+            SheetProcessingReport(
+                sheet_name=sheet_name, detected_type=None, header_row=None,
+                confidence=None, total_rows=len(source_rows), accepted_rows=0,
+                rejected_rows=0, status="unknown",
+                details={"excluded": True, "reason": "NO jelölésű munkalap"},
+            ),
+            [], None, [],
+        )
 
     analysis = analyze_and_parse_sheet(sheet_name, source_rows)
     parsed = analysis.parsed_sheet

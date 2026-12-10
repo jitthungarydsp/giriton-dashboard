@@ -4180,6 +4180,8 @@ def render_devtest_finance_snapshot_view(
         )
 
     def render_card(label: str, value: float, value_kind: str, css_class: str, note: str) -> str:
+        from resources.settlement_sheet_policy import settlement_bonus_card_label
+        display_label = settlement_bonus_card_label(label, period_start)
         if value_kind == "count":
             value_text = f"{int(value):,}".replace(",", " ")
         elif value_kind == "text":
@@ -4190,7 +4192,7 @@ def render_devtest_finance_snapshot_view(
         note_html = f'<div class="finance-kpi-note">{html.escape(note)}</div>' if note else ""
         card = (
             f'<div class="finance-kpi {css_class}">'
-            f'<div class="finance-kpi-label">{html.escape(label)}</div>'
+            f'<div class="finance-kpi-label">{html.escape(display_label)}</div>'
             f'<div class="finance-kpi-value">{html.escape(value_text)}</div>'
             f"{note_html}"
             "</div>"
@@ -12762,6 +12764,9 @@ def _load_imported_table_rows(table_names: tuple[str, ...], session_id: str) -> 
         except BaseException:
             continue
         for row in table_rows:
+            from resources.settlement_sheet_policy import excluded_from_settlement
+            if excluded_from_settlement(row.get("source_sheet") or row.get("worksheet_name") or row.get("sheet_name")):
+                continue
             try:
                 signature = json.dumps(row, sort_keys=True, default=str)
             except TypeError:
@@ -19026,10 +19031,12 @@ def render_courier_detail_page() -> None:
         }
 
         def render_finance_kpi(label: str, value: str, css_class: str, note: str = "") -> str:
+            from resources.settlement_sheet_policy import settlement_bonus_card_label
+            display_label = settlement_bonus_card_label(label, period_start)
             note_html = f'<div class="finance-kpi-note">{html.escape(note)}</div>' if note else ""
             card = (
                 f'<div class="finance-kpi {css_class}">'
-                f'<div class="finance-kpi-label">{html.escape(label)}</div>'
+                f'<div class="finance-kpi-label">{html.escape(display_label)}</div>'
                 f'<div class="finance-kpi-value">{html.escape(value)}</div>'
                 f"{note_html}"
                 "</div>"
