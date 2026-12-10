@@ -159,6 +159,9 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
   }
 
   function render() {
+    for (const button of panel.querySelectorAll('[data-monthly-upload], [data-financial-full-refresh]')) {
+      button.hidden = sourceSelect.value === 'excel';
+    }
     const query = search.value.trim().toLocaleLowerCase('hu');
     const visible = rows.filter(row =>
       (view === 'couriers' || !warehouse.value || row.warehouse === warehouse.value) &&

@@ -1305,7 +1305,7 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
   const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
   const excel=selectedSource!=='api'?await monthlyExcelRoutes(source,first,next):null;
   if(selectedSource==='excel')return jsonResponse({month,updatedAt:excel.updatedAt,rows:summary?
-    (await monthlyFinancialCouriers(source,first,next,excel.rows)).map(row=>({...row,source:'Excel'})):excel.rows});
+    (await monthlyFinancialCouriers(source,first,next,excel.rows,'excel')).map(row=>({...row,source:'Excel'})):excel.rows});
   const read=(table,params)=>supabaseFetch(source,PUBLIC_SCHEMA,table,params);
   const period={year:'eq.'+year,month:'eq.'+number,dsp_id:'eq.8'};
   const rulePeriod={is_active:'eq.true',deleted_at:'is.null',valid_from:'lt.'+next,or:`(valid_to.is.null,valid_to.gte.${first})`};
@@ -1402,14 +1402,15 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
   const routes=[...rows.values()].map(row=>({...row,source:'API'}));
   if(summary){
     const apiRows=(await monthlyFinancialCouriers(source,first,next,routes)).map(row=>({...row,source:'API'}));
-    const excelRows=excel?(await monthlyFinancialCouriers(source,first,next,excel.rows)).map(row=>({...row,source:'Excel'})):[];
+    const excelRows=excel?(await monthlyFinancialCouriers(source,first,next,excel.rows,'excel')).map(row=>({...row,source:'Excel'})):[];
     return jsonResponse({month,updatedAt,rows:[...apiRows,...excelRows]});
   }
   if(excel)routes.push(...excel.rows);
   return jsonResponse({month,updatedAt,rows:routes.sort((a,b)=>a.day.localeCompare(b.day)||a.warehouse.localeCompare(b.warehouse)||a.courierName.localeCompare(b.courierName,'hu')||a.routeId.localeCompare(b.routeId))});
 }
 
-async function monthlyFinancialCouriers(env,first,next,routes) {
+async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api') {
+  const excelMode=sourceMode==='excel';
   const read=(table,params)=>supabaseFetch(env,SETTLEMENT_SCHEMA,table,{order:'id.asc',limit:30000,...params});
   const [snapshots,adjustments,plans,requests,ratings,installments]=await Promise.all([
     loadLatestFinanceSnapshots(env,first),
@@ -1429,7 +1430,7 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     if(!couriers.has(keyId))couriers.set(keyId,{courierId:keyId,courierName:key(name),total:0,completed:0,
       baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,unpricedCompleted:0,
       delayBonusHuf:null,complianceBonusHuf:null,missingDelayBonus:0,missingComplianceBonus:0,
-      atmEffectHuf:0,extraBonusHuf:0,deviceFeeHuf:0,otherEffectHuf:0,
+      atmEffectHuf:excelMode?null:0,extraBonusHuf:excelMode?null:0,deviceFeeHuf:excelMode?null:0,otherEffectHuf:0,
       tipHuf:null,missingTips:0,types:new Map(),activeAdvance:false,activeAdvanceHuf:0,bonus:0,malus:0,items:[],adjustments:[]});
     const row=couriers.get(keyId);
     if(!row.courierName&&name)row.courierName=key(name);
@@ -1466,11 +1467,14 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
   }
   for(const snapshot of snapshots){
     person(snapshot.courier_id,snapshot.courier_name).items=(snapshot.items||[])
-      .filter(item=>item.section==='finance'&&item.amount_kind==='huf')
+      .filter(item=>item.section==='finance'&&item.amount_kind==='huf'&&
+        (!excelMode||!['atm_effect','address_bonus_kifli','device_fee','vehicle_fee','base','tip','delay_bonus','compliance_bonus'].includes(item.item_key)))
       .sort((a,b)=>Number(a.display_order)-Number(b.display_order))
       .map(item=>({key:item.item_key,label:key(item.item_label||item.item_key),amount:item.amount_value==null?null:money(item.amount_value)}));
   }
   for(const entry of adjustments){
+    if(excelMode&&(entry.adjustment_type==='atm_deduction'||
+      /^hub_monthly_upload:(atm|extra-bonus|device-fee):/.test(key(entry.source_key))))continue;
     const row=person(entry.courier_id);
     const amount=money(entry.amount_huf);
     const routeAdjustment=key(entry.source_key).startsWith('google_bonus_malus:');
@@ -1510,10 +1514,10 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     for(const item of row.items){
       if(['reserve','insurance_fee'].includes(item.key))row.otherEffectHuf-=Math.abs(item.amount||0);
       if(['reserve_payment_credit','reserve_deduction_credit','previous_excel_balance'].includes(item.key))row.otherEffectHuf+=item.amount||0;
-      if(item.key==='atm_effect'&&!hasUploadedAtm)row.atmEffectHuf=-Math.abs(item.amount||0);
-      if(item.key==='address_bonus_kifli'&&!hasUploadedBonus)row.extraBonusHuf=item.amount||0;
+      if(!excelMode&&item.key==='atm_effect'&&!hasUploadedAtm)row.atmEffectHuf=-Math.abs(item.amount||0);
+      if(!excelMode&&item.key==='address_bonus_kifli'&&!hasUploadedBonus)row.extraBonusHuf=item.amount||0;
     }
-    const incomplete=row.unpricedCompleted>0||row.missingDelayBonus>0||row.missingComplianceBonus>0||row.netBaseFeeHuf==null;
+    const incomplete=(excelMode&&(row.atmEffectHuf==null||row.extraBonusHuf==null||row.deviceFeeHuf==null))||row.unpricedCompleted>0||row.missingDelayBonus>0||row.missingComplianceBonus>0||row.netBaseFeeHuf==null;
     row.finalAmountHuf=incomplete?null:row.netBaseFeeHuf+(row.delayBonusHuf||0)+(row.complianceBonusHuf||0)+
       (row.customerRatingBonusHuf||0)+(row.tipHuf||0)+row.bonus-row.malus-row.activeAdvanceHuf+
       row.atmEffectHuf+row.extraBonusHuf+row.otherEffectHuf-row.deviceFeeHuf;
