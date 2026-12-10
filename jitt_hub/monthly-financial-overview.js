@@ -31,7 +31,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     row => row.courierName || row.courierId, row => row.completed,
     row => row.types.map(type => type.label).join(', '),
     row => row.baseFeeHuf, row => row.vehicleUsageFeeHuf, row => row.netBaseFeeHuf,
-    row => row.delayBonusHuf, row => row.complianceBonusHuf, row => row.customerRating,
+    row => row.delayBonusHuf, row => row.complianceBonusHuf, row => row.customerRatingBonusHuf,
     row => row.tipHuf, row => row.activeAdvanceHuf, row => row.bonus, row => row.malus,
     row => row.atmEffectHuf, row => row.extraBonusHuf, row => row.finalAmountHuf,
     row => row.items.length + row.adjustments.length,
@@ -150,7 +150,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       <td>${amount(row.baseFeeHuf)}</td><td>${amount(row.vehicleUsageFeeHuf)}</td>
       <td>${amount(row.netBaseFeeHuf)}${row.unpricedCompleted ? `<small>${row.unpricedCompleted} kifutott túra ellenőrizendő</small>` : ''}</td>
       <td>${bonus(row.delayBonusHuf, row.missingDelayBonus)}</td><td>${bonus(row.complianceBonusHuf, row.missingComplianceBonus)}</td>
-      <td>${row.customerRating == null ? '—' : esc(Number(row.customerRating).toLocaleString('hu-HU',{maximumFractionDigits:3}))}${row.customerRatingBonusHuf == null ? '' : `<small>${amount(row.customerRatingBonusHuf)} bónusz</small>`}</td>
+      <td>${amount(row.customerRatingBonusHuf)}</td>
       <td>${amount(row.tipHuf)}${row.missingTips ? `<small>${row.missingTips} túra borravalóadat nélkül</small>` : ''}</td>
       <td>${amount(row.activeAdvanceHuf ?? 0)}</td><td>${amount(row.bonus)}</td><td>${amount(row.malus)}</td>
       <td>${amount(row.atmEffectHuf)}</td><td>${amount(row.extraBonusHuf)}</td>
