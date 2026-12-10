@@ -1429,7 +1429,7 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     if(!couriers.has(keyId))couriers.set(keyId,{courierId:keyId,courierName:key(name),total:0,completed:0,
       baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,unpricedCompleted:0,
       delayBonusHuf:null,complianceBonusHuf:null,missingDelayBonus:0,missingComplianceBonus:0,
-      atmEffectHuf:0,extraBonusHuf:0,otherEffectHuf:0,
+      atmEffectHuf:0,extraBonusHuf:0,deviceFeeHuf:0,otherEffectHuf:0,
       tipHuf:null,missingTips:0,types:new Map(),activeAdvance:false,activeAdvanceHuf:0,bonus:0,malus:0,items:[],adjustments:[]});
     const row=couriers.get(keyId);
     if(!row.courierName&&name)row.courierName=key(name);
@@ -1478,6 +1478,7 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     if(routeAdjustment&&entry.adjustment_type==='malus')row.malus+=Math.abs(amount);
     if(entry.adjustment_type==='atm_deduction')row.atmEffectHuf-=Math.abs(amount);
     else if(key(entry.source_key).startsWith('hub_monthly_upload:extra-bonus:'))row.extraBonusHuf+=amount;
+    else if(key(entry.source_key).startsWith('hub_monthly_upload:device-fee:'))row.deviceFeeHuf+=Math.abs(amount);
     else if(!routeAdjustment){
       const negative=['malus','other_expense','correction_deduction'].includes(entry.adjustment_type);
       row.otherEffectHuf+=negative?-Math.abs(amount):amount;
@@ -1515,7 +1516,7 @@ async function monthlyFinancialCouriers(env,first,next,routes) {
     const incomplete=row.unpricedCompleted>0||row.missingDelayBonus>0||row.missingComplianceBonus>0||row.netBaseFeeHuf==null;
     row.finalAmountHuf=incomplete?null:row.netBaseFeeHuf+(row.delayBonusHuf||0)+(row.complianceBonusHuf||0)+
       (row.customerRatingBonusHuf||0)+(row.tipHuf||0)+row.bonus-row.malus-row.activeAdvanceHuf+
-      row.atmEffectHuf+row.extraBonusHuf+row.otherEffectHuf;
+      row.atmEffectHuf+row.extraBonusHuf+row.otherEffectHuf-row.deviceFeeHuf;
     return {...row,types:[...row.types.values()].sort((a,b)=>a.label.localeCompare(b.label,'hu'))};
   })
     .sort((a,b)=>a.courierName.localeCompare(b.courierName,'hu')||a.courierId.localeCompare(b.courierId));

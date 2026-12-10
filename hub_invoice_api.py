@@ -185,7 +185,7 @@ async def upload_customer_rating(month: str = Form(...), excel_file: UploadFile 
 
 def import_monthly_finance_items(content, filename, month, kind, actor):
     start = date.fromisoformat(month + "-01")
-    if start.isoformat()[:7] != month or kind not in {"atm", "extra-bonus"}:
+    if start.isoformat()[:7] != month or kind not in {"atm", "extra-bonus", "device-fee"}:
         raise ValueError("Érvénytelen hónap vagy tételtípus.")
     if filename.lower().endswith(".csv"):
         sheets = {"CSV": pd.read_csv(BytesIO(content), sep=None, engine="python")}
@@ -204,9 +204,11 @@ def import_monthly_finance_items(content, filename, month, kind, actor):
     else:
         raise ValueError("A futártörzs lekérdezése túllépte a feldolgozási határt.")
     amounts = defaultdict(float)
+    device_routes = set()
     unmatched = []
     aliases = {"atm": {"atm", "atmhatas", "atmlevonas", "balance", "balancehuf", "osszeg"},
-               "extra-bonus": ["osszesen", "bonus", "bonushuf", "bonusz", "szerzodesenkivulibonusz", "osszeg"]}
+               "extra-bonus": ["osszesen", "bonus", "bonushuf", "bonusz", "szerzodesenkivulibonusz", "osszeg"],
+               "device-fee": ["mobliefee", "mobilefee", "eszkozhasznalatidij", "osszeg"]}
     for frame in sheets.values():
         columns = {_normalized_field_key(column): column for column in frame.columns}
         identifier = next((columns[name] for name in ["courierid", "futarid", "driverid", "driver", "couriername", "futarnev"] if name in columns), None)
@@ -214,6 +216,7 @@ def import_monthly_finance_items(content, filename, month, kind, actor):
         if identifier is None or amount is None:
             continue
         period = next((columns[name] for name in ["honap", "billingmonth", "elszamolasihonap"] if name in columns), None)
+        route_column = columns.get("routeuniqueid")
         for _, row in frame.iterrows():
             if pd.isna(row[identifier]) or _normalized_field_key(row[identifier]) in {"osszesen", "total", "grandtotal"}:
                 continue
@@ -238,7 +241,12 @@ def import_monthly_finance_items(content, filename, month, kind, actor):
             value = parse_huf_value(row[amount])
             if not math.isfinite(value):
                 raise ValueError("Az összeg nem véges szám.")
-            amounts[courier] += abs(value) if kind == "atm" else value
+            if kind == "device-fee" and route_column is not None:
+                route = _courier_id_key(row[route_column])
+                if not route.isdigit() or route in device_routes:
+                    raise ValueError("Hiányzó vagy ismétlődő Route Unique ID az eszközhasználati díj fájlban.")
+                device_routes.add(route)
+            amounts[courier] += abs(value) if kind in {"atm", "device-fee"} else value
     if unmatched:
         raise ValueError("Nem azonosítható egyértelműen a futártörzsből: " + ", ".join(sorted(set(unmatched))[:15]))
     if not amounts:
@@ -250,7 +258,7 @@ def import_monthly_finance_items(content, filename, month, kind, actor):
         "id": str(uuid5(NAMESPACE_URL, f"jitthub-monthly:{month}:{kind}:{courier}")),
         "session_id": None, "courier_id": courier,
         "source_key": f"hub_monthly_upload:{kind}:{month}:{courier}",
-        "adjustment_type": "atm_deduction" if kind == "atm" else "bonus",
+        "adjustment_type": {"atm": "atm_deduction", "device-fee": "other_expense", "extra-bonus": "bonus"}[kind],
         "amount_huf": value, "effective_date": start.isoformat(),
         "valid_from": start.isoformat(), "valid_to": last.isoformat(),
         "is_active": True, "deleted_at": None, "deleted_by": None,

@@ -34,7 +34,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     row => row.baseFeeHuf, row => row.vehicleUsageFeeHuf, row => row.netBaseFeeHuf,
     row => row.delayBonusHuf, row => row.complianceBonusHuf, row => row.customerRatingBonusHuf,
     row => row.tipHuf, row => row.activeAdvanceHuf, row => row.bonus, row => row.malus,
-    row => row.atmEffectHuf, row => row.extraBonusHuf, row => row.finalAmountHuf,
+    row => row.atmEffectHuf, row => row.extraBonusHuf, row => row.deviceFeeHuf, row => row.finalAmountHuf,
     row => row.items.length + row.adjustments.length, row => row.source,
   ];
   const totalCells = headers.map(() => {
@@ -64,7 +64,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     button.textContent = label;
     button.title = 'Kattintás: rendezés. Húzás vagy Alt + nyílbillentyű: oszlop áthelyezése.';
     header.replaceChildren(button);
-    if (index >= 3 && index <= 15) header.prepend(totalCells[index]);
+    if (index >= 3 && index <= 16) header.prepend(totalCells[index]);
     header.draggable = true;
     button.onclick = () => {
       sortDirection = sortColumn === index ? -sortDirection : 1;
@@ -155,7 +155,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       <td>${amount(row.tipHuf)}${row.missingTips ? `<small>${row.missingTips} túra borravalóadat nélkül</small>` : ''}</td>
       <td>${amount(row.activeAdvanceHuf ?? 0)}</td><td>${amount(row.bonus)}</td><td>${amount(row.malus)}</td>
       <td>${amount(row.atmEffectHuf)}</td><td>${amount(row.extraBonusHuf)}</td>
-      <td>${row.finalAmountHuf == null ? 'Ellenőrizendő' : amount(row.finalAmountHuf)}</td><td>${details}</td><td>${esc(row.source)}</td></tr>`;
+      <td>${amount(row.deviceFeeHuf)}</td><td>${row.finalAmountHuf == null ? 'Ellenőrizendő' : amount(row.finalAmountHuf)}</td><td>${details}</td><td>${esc(row.source)}</td></tr>`;
   }
 
   function render() {
@@ -164,7 +164,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       (view === 'couriers' || !warehouse.value || row.warehouse === warehouse.value) &&
       (!query || `${row.courierName} ${row.courierId}`.toLocaleLowerCase('hu').includes(query)));
     if (view === 'couriers') totalCells.forEach((cell, index) => {
-      if (index < 3 || index > 15) return;
+      if (index < 3 || index > 16) return;
       const getValue = index === 8 ? row => row.customerRatingBonusHuf : sortValues[index];
       const known = visible.filter(row => getValue(row) != null);
       const total = known.reduce((sum, row) => sum + Number(getValue(row)), 0);
