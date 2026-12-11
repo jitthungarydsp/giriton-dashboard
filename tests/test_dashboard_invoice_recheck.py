@@ -13,7 +13,7 @@ class InvoiceRecheckTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         tree = ast.parse((Path(__file__).resolve().parents[1] / "pwa_api.py").read_text(encoding="utf-8"))
-        names = {"latest_monthly_invoice_candidates", "read_latest_monthly_invoices", "admin_recheck_latest_monthly_invoice"}
+        names = {"latest_monthly_invoice_candidates", "read_latest_monthly_invoices", "admin_recheck_latest_monthly_invoice", "recheck_monthly_invoice_for_admin"}
         nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
         for node in nodes:
             node.decorator_list = []

@@ -41,7 +41,7 @@ const base={courierId:'1234',periodStart:'2026-10-01',profile:{courier_name:'Tes
  c.courier360Data=async()=>new Response(JSON.stringify({payment,financeSnapshot:{createdAt}}));
  let pending=[{id:'adjustment'}];
  c.supabaseFetch=async(_env,schema,table,params)=>{
-  assert.equal(schema,'settlement');assert.equal(table,'courier_settlement_adjustment');
+  assert.equal(schema,'settlement');if(table==='hub_finance_draft')return [];assert.equal(table,'courier_settlement_adjustment');
   assert.equal(params.updated_at,'gt.'+createdAt);return pending;
  };
  assert.equal((await c.courier360ClosePayment(request(body,'https://evil.test'),{},{})).status,403);

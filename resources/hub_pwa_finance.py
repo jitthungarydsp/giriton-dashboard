@@ -27,6 +27,17 @@ def hub_financial_breakdown(result,month,courier_id):
             ' · '.join(filter(None,[f"{r['quantity']} {r.get('unit','')}" if r.get('quantity') is not None else '',r.get('note') or '']))), 'quantity':r.get('quantity'),'unit':r.get('unit'),'unitAmountHuf':r.get('unitAmountHuf')} for i,r in enumerate(entries)]
     cards=[]
     def card(key,label,value,items=None,kind='huf',missing=0):
+        count_keys={'orders','routes','normal_routes','highlighted_routes','express_normal_routes','express_highlighted_routes','reserve_status'}
+        manual=[r for r in row.get('manualCardItems',[]) if r['key']==key or key=='payable' and r['key'] not in count_keys or key=='bonus_malus' and r['key'] in {'bonus','malus'} or key=='bonus' and r['key']=='bonus_malus' or key=='correction_income' and r['key']=='payable']
+        if manual:
+            delta=sum(r.get('amount') or 0 for r in manual)
+            if items is None:
+                items=[item(key,label,value-delta if value is not None else None)]
+            elif len(items)==1 and items[0].get('amountHuf')==value and key in {'customer_rating','payable'}:
+                items=[{**items[0],'amountHuf':value-delta if value is not None else None}]
+            elif not items and kind=='huf' and value is not None and value!=delta:
+                items=[item(key,label,value-delta)]
+            items=items+[{**item(str(r.get('id',key)),r['label'],r.get('amount'),r.get('note','')),'quantity':r.get('quantity'),'unit':r.get('unit','')} for r in manual]
         cards.append({'key':key,'label':label,'amountHuf':value,'amountKind':kind,
             'unavailable':value is None,'tone':'total' if key=='payable' else 'info' if kind=='count' else 'income' if (value or 0)>=0 else 'deduction',
             'items':items if items is not None else [item(key,label,value)],'missingCount':missing})
@@ -51,7 +62,7 @@ def hub_financial_breakdown(result,month,courier_id):
     card('device_fee','Eszközhasználati díj',negative(row.get('deviceFeeHuf')),usage_items('device_fee',usage.get('device') or []),missing=usage.get('missingDevice',0))
     card('salary_advance','Fizetés előleg',negative(row.get('activeAdvanceHuf')))
     for key,label,field in [('reserve','Céltartalék 10%','targetReserveHuf'),('insurance_fee','Biztosítási díj','insuranceFeeHuf'),('previous_excel_balance','Előző havi egyenleg','previousBalanceHuf')]:
-        card(key,label,row.get(field))
+        card(key,label,negative(row.get(field)) if key in {'reserve','insurance_fee'} else row.get(field))
     card('bonus','Körbónusz',row.get('bonus'),adjustment_items('bonus'))
     card('malus','Körmalusz',negative(row.get('malus')),adjustment_items('malus'))
     card('other','Egyéb tételek',(row.get('otherEffectHuf') or 0)-(row.get('correctionIncomeHuf') or 0)+(row.get('correctionDeductionHuf') or 0))

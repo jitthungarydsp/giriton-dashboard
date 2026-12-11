@@ -110,3 +110,47 @@ A `sql/hub_dashboard_finance_totals.sql` migráció egy olvasási projekciót ad
 A fő áttekintő ezen keresztül csak a legfrissebb snapshotok számszerű összegeit kapja meg,
 a teljes forrásadatok és történeti verziók betöltése nélkül. Régebbi adatbázison
 kompatibilis, kisebb mezőkészletű lekérdezést használ. Az összegek változatlanok.
+
+### Kártyatételek szerkesztése publikálás előtt
+
+Telepítéskor futtasd újra a `sql/hub_publish_finance_snapshots.sql` fájlt,
+utána a `sql/hub_finance_workbench.sql` migrációt, majd telepítsd a Workert,
+a Hub statikus fájljait és a PWA Python-kiszolgálóját. A migráció nem publikál adatot.
+
+A Futár státuszok nézetben a futár nevénél megnyitható kártyákhoz összeg,
+szöveg és érvényességi dátum adható. Az alapértelmezett dátumtartomány az
+utolsó feltöltött, aktív Hub Excel hónapjának első és utolsó napja.
+A darabszámkártyák mennyiséget, a CT-státusz szöveget módosít; ezek nem pénzügyi tételek.
+A pénzösszeg minden átfedő hónapban egyszer számít, időarányosítás nélkül.
+
+- **Mentés:** a tétel csak az admin munkapéldányába kerül. A
+  `settlement.hub_finance_draft_preview` nézet az új összegeket mutatja.
+- **Újraszámítás:** az aktuális Hub-forrásból frissíti a számítási alapot,
+  megtartja a munkapéldányhoz adott tételeket. A PWA snapshotja nem változik.
+- **Elvetés:** törli a publikálatlan munkapéldányt és a hozzá tartozó új tételeket;
+  az utolsó mentett snapshot tér vissza. Ha még nincs snapshot, ezt jelzi a felület.
+- **Mentés és Publikálás:** a munkapéldány teljes tartalmából új snapshot és
+  futárszintű megjelenítési beállítás készül egy tranzakcióban. A publikált kézi
+  tételek a következő Hub-számításokba és PWA-részletezésbe is bekerülnek.
+
+A munkapéldányt a háttérfrissítés nem publikálja. Párhuzamos szerkesztésnél
+verzióellenőrzés, közben érkező új snapshotnál újraszámítási kötelezettség védi
+az adatokat. Lezárt kifizetés nem módosítható. A korábbi TIG-, számla- és
+kifizetési folyamat a meglévő snapshotlogikát követi.
+
+A Futár 360 → Pénzügy ugyanazt a futár–hónap munkapéldányt és mentett snapshotot
+használja. A kiválasztott kártya felviteli űrlapja a jobb oldali részletező sávba
+kerül; az újraszámítás és elvetés a felső összeget is frissíti.
+
+A TIG, Számlafeltöltés, Számlaellenőrzés és Kifizetés menüpont külön nézetet nyit.
+A TIG-generálás a PWA meglévő generátorát, a feltöltés az admin számlafeltöltést,
+az ellenőrzés a legújabb havi számlák meglévő validátorát használja.
+A KP-s számla a havi elszámolás KP-s dokumentumaként kerül mentésre.
+A kifizetés rögzítése a meglévő `pwa_close_monthly_payment` tranzakcióval történik.
+
+A Worker a `/api/internal/hub-finance-workflow` PWA-végpontot rövid élettartamú,
+HMAC-aláírt kérésen keresztül éri el; feltöltésnél a fájl hash-e is az aláírás része.
+Ehhez a Hub és a PWA kiszolgáló új változatát is telepíteni kell; új secret nem kell.
+A menük megnyitása nem módosít státuszt és nem publikál. Módosító műveletnél
+ellenőrizzük a snapshotot, a munkapéldányt és a lezárást. A munkapéldány mellett
+a kifizetés lezárását az adatbázisban is tiltja a migráció.

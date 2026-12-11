@@ -4,9 +4,9 @@ function context(){
  const calls=[];
  const row={courierId:6909,courierName:'Ádám',source:'Excel',baseFeeHuf:10000,vehicleUsageFeeHuf:5000,deviceFeeHuf:300,tipHuf:1000,delayBonusHuf:500,complianceBonusHuf:500,extraBonusHuf:0,customerRatingBonusHuf:1000,activeAdvanceHuf:0,bonus:0,malus:0,finalAmountHuf:7700,bonusUpdatedAt:'2026-12-11',usageDetails:{counts:{routes:2,orders:20},vehicle:[{label:'ABC123',quantity:2,unit:'túra',amount:-5000}],device:[{label:'Mobiltelefon',quantity:1,unit:'nap',amount:-300}]}};
  const ctx={Response,JSON,Number,console,SETTLEMENT_SCHEMA:'settlement',cleanEnv:v=>v,
-  supabaseFetch:async()=>[{period_start:'2026-11-01',source_mode:'excel',visibility_mode:'original'}],
+  supabaseFetch:async(env,schema,table)=>table==='hub_finance_draft'?[]:[{period_start:'2026-11-01',source_mode:'excel',visibility_mode:'original'}],
   monthlyFinancialOverview:async()=>new Response(JSON.stringify({rows:[row],excelSessionId:'HUB_ONLY',excelFileName:'Hub.xlsx'})),
-  fetch:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return new Response(JSON.stringify({ok:true,saved:1}));}};
+  fetch:async(url,options)=>{const payload=JSON.parse(options.body);if(url.endsWith('/hub_apply_published_rows'))return new Response(JSON.stringify(payload.p_rows));calls.push({url,body:payload});return new Response(JSON.stringify({ok:true,saved:1}));}};
  vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('async function hubPwaFinanceSource'),source.indexOf('function monthlyVehicleFleet')),ctx);
  return {ctx,calls,row};
 }

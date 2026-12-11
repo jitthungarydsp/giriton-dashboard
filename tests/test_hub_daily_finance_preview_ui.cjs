@@ -8,8 +8,20 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  await page.addStyleTag({content:fs.readFileSync('jitt_hub/courier360-dashboard.css','utf8')});
  await page.addScriptTag({content:`var dailyStatusFilter='';var dailyTasksPayload={settlementMonth:'2026-11',statuses:{rows:[{courier_id:6909,courier_name:'Bajorhegyi Ádám',dashboard_status_label:'Elszámolás elfogadására vár'}]},roster:{rows:[{courier_id:6909,courier_name:'Bajorhegyi Ádám'}]}};
  window.saved=[];function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}function huf(v){return Number(v).toLocaleString('hu-HU')+' Ft';}function rekiText(v){return String(v).toLowerCase();}function c360Date(v){return v;}function loadDailyTasks(){}
- async function api(url,options){if(options?.method==='POST'){saved.push(JSON.parse(options.body));return {ok:true};}if(url.startsWith('/api/pwa-finance-source'))return {source:'excel',phase:'hidden'};
- return {source:'excel',phase:'hidden',row:{source:'Excel',courierId:6909,courierName:'Bajorhegyi Ádám',baseFeeHuf:20000,vehicleUsageFeeHuf:10000,finalAmountHuf:10000,tipHuf:0,bonus:0,malus:0,usageDetails:{counts:{routes:2},vehicle:[{label:'ABC123',quantity:2,unit:'túra',amount:-10000}],breakdowns:{base:[{label:'ABC123 · City',quantity:2,unit:'túra',amount:20000,note:'10 000 Ft / túra'}]}}}};}`});
+ var workbench={month:'2026-11',courier:'6909',defaultMonth:'2026-11',state:'snapshot',hasChanges:false,revision:null,source:'excel',row:{source:'Excel',courierId:6909,courierName:'Bajorhegyi Ádám',baseFeeHuf:20000,vehicleUsageFeeHuf:10000,finalAmountHuf:10000,tipHuf:0,bonus:0,malus:0,usageDetails:{counts:{routes:2},vehicle:[{label:'ABC123',quantity:2,unit:'túra',amount:-10000}],breakdowns:{base:[{label:'ABC123 · City',quantity:2,unit:'túra',amount:20000,note:'10 000 Ft / túra'}]}}}};
+ const original=JSON.stringify(workbench);
+ async function api(url,options){
+   if(options?.method==='POST'){
+     const body=JSON.parse(options.body);saved.push(body);
+     if(body.action==='discard'){workbench=JSON.parse(original);return structuredClone(workbench);}
+     if(body.action==='add'){workbench.hasChanges=true;workbench.state='draft';workbench.revision=(workbench.revision||0)+1;workbench.row.finalAmountHuf+=body.item.amount;workbench.row.manualCardItems=[{key:body.item.key,label:body.item.note,amount:body.item.amount}];return structuredClone(workbench);}
+     if(body.action==='recalculate'){workbench.hasChanges=true;workbench.revision=(workbench.revision||0)+1;return structuredClone(workbench);}
+     if(body.action==='publish'){workbench.hasChanges=false;workbench.state='snapshot';workbench.revision=null;return structuredClone(workbench);}
+     return {ok:true};
+   }
+   if(url.startsWith('/api/pwa-finance-source'))return {source:'excel',phase:'hidden'};
+   return structuredClone(workbench);
+ }`});
  const daily=fs.readFileSync('jitt_hub/daily-tasks.js','utf8');await page.addScriptTag({content:daily.slice(daily.indexOf('function renderDailyCourierStatuses'),daily.indexOf("document.addEventListener('click'",daily.indexOf('function renderDailyCourierStatuses')))});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/excel-finance-cards.js','utf8')});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/daily-finance-preview.js','utf8')});
@@ -25,9 +37,22 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  await page.keyboard.press('Escape');assert.equal(await page.locator('#daily-finance-detail-dialog').evaluate(el=>el.open),false);
  assert.equal(await page.locator('[data-daily-finance-card="vehicle_fee"]').evaluate(el=>el===document.activeElement),true);
  await page.screenshot({path:path.join(require('node:os').tmpdir(),'hub-inline-finance-preview.png'),fullPage:true});
- await page.locator('[data-daily-publish]').click();const dialog=page.locator('.daily-publication-dialog');await dialog.locator('[type="submit"]').waitFor();
+ await page.locator('[data-daily-publish]').first().click();const dialog=page.locator('.daily-publication-dialog');await dialog.locator('[type="submit"]').waitFor();
  await dialog.locator('[name="phase"]').selectOption('original');await dialog.locator('[type="submit"]').click();
  await page.waitForFunction(()=>window.saved.length===1);const saved=await page.evaluate(()=>window.saved[0]);assert.equal(saved.courier,'6909');assert.equal(saved.month,'2026-11');assert.equal(saved.phase,'original');
+ await dialog.getByRole('button',{name:'Bezárás'}).click();
+ await page.locator('[data-daily-finance-card="tip"]').click();
+ const form=page.locator('.daily-card-item-form');
+ assert.equal(await form.locator('[name="validFrom"]').inputValue(),'2026-11-01');assert.equal(await form.locator('[name="validTo"]').inputValue(),'2026-11-30');
+ await page.screenshot({path:path.join(require('node:os').tmpdir(),'hub-finance-item-form.png'),fullPage:true});
+ await form.locator('[name="amount"]').fill('500');await form.locator('[name="note"]').fill('Kézi bónusz');await form.getByRole('button',{name:'Mentés',exact:true}).click();
+ await page.locator('[data-workbench-action="discard"]').waitFor();
+ assert.match(await page.locator('.hub-excel-finance-total').textContent(),/10.*500/);
+ await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));
+ assert.match(await page.locator('.hub-excel-finance-total').textContent(),/10.*000/);
+ await page.locator('[data-workbench-action="recalculate"]').click();await page.locator('[data-workbench-action="discard"]').waitFor();
+ await page.locator('[data-daily-publish]').first().click();await dialog.locator('[name="phase"]').selectOption('original');await dialog.locator('[type="submit"]').click();
+ await page.waitForFunction(()=>window.saved.some(x=>x.action==='publish'));assert.equal((await page.evaluate(()=>window.saved.find(x=>x.action==='publish'))).revision,1);
  assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

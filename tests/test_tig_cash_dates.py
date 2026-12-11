@@ -4,7 +4,8 @@ from datetime import date, datetime, timezone
 from io import BytesIO
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
+import base64
 from pypdf import PdfReader
 from resources import settlement_pdf as pdf
 
@@ -55,6 +56,17 @@ class CashDatesTest(unittest.TestCase):
         self.assertEqual(result['cashDocumentMeta']['performanceDate'],'2026-11-17')
         self.assertEqual(next(r for r in result['rows'] if r['key']=='cash_service')['paymentDueDate'],'2026-11-17')
         self.assertEqual(old,original)
+
+    def test_generated_tig_uses_full_tip_card_including_manual_details(self):
+        financial=dict(available=True,totalPayableHuf=100000,cards=[dict(key='tip',amountHuf=25000,items=[dict(key='tip',amountHuf=20000),dict(key='manual-tip',amountHuf=5000)])])
+        ns=dict(normalize_process_id=lambda value:value,workflow_tig_document_exists=lambda *a:False,
+                build_financial_breakdown=lambda *a,**k:financial,courier_identity=lambda u:('9136','Teszt Futár'),
+                money_int=lambda v:int(v or 0),optional_supabase_rows=lambda *a,**k:[],
+                workflow_cash_amount_from_financial_breakdown=lambda f:0,make_document_reference=lambda *a:'REF',
+                build_workflow_tig_breakdown=lambda *a:{'available':True},build_tig_pdf=Mock(return_value=b'%PDF-test'),
+                slugify_filename=lambda name:'test',process_note_marker=lambda value:'',supabase_rest=Mock(return_value=[]),base64=base64)
+        self.assertTrue(self.load_api('generate_tig_after_settlement_accept',ns)({},date(2026,11,1)))
+        self.assertEqual(ns['build_tig_pdf'].call_args.args[1]['tip'],25000)
 
     def test_kp_only_flow_updates_buyer_and_fallback_cash_row(self):
         monthly=dict(available=True,rows=[],cashGrossHuf=34656,

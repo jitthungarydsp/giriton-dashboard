@@ -32,6 +32,11 @@ begin
    raise exception 'Hiányos elszámolás: %',v_courier;
   end if;
   perform pg_advisory_xact_lock(hashtextextended('pwa_monthly_payment:'||v_courier||':'||p_period,0));
+  -- The workbench migration adds a ledger guard. An older in-flight refresh
+  -- must not overwrite newly published manual items.
+  if to_regprocedure('settlement.hub_validate_manual_publication(date,jsonb,boolean)') is not null then
+   perform settlement.hub_validate_manual_publication(p_period,v_row,p_refresh);
+  end if;
   select * into v_latest from settlement.courier_finance_snapshot
    where period_start=p_period and courier_id=v_courier order by version desc limit 1;
   v_fp:=md5(jsonb_build_object('items',v_row->'items','metadata',v_row->'metadata','mode',p_source)::text);

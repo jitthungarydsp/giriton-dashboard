@@ -1,0 +1,72 @@
+import base64
+import hashlib
+import hmac
+import io
+import json
+import time
+import unittest
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import Mock, AsyncMock
+from fastapi import HTTPException
+from starlette.datastructures import UploadFile
+from resources.hub_finance_workflow import validate_envelope,execute_workflow
+
+
+class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
+ def setUp(self):
+  self.drafts=[];self.closed=[];self.snapshot={'id':'saved-snapshot'}
+  def rest(method,table,**kw):
+   self.assertEqual(method,'GET');self.assertEqual(kw['schema'],'settlement')
+   self.assertEqual(kw['params']['courier_id'],'eq.6909');self.assertEqual(kw['params']['period_start'],'eq.2026-11-01')
+   return self.drafts if table=='hub_finance_draft' else self.closed
+  self.api={'workflow_view_user':Mock(return_value=({'courierId':'6909'},True)),'parse_month':lambda _:date(2026,11,1),
+   'read_latest_courier_finance_snapshot':Mock(side_effect=lambda *a,**kw:self.snapshot),'supabase_rest':Mock(side_effect=rest),
+   'build_financial_breakdown':Mock(return_value={'available':True}),'build_workflow_tig_breakdown':Mock(return_value={'available':True}),
+   'workflow_invoice_requirements':Mock(return_value={'transferGrossHuf':10000}),
+   'read_workflow_rows':Mock(return_value=([],[],[])),'status_map':Mock(return_value={}), 'workflow_done':Mock(return_value=False),
+   'require_prerequisite':Mock(),'generate_tig_after_settlement_accept':Mock(return_value=True),
+   'workflow_tig_document_exists':Mock(return_value=False),'recheck_monthly_invoice_for_admin':Mock(return_value={'validation':{'ok':True}}),
+   'DashboardInvoiceRecheckRequest':SimpleNamespace,'MAX_INVOICE_BYTES':10*1024*1024,
+   'upload_invoice_for_admin':AsyncMock(return_value={'ok':True,'stored':True,'document':{'file_content_base64':'PRIVATE'}})}
+ def envelope(self,action,**kw):
+  return {'role':'admin','actor':'Hub admin','expires':time.time()+60,'data':{'courierId':'6909','month':'2026-11','snapshotId':'saved-snapshot','action':action,**kw}}
+ async def test_overview_reads_saved_data_and_does_not_mutate(self):
+  result=await execute_workflow(self.envelope('overview'),None,self.api)
+  self.assertEqual(result['invoiceRequirements']['transferGrossHuf'],10000)
+  self.api['generate_tig_after_settlement_accept'].assert_not_called();self.api['upload_invoice_for_admin'].assert_not_awaited()
+  self.drafts=[{'id':'draft'}];self.assertTrue((await execute_workflow(self.envelope('overview'),None,self.api))['hasDraft'])
+ async def test_generation_requires_current_snapshot_no_draft_and_open_payment(self):
+  for field,value in [('snapshot',{}),('drafts',[{'id':'x'}]),('closed',[{'courier_id':'6909'}])]:
+   old=getattr(self,field);setattr(self,field,value)
+   with self.assertRaises(HTTPException):await execute_workflow(self.envelope('generate_tig'),None,self.api)
+   setattr(self,field,old)
+  self.api['generate_tig_after_settlement_accept'].assert_not_called()
+  result=await execute_workflow(self.envelope('generate_tig'),None,self.api)
+  self.assertTrue(result['ok']);self.api['require_prerequisite'].assert_called_once_with({'courierId':'6909'},date(2026,11,1),'tig','')
+  self.api['generate_tig_after_settlement_accept'].assert_called_once()
+ async def test_recheck_reuses_validator_with_courier_month_and_actor(self):
+  result=await execute_workflow(self.envelope('recheck_invoice'),None,self.api)
+  self.assertTrue(result['validation']['ok'])
+  request,actor=self.api['recheck_monthly_invoice_for_admin'].call_args.args
+  self.assertEqual((request.courierId,request.month),('6909','2026-11'));self.assertEqual(actor['username'],'Hub admin')
+ async def test_signed_file_upload_cannot_substitute_content_and_preserves_cash_mode(self):
+  content=b'%PDF-test';invoice=UploadFile(filename='invoice.pdf',file=io.BytesIO(content))
+  payload=self.envelope('upload_invoice',fileSha256='bad',fileName='invoice.pdf',invoiceMode='cash',invoiceNumber='INV-1',grossAmount='10000',note='Admin feltoltese')
+  with self.assertRaises(HTTPException):await execute_workflow(payload,invoice,self.api)
+  self.api['upload_invoice_for_admin'].assert_not_awaited();await invoice.seek(0)
+  payload['data']['fileSha256']=hashlib.sha256(content).hexdigest()
+  result=await execute_workflow(payload,invoice,self.api)
+  self.assertEqual(result['stored'],True);self.assertNotIn('document',result)
+  args=self.api['upload_invoice_for_admin'].call_args
+  self.assertEqual(args.kwargs['invoice_mode'],'cash');self.assertEqual(args.args[3],'')
+  self.assertEqual(await invoice.read(),content,'Verified file is rewound for existing upload service')
+ def test_signature_role_and_expiry(self):
+  secret='test-only';data=self.envelope('overview')
+  def signed(value):
+   raw=json.dumps(value).encode();sig=base64.urlsafe_b64encode(hmac.new(('jitthub-finance-v1:'+secret).encode(),raw,hashlib.sha256).digest()).decode().rstrip('=');return raw,sig
+  raw,sig=signed(data);self.assertEqual(validate_envelope(raw,sig,secret)['actor'],'Hub admin')
+  for raw,sig in [(raw,sig+'bad'),signed({**data,'role':'courier'}),signed({**data,'expires':time.time()-1}),signed({**data,'expires':time.time()+500})]:
+   with self.assertRaises(HTTPException):validate_envelope(raw,sig,secret)
+
+if __name__=='__main__':unittest.main()

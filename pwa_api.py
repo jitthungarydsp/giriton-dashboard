@@ -11874,7 +11874,8 @@ def build_tig_breakdown_from_snapshot(
         for card in financial_breakdown.get("cards") or []
         for item in card.get("items") or []
     }
-    tip_amount = money_int((breakdown_items.get("tip") or {}).get("amountHuf"))
+    tip_card = next((card for card in financial_breakdown.get("cards") or [] if card.get("key")=="tip"),None)
+    tip_amount = money_int(tip_card.get("amountHuf") if tip_card is not None else (breakdown_items.get("tip") or {}).get("amountHuf"))
     cash_amount = workflow_cash_amount_from_financial_breakdown(financial_breakdown)
     payable = money_int(financial_breakdown.get("totalPayableHuf"))
     tig = financial_breakdown.get("worksheetTig") or build_tig_breakdown(
@@ -13328,7 +13329,8 @@ def build_workflow_tig_breakdown(
         for card in financial_breakdown.get("cards") or []
         for item in card.get("items") or []
     }
-    tip_amount = money_int((breakdown_items.get("tip") or {}).get("amountHuf"))
+    tip_card = next((card for card in financial_breakdown.get("cards") or [] if card.get("key")=="tip"),None)
+    tip_amount = money_int(tip_card.get("amountHuf") if tip_card is not None else (breakdown_items.get("tip") or {}).get("amountHuf"))
     cash_amount = workflow_cash_amount_from_financial_breakdown(financial_breakdown)
     payable = money_int(financial_breakdown.get("totalPayableHuf"))
     tig = build_tig_breakdown(
@@ -20645,7 +20647,8 @@ def generate_tig_after_settlement_accept(user: dict[str, Any], month: date, proc
         for card in breakdown.get("cards") or []
         for item in card.get("items") or []
     }
-    tip_amount = money_int((breakdown_items.get("tip") or {}).get("amountHuf"))
+    tip_card = next((card for card in breakdown.get("cards") or [] if card.get("key")=="tip"),None)
+    tip_amount = money_int(tip_card.get("amountHuf") if tip_card is not None else (breakdown_items.get("tip") or {}).get("amountHuf"))
     cash_amount = workflow_cash_amount_from_financial_breakdown(breakdown)
     reference = make_document_reference(courier_id, "tig", month)
     tig_breakdown = build_workflow_tig_breakdown(user, month, breakdown)
@@ -24776,7 +24779,8 @@ def workflow_tig_pdf(
         for card in financial_breakdown.get("cards") or []
         for item in card.get("items") or []
     }
-    tip_amount = money_int((breakdown_items.get("tip") or {}).get("amountHuf"))
+    tip_card = next((card for card in financial_breakdown.get("cards") or [] if card.get("key")=="tip"),None)
+    tip_amount = money_int(tip_card.get("amountHuf") if tip_card is not None else (breakdown_items.get("tip") or {}).get("amountHuf"))
     cash_amount = workflow_cash_amount_from_financial_breakdown(financial_breakdown)
     payable = money_int(financial_breakdown.get("totalPayableHuf"))
     if is_kp_invoice_process(process_id):
@@ -25088,6 +25092,20 @@ def change_dashboard_status_for_admin(payload: DashboardStatusChangeRequest,user
     return result
 
 
+@app.post("/api/internal/hub-finance-workflow")
+async def hub_finance_workflow(request: Request):
+    from resources.hub_finance_workflow import validate_envelope, execute_workflow
+    invoice_file=None
+    if request.headers.get("content-type","").startswith("multipart/form-data"):
+        form=await request.form()
+        raw=str(form.get("envelope") or "").encode()
+        invoice_file=form.get("invoice_file")
+    else:
+        raw=await request.body()
+    envelope=validate_envelope(raw,request.headers.get("x-jitt-finance-signature",""),load_setting("SUPABASE_SERVICE_ROLE_KEY").strip())
+    return await execute_workflow(envelope,invoice_file,globals())
+
+
 @app.post("/api/internal/hub-settlement-status")
 async def hub_change_settlement_status(request: Request):
     raw=await request.body()
@@ -25242,6 +25260,10 @@ def admin_recheck_latest_monthly_invoice(
     giriton_pwa_session: str | None = Cookie(default=None),
 ):
     admin = require_settlement_dashboard_admin(require_user(giriton_pwa_session))
+    return recheck_monthly_invoice_for_admin(payload,admin)
+
+
+def recheck_monthly_invoice_for_admin(payload: DashboardInvoiceRecheckRequest,admin: dict[str,Any]):
     courier_id = str(payload.courierId or "").strip()
     if not courier_id:
         raise HTTPException(status_code=422, detail="Válassz futárt az ellenőrzéshez.")
@@ -26606,6 +26628,10 @@ async def admin_upload_invoice_for_courier(
     giriton_pwa_session: str | None = Cookie(default=None),
 ):
     admin_user = require_user(giriton_pwa_session)
+    return await upload_invoice_for_admin(admin_user,courier,month,process,invoice_number,gross_amount,note,invoice_file)
+
+
+async def upload_invoice_for_admin(admin_user,courier,month,process,invoice_number,gross_amount,note,invoice_file,invoice_mode="transfer"):
     if not can_preview_couriers(admin_user):
         raise HTTPException(status_code=403, detail="Admin jogosultság szükséges.")
     view_user, preview = workflow_view_user(admin_user, courier)
@@ -26625,11 +26651,12 @@ async def admin_upload_invoice_for_courier(
     clean_invoice_number = clean_text(invoice_number, limit=120)
     clean_note = clean_text(note, limit=500)
     gross_value = max(0, int(re.sub(r"[^\d]", "", str(gross_amount or "")) or 0))
-    title = f"Számla {clean_invoice_number}".strip() if clean_invoice_number else "Számla"
+    title = f"KP számla {clean_invoice_number}".strip() if invoice_mode=="cash" else f"Számla {clean_invoice_number}".strip() if clean_invoice_number else "Számla"
     marker = process_note_marker(process_id)
     note_parts = [
         marker,
         f"Admin feltöltés a futár nevében: {actor}",
+        "Fizetési mód: KP" if invoice_mode=="cash" else "",
         f"bruttó összesen: {gross_value} Ft" if gross_value else "",
         clean_note,
     ]

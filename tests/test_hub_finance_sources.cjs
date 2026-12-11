@@ -20,7 +20,7 @@ const tables = {
   courier_settlement_adjustment:[{courier_id:1234,adjustment_type:'atm_deduction',source_key:'hub_monthly_upload:atm:1234',amount_huf:9000}],
 };
 const readTables=[],readCalls=[];
-const context = {key:value=>String(value||'').trim(),money:Number,PUBLIC_SCHEMA:'public',SETTLEMENT_SCHEMA:'settlement',
+const context = {hubFinanceRpc:async(env,name,payload)=>payload.p_rows,key:value=>String(value||'').trim(),money:Number,PUBLIC_SCHEMA:'public',SETTLEMENT_SCHEMA:'settlement',
   courier360Json:value=>value,jsonResponse:value=>value,loadLatestFinanceSnapshots:async()=>[],
   supabaseFetch:async(env,schema,table,params)=>{readTables.push(table);readCalls.push({table,params});return tables[table]||[];}};
 vm.runInNewContext(source.slice(source.indexOf('function monthlyVehicleFleet'),source.indexOf('async function courier360Statistics')),context);

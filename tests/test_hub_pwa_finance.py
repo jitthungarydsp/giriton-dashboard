@@ -4,6 +4,14 @@ from types import SimpleNamespace
 from resources.hub_pwa_finance import hub_financial_breakdown,unavailable
 
 class HubPwaFinance(unittest.TestCase):
+ def test_published_manual_items_are_detailed_without_double_counting(self):
+  payload=self.payload();row=payload['row'];row['baseFeeHuf']=10500;row['vehicleUsageFeeHuf']=5200;row['finalAmountHuf']=7600
+  row['manualCardItems']=[{'id':'one','key':'base','label':'Pótdíj','amount':500,'note':'Érvényes: november'}, {'id':'two','key':'vehicle_fee','label':'Autó korrekció','amount':-200,'note':'Érvényes: november'}]
+  cards={c['key']:c for c in hub_financial_breakdown(payload,'2026-11','6909')['cards']}
+  self.assertEqual(sum(r['amountHuf'] or 0 for r in cards['base']['items']),10500)
+  self.assertEqual(sum(r['amountHuf'] or 0 for r in cards['vehicle_fee']['items']),-5200)
+  self.assertEqual(sum(r['amountHuf'] or 0 for r in cards['payable']['items']),7600)
+  self.assertEqual(cards['vehicle_fee']['items'][-1]['label'],'Autó korrekció')
  def payload(self):
   return {'source':'excel','phase':'hidden','row':{'source':'Excel','courierId':'6909','baseFeeHuf':10000,'vehicleUsageFeeHuf':5000,'finalAmountHuf':7300,'tipHuf':1000,'bonus':1000,'malus':200,'activeAdvanceHuf':0,'deviceFeeHuf':300,'otherEffectHuf':0,'usageDetails':{'vehicle':[{'label':'ABC123','quantity':2,'unit':'túra','amount':-5000}],'device':[{'label':'Mobiltelefon','quantity':1,'unit':'nap','amount':-300}]},'adjustments':[{'category':'bonus','amount':1000,'note':'Új bónusz'}]}}
  def test_hidden_has_no_financial_values(self):

@@ -1,4 +1,35 @@
 let dailyPublishDialog;
+function financeWorkbenchState(target){
+  return target.financeWorkbench||(target.matches('[data-c360-hub-excel-finance]')?courier360State.payload?.hubExcelFinance:null);
+}
+function dailyWorkbenchMarkup(result,includeTotal=true){
+  const {month,courier}=result;
+  return result.row?`<header class="daily-inline-finance-head"><div><p class="crumb">${esc(month)} · ${esc(result.row.source)} · ${result.hasChanges?'Munkapéldány – még nincs publikálva':result.state==='snapshot'?'Mentett snapshot':'Számítási előnézet'}</p><h3>${esc(result.row.courierName||courier)} · havi elszámolás</h3></div><div class="daily-workbench-actions"><button type="button" class="c360-button" data-workbench-action="recalculate">Újraszámítás</button>${result.hasChanges?'<button type="button" class="c360-button" data-workbench-action="discard">Elvetés</button>':''}<button type="button" class="c360-button daily-publish-button" data-daily-publish="${esc(courier)}" data-courier-name="${esc(result.row.courierName||courier)}">Mentés és Publikálás</button></div></header><p role="status" data-workbench-status></p>${renderHubExcelFinanceCards(result.row,month,{esc,huf},includeTotal,true)}`:'<p>Ehhez a hónaphoz nincs elszámolási adat ennél a futárnál.</p>';
+}
+function renderDailyWorkbench(target,result){
+  target.financeWorkbench=result;
+  if(target.matches('[data-c360-hub-excel-finance]')){c360ApplyWorkbench(result);return;}
+  target.innerHTML=dailyWorkbenchMarkup(result);
+}
+async function dailyWorkbenchAction(target,action,item,phase){
+  const state=financeWorkbenchState(target);
+  const result=await api('/api/hub-finance-workbench',{method:'POST',body:JSON.stringify({month:state.month,courier:state.courier,revision:state.revision,action,item,phase})});
+  renderDailyWorkbench(target,result);return result;
+}
+function dailyItemForm(root,key){
+  const state=financeWorkbenchState(root),month=state.defaultMonth||state.month;
+  const end=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).toISOString().slice(0,10);
+  const count=['orders','routes','normal_routes','highlighted_routes','express_normal_routes','express_highlighted_routes'].includes(key),text=key==='reserve_status';
+  const form=document.createElement('form');form.className='daily-card-item-form';
+  form.innerHTML=`<h3>Új tétel hozzáadása</h3><p>${count?'A mennyiség a darabszámot módosítja, a végösszeget nem.':text?'A szöveg a CT státuszát módosítja.':'Az összeg hozzáadódik a kártyához. Levonási kártyán a pozitív összeg levonást jelent.'} Mentéskor még csak a munkapéldány változik.</p><div class="daily-publication-fields"><label>${count?'Mennyiség':'Összeg (Ft)'}<input name="amount" type="number" step="${count?'1':'0.01'}" required ${text?'value="0" readonly':''}></label><label>Szöveges rész<textarea name="note" required maxlength="2000"></textarea></label><label>Érvényes ettől<input name="validFrom" type="date" value="${month}-01" required></label><label>Érvényes eddig<input name="validTo" type="date" value="${end}" required></label></div><p>Az összeg minden érintett hónapban egyszer számít, időarányosítás nélkül.</p><p role="status"></p><footer><button type="submit" class="c360-button">Mentés</button></footer>`;
+  form.onsubmit=async event=>{
+    event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role="status"]');
+    if(form.elements.validTo.value<form.elements.validFrom.value){status.textContent='A záró dátum nem lehet korábbi a kezdő dátumnál.';return;}
+    button.disabled=true;status.textContent='Tétel mentése…';
+    try{await dailyWorkbenchAction(root,'add',{key,amount:Number(form.elements.amount.value),note:form.elements.note.value,validFrom:form.elements.validFrom.value,validTo:form.elements.validTo.value});if(!root.matches('[data-c360-hub-excel-finance]'))document.querySelector('#daily-finance-detail-dialog')?.close();root.querySelector('[data-workbench-status]').textContent='Tétel mentve és újraszámolva a munkapéldányban. A futár még a korábbi snapshotot látja.';}
+    catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  };return form;
+}
 function dailyPublicationDialog(){
   if(dailyPublishDialog)return dailyPublishDialog;
   dailyPublishDialog=document.createElement('dialog');
@@ -8,35 +39,59 @@ function dailyPublicationDialog(){
       <label>Elszámolás forrása<select name="source"><option value="excel">Hub Excel</option><option value="api">Hub API</option><option value="devtest">DevTest mentett elszámolás</option></select></label>
       <label>Megjelenítési fázis<select name="phase"><option value="hidden">Rejtett a futár elől</option><option value="settlement_only">Csak megtekintés – elfogadás nélkül</option><option value="original">Elszámolás elfogadása, majd TIG</option><option value="settlement_and_tig">Elszámolás és TIG egyszerre</option></select></label>
     </div><p class="daily-publish-explanation">Csak ennek a futárnak az adott havi elszámolását állítod. Megjelenítéskor előbb mentjük a teljes snapshotot és a részleteket.</p>
-    <p role="status" data-publish-result></p><footer><button type="submit" class="c360-button daily-publish-button">Snapshot mentése és beállítás alkalmazása</button></footer></form>`;
+    <p role="status" data-publish-result></p><footer><button type="submit" class="c360-button daily-publish-button">Mentés és Publikálás</button></footer></form>`;
   document.body.append(dailyPublishDialog);
   dailyPublishDialog.querySelector('[data-publish-close]').onclick=()=>dailyPublishDialog.close();
   dailyPublishDialog.querySelector('form').onsubmit=async event=>{
     event.preventDefault();const form=event.target,button=form.querySelector('[type="submit"]'),status=form.querySelector('[data-publish-result]');
     button.disabled=true;status.textContent='Snapshot mentése…';
-    try{await api('/api/pwa-finance-source',{method:'POST',body:JSON.stringify({month:dailyPublishDialog.dataset.month,courier:dailyPublishDialog.dataset.courier,source:form.elements.source.value,phase:form.elements.phase.value})});
+    try{
+      const state=dailyPublishDialog.workbench;
+      if(state?.hasChanges){
+        const result=await api('/api/hub-finance-workbench',{method:'POST',body:JSON.stringify({month:state.month,courier:state.courier,action:'publish',revision:state.revision,phase:form.elements.phase.value})});
+        const target=dailyPublishDialog.workbenchTarget||document.querySelector(`[data-daily-finance-preview="${state.courier}"]`);if(target?.isConnected)renderDailyWorkbench(target,result);
+      }else await api('/api/pwa-finance-source',{method:'POST',body:JSON.stringify({month:dailyPublishDialog.dataset.month,courier:dailyPublishDialog.dataset.courier,source:form.elements.source.value,phase:form.elements.phase.value})});
       status.textContent=form.elements.phase.value==='hidden'?'Rejtve marad a futár előtt.':'Az elszámolás publikálva. A PWA a mentett snapshotot olvassa.';
-      if(typeof loadDailyTasks==='function')await loadDailyTasks();
+      dailyPublishDialog.workbench=null;
+      if(dailyPublishDialog.workbenchTarget?.matches('[data-c360-hub-excel-finance]')){
+        const p=courier360State.payload;
+        if(String(p?.courier.id)===dailyPublishDialog.dataset.courier&&p.periodStart.slice(0,7)===dailyPublishDialog.dataset.month)await loadCourier360();
+      }else if(typeof loadDailyTasks==='function'){
+        const expanded=[...document.querySelectorAll('[data-daily-finance-preview]')].filter(el=>!el.closest('tr').hidden&&el.financeWorkbench).map(el=>el.financeWorkbench);
+        await loadDailyTasks();
+        for(const entry of expanded){
+          if(dailyTasksPayload?.settlementMonth!==entry.month)continue;
+          const target=document.querySelector(`[data-daily-finance-preview="${entry.courier}"]`);if(!target)continue;
+          const latest=await api('/api/hub-finance-workbench?'+new URLSearchParams({month:entry.month,courier:entry.courier}));
+          target.closest('tr').hidden=false;renderDailyWorkbench(target,latest);
+          document.querySelector(`[data-daily-finance-toggle="${entry.courier}"]`)?.setAttribute('aria-expanded','true');
+        }
+      }
     }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   };
   return dailyPublishDialog;
 }
-async function openDailyPublication(id,name){
-  const month=dailyTasksPayload?.settlementMonth;if(!month)return;
+async function openDailyPublication(id,name,month=dailyTasksPayload?.settlementMonth,target=null){
+  if(!month)return;
   const dialog=dailyPublicationDialog(),form=dialog.querySelector('form'),status=dialog.querySelector('[data-publish-result]');
   dialog.dataset.courier=id;dialog.dataset.month=month;
+  dialog.workbenchTarget=target;
   dialog.querySelector('[data-publish-title]').textContent=name+' · #'+id;
   dialog.querySelector('[data-publish-month]').textContent=month+' · egyéni publikálás';
-  form.elements.phase.value='hidden';form.elements.source.value='excel';
+  dialog.workbench=null;form.elements.phase.value='hidden';form.elements.source.value='excel';form.elements.source.disabled=false;
   const submit=form.querySelector('[type="submit"]');submit.disabled=true;status.textContent='Beállítások betöltése…';dialog.showModal();
-  try{const result=await api('/api/pwa-finance-source?'+new URLSearchParams({month,courier:id}));
+  try{const [result,state]=await Promise.all([api('/api/pwa-finance-source?'+new URLSearchParams({month,courier:id})),api('/api/hub-finance-workbench?'+new URLSearchParams({month,courier:id}))]);
     if(dialog.dataset.courier!==id||dialog.dataset.month!==month)return;
-    form.elements.phase.value=result.phase;form.elements.source.value=result.source;status.textContent=result.phase==='hidden'?'Jelenleg rejtett a futár elől.':'Jelenlegi fázis betöltve.';submit.disabled=false;
+    dialog.workbench=state;
+    form.elements.phase.value=result.phase;form.elements.source.value=state.hasChanges?state.source:result.source;form.elements.source.disabled=!!state.hasChanges;status.textContent=state.hasChanges?'A munkapéldány új összege és részletei kerülnek a snapshotba. Válassz megjelenítési fázist.':result.phase==='hidden'?'Jelenleg rejtett a futár elől.':'Jelenlegi fázis betöltve.';submit.disabled=false;
   }catch(error){status.textContent=error.message;}
 }
 document.addEventListener('click',async event=>{
+  const action=event.target.closest('[data-workbench-action]');
+  if(action){const target=action.closest('[data-daily-finance-preview],[data-c360-hub-excel-finance]');if(!target)return;const status=target.querySelector('[data-workbench-status]');action.disabled=true;
+    try{await dailyWorkbenchAction(target,action.dataset.workbenchAction);target.querySelector('[data-workbench-status]').textContent=action.dataset.workbenchAction==='discard'?'Módosítások elvetve. '+(target.financeWorkbench.state==='snapshot'?'Az utolsó mentett snapshot látható.':'Még nincs mentett snapshot; a számítási előnézet látható.'):'Az újraszámolt munkapéldány látható.';}catch(error){status.textContent=error.message;action.disabled=false;}return;}
   const publish=event.target.closest('[data-daily-publish]');
-  if(publish){openDailyPublication(publish.dataset.dailyPublish,publish.dataset.courierName);return;}
+  if(publish){const target=publish.closest('[data-daily-finance-preview],[data-c360-hub-excel-finance]');openDailyPublication(publish.dataset.dailyPublish,publish.dataset.courierName,target?financeWorkbenchState(target).month:undefined,target);return;}
   const toggle=event.target.closest('[data-daily-finance-toggle]');
   if(toggle){
     const id=toggle.dataset.dailyFinanceToggle,month=dailyTasksPayload?.settlementMonth;
@@ -44,9 +99,9 @@ document.addEventListener('click',async event=>{
     if(!row||!target||!month)return;
     row.hidden=!row.hidden;toggle.setAttribute('aria-expanded',String(!row.hidden));if(row.hidden)return;
     target.innerHTML='<p class="daily-preview-loading">Elszámolás és részletek betöltése…</p>';
-    try{const result=await api('/api/pwa-finance-preview?'+new URLSearchParams({month,courier:id}));
+    try{const result=await api('/api/hub-finance-workbench?'+new URLSearchParams({month,courier:id}));
       if(!target.isConnected||dailyTasksPayload?.settlementMonth!==month)return;
-      target.innerHTML=result.row?`<header class="daily-inline-finance-head"><div><p class="crumb">${esc(month)} · ${esc(result.row.source)}</p><h3>${esc(result.row.courierName||id)} · havi elszámolás</h3></div><span class="tag">Admin előnézet</span></header>${renderHubExcelFinanceCards(result.row,month,{esc,huf},true,true)}`:'<p>Ehhez a hónaphoz nincs elszámolási adat ennél a futárnál.</p>';
+      renderDailyWorkbench(target,result);
     }catch(error){if(target.isConnected)target.innerHTML=`<p role="alert">${esc(error.message)}</p>`;}
     return;
   }
@@ -65,6 +120,6 @@ document.addEventListener('click',async event=>{
   dialog.originCard=card;
   dialog.querySelector('#daily-finance-detail-title').textContent=card.querySelector('span').textContent;
   const body=dialog.querySelector('[data-daily-finance-modal-body]');body.replaceChildren(template.content.cloneNode(true));
-  body.querySelector('h4')?.remove();dialog.showModal();
+  body.querySelector('h4')?.remove();body.append(dailyItemForm(root,key));dialog.showModal();
 
 });

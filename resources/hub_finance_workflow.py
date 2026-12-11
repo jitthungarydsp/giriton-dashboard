@@ -1,0 +1,78 @@
+"""Authenticated Hub access to the existing PWA monthly workflow operations."""
+import base64
+import hashlib
+import hmac
+import json
+import re
+import time
+from fastapi import HTTPException
+
+
+def validate_envelope(raw,signature,secret):
+    expected=base64.urlsafe_b64encode(hmac.new(('jitthub-finance-v1:'+secret).encode(),raw,hashlib.sha256).digest()).decode().rstrip('=')
+    if not secret or not hmac.compare_digest(expected,signature):
+        raise HTTPException(403,'Érvénytelen aláírás.')
+    try:
+        envelope=json.loads(raw)
+        valid=envelope['role'] in {'admin','superadmin'} and time.time()<=float(envelope['expires'])<=time.time()+120 and bool(envelope['actor'])
+    except (ValueError,TypeError,KeyError):
+        valid=False
+    if not valid:
+        raise HTTPException(403,'Lejárt vagy jogosulatlan kérés.')
+    return envelope
+
+
+async def execute_workflow(envelope,invoice_file,api):
+    data=envelope.get('data') or {}
+    courier=str(data.get('courierId') or '')
+    if not re.fullmatch(r'\d{1,12}',courier) or not re.fullmatch(r'20\d{2}-(0[1-9]|1[0-2])',str(data.get('month') or '')):
+        raise HTTPException(422,'Hibás futár vagy hónap.')
+    action=data.get('action')
+    if action not in {'overview','generate_tig','upload_invoice','recheck_invoice'}:
+        raise HTTPException(422,'Ismeretlen pénzügyi művelet.')
+    admin={'username':envelope['actor'],'role':envelope['role']}
+    view,_=api['workflow_view_user'](admin,courier)
+    month=api['parse_month'](data['month'])
+    snapshot=api['read_latest_courier_finance_snapshot'](courier,month,include_sources=False)
+    drafts=api['supabase_rest']('GET','hub_finance_draft',schema='settlement',params={'period_start':f'eq.{month.isoformat()}','courier_id':f'eq.{courier}','select':'id','limit':'1'})
+    if action=='overview':
+        if not snapshot:
+            return {'snapshotId':None,'hasDraft':bool(drafts),'tigBreakdown':{},'invoiceRequirements':{},'message':'Előbb ments és publikálj egy teljes elszámolást.'}
+        financial=api['build_financial_breakdown'](view,month,allow_unpublished=True)
+        tig=api['build_workflow_tig_breakdown'](view,month,financial)
+        return {'snapshotId':snapshot['id'],'hasDraft':bool(drafts),'tigBreakdown':tig,'invoiceRequirements':api['workflow_invoice_requirements'](financial,tig)}
+    if not snapshot or str(snapshot.get('id'))!=str(data.get('snapshotId') or ''):
+        raise HTTPException(409,'Az elszámolás megváltozott. Frissítsd az adatlapot.')
+    if drafts:
+        raise HTTPException(409,'Előbb publikáld vagy vesd el a munkapéldány módosításait.')
+    documents,rows,_=api['read_workflow_rows'](view,month)
+    states=api['status_map'](rows,'')
+    closures=api['supabase_rest']('GET','courier_monthly_closure',schema='settlement',params={'period_start':f'eq.{month.isoformat()}','courier_id':f'eq.{courier}','status':'eq.done','select':'courier_id','limit':'1'})
+    if closures or api['workflow_done'](states,'invoice_payment'):
+        raise HTTPException(409,'Lezárt kifizetés nem módosítható.')
+    if action=='generate_tig':
+        api['require_prerequisite'](view,month,'tig','')
+        created=api['generate_tig_after_settlement_accept'](view,month,'')
+        if not created and not api['workflow_tig_document_exists'](view,month,''):
+            raise HTTPException(409,'A TIG még nem generálható. Ellenőrizd az elszámolást és az elfogadást.')
+        return {'ok':True,'message':'TIG elkészült.' if created else 'A TIG már rendelkezésre áll.'}
+    if action=='recheck_invoice':
+        return api['recheck_monthly_invoice_for_admin'](api['DashboardInvoiceRecheckRequest'](courierId=courier,month=data['month']),admin)
+    api['require_prerequisite'](view,month,'invoice_submit','')
+    if not invoice_file or not hasattr(invoice_file,'read'):
+        raise HTTPException(422,'Válassz feltöltendő számlát.')
+    if str(invoice_file.filename or '')!=str(data.get('fileName') or ''):
+        raise HTTPException(403,'A számlafájl neve eltér az aláírt kérésben szereplőtől.')
+    content=await invoice_file.read(api['MAX_INVOICE_BYTES']+1)
+    if not content or len(content)>api['MAX_INVOICE_BYTES']:
+        raise HTTPException(422,'A számla üres vagy túl nagy.')
+    if not hmac.compare_digest(hashlib.sha256(content).hexdigest(),str(data.get('fileSha256') or '')):
+        raise HTTPException(403,'A számlafájl aláírása eltér.')
+    await invoice_file.seek(0)
+    mode=data.get('invoiceMode','transfer')
+    if mode not in {'transfer','cash'}:
+        raise HTTPException(422,'Hibás számlatípus.')
+    process=''
+    result=await api['upload_invoice_for_admin'](admin,courier,data['month'],process,str(data.get('invoiceNumber') or ''),str(data.get('grossAmount') or ''),str(data.get('note') or ''),invoice_file,invoice_mode=mode)
+    # Keep file contents and the full workflow out of the Worker response.
+    return {'ok':result.get('ok',False),'stored':result.get('stored',False),'message':'A számla feltöltve; ellenőrzésre vár.'}
