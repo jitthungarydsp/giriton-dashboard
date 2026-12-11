@@ -1206,12 +1206,17 @@ async function hubFinanceWorkflow(request,env,user){
     const bytes=await file.arrayBuffer();data.fileName=file.name;data.fileSha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
   }else data=await request.json();
   if(!['overview','generate_tig','upload_invoice','recheck_invoice'].includes(data.action)||!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||''))return jsonResponse({error:'Érvénytelen pénzügyi művelet.'},422);
+  return forwardHubFinanceWorkflow(env,user,data,file);
+}
+async function forwardHubFinanceWorkflow(env,user,data,file=null){
   const payload=JSON.stringify({data,actor:user.username,role:String(user.role).toLowerCase(),expires:Math.floor(Date.now()/1000)+60});
   const encoder=new TextEncoder(),key=await crypto.subtle.importKey('raw',encoder.encode('jitthub-finance-v1:'+cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const signature=base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(payload))));
   let body=payload,headers={'content-type':'application/json','x-jitt-finance-signature':signature};
   if(file){body=new FormData();body.set('envelope',payload);body.set('invoice_file',file,file.name);headers={'x-jitt-finance-signature':signature};}
   const response=await fetch(new URL('/api/internal/hub-finance-workflow',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu')),{method:'POST',redirect:'error',headers,body});
+  if(response.ok&&data.action==='tig_pdf'&&response.headers.get('content-type')?.includes('application/pdf'))return new Response(response.body,{headers:{'content-type':'application/pdf','content-disposition':response.headers.get('content-disposition')||'attachment; filename="tig.pdf"','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+  if([404,405].includes(response.status)||!response.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'A PWA-kiszolgáló pénzügyi végpontja még nincs frissítve. A PWA backendjén a legfrissebb main verziót kell telepíteni.'},503);
   const value=await response.json();return response.ok?jsonResponse(value):jsonResponse({error:typeof value.detail==='string'?value.detail:'A pénzügyi művelet nem sikerült.'},response.status);
 }
 async function hubFinanceWorkbench(request,env,user){
@@ -4251,6 +4256,14 @@ async function hubFetch(request, env, executionContext) {
       }catch{return jsonResponse({error:'A státuszváltó szolgáltatás nem érhető el.'},503);}
     }
 
+    if(url.pathname==='/api/courier360-tig.pdf'){
+      if(request.method!=='GET')return jsonResponse({error:'GET kérés szükséges.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const data={action:'tig_pdf',courierId:url.searchParams.get('courierId'),month:url.searchParams.get('month'),snapshotId:url.searchParams.get('snapshotId')};
+      if(!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||'')||! /^[0-9a-f-]{36}$/i.test(data.snapshotId||''))return jsonResponse({error:'Érvénytelen TIG-azonosító.'},422);
+      try{return await forwardHubFinanceWorkflow(env,access.user,data);}catch{return jsonResponse({error:'A TIG letöltése most nem érhető el.'},503);}
+    }
     if(url.pathname==='/api/courier360-finance-workflow'){
       if(request.method!=='POST')return jsonResponse({error:'POST kérés szükséges.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;

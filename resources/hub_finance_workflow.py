@@ -6,6 +6,7 @@ import json
 import re
 import time
 from fastapi import HTTPException
+from .hub_tig_preview import build_tig_preview
 
 
 def validate_envelope(raw,signature,secret):
@@ -28,7 +29,7 @@ async def execute_workflow(envelope,invoice_file,api):
     if not re.fullmatch(r'\d{1,12}',courier) or not re.fullmatch(r'20\d{2}-(0[1-9]|1[0-2])',str(data.get('month') or '')):
         raise HTTPException(422,'Hibás futár vagy hónap.')
     action=data.get('action')
-    if action not in {'overview','generate_tig','upload_invoice','recheck_invoice'}:
+    if action not in {'overview','generate_tig','upload_invoice','recheck_invoice','tig_pdf'}:
         raise HTTPException(422,'Ismeretlen pénzügyi művelet.')
     admin={'username':envelope['actor'],'role':envelope['role']}
     view,_=api['workflow_view_user'](admin,courier)
@@ -40,9 +41,15 @@ async def execute_workflow(envelope,invoice_file,api):
             return {'snapshotId':None,'hasDraft':bool(drafts),'tigBreakdown':{},'invoiceRequirements':{},'message':'Előbb ments és publikálj egy teljes elszámolást.'}
         financial=api['build_financial_breakdown'](view,month,allow_unpublished=True)
         tig=api['build_workflow_tig_breakdown'](view,month,financial)
-        return {'snapshotId':snapshot['id'],'hasDraft':bool(drafts),'tigBreakdown':tig,'invoiceRequirements':api['workflow_invoice_requirements'](financial,tig)}
+        return {'snapshotId':snapshot['id'],'hasDraft':bool(drafts),'tigBreakdown':tig,'tigPreviewHtml':build_tig_preview(tig,data['month'],courier,snapshot['id']),'invoiceRequirements':api['workflow_invoice_requirements'](financial,tig)}
     if not snapshot or str(snapshot.get('id'))!=str(data.get('snapshotId') or ''):
         raise HTTPException(409,'Az elszámolás megváltozott. Frissítsd az adatlapot.')
+    if action=='tig_pdf':
+        response=api['workflow_tig_pdf_for_user'](admin,data['month'],'',courier)
+        latest=api['read_latest_courier_finance_snapshot'](courier,month,include_sources=False)
+        if str(latest.get('id'))!=str(data.get('snapshotId')):
+            raise HTTPException(409,'A TIG készítése közben új elszámolás érkezett. Frissítsd az előnézetet.')
+        return response
     if drafts:
         raise HTTPException(409,'Előbb publikáld vagy vesd el a munkapéldány módosításait.')
     documents,rows,_=api['read_workflow_rows'](view,month)

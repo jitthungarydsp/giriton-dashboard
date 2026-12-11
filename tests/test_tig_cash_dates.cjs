@@ -5,7 +5,7 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../pwa/app.js'
 const start=source.indexOf('function renderTigBreakdown(');
 const end=source.indexOf('\nfunction ',start+1);
 const ctx={state:{workflowMonth:'2026-10'},escapeHtml:String,tigValue:String,workflowTigDownloadUrl:()=>'/test.pdf'};
-vm.createContext(ctx);vm.runInContext(source.slice(start,end),ctx);
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../pwa/tig-preview.js'),'utf8'),ctx);vm.runInContext(source.slice(start,end),ctx);
 const tig={available:true,finalTotalHuf:100000,buyer:{name:'Vevő',performanceDate:'2026-11-25',paymentDueDate:'2026-11-25'},
   seller:{name:'Eladó'},cashDocumentMeta:{performanceDate:'2026-11-17',paymentDueDate:'2026-11-17'},
   rows:[{key:'cash_service',label:'KP',netHuf:34656,grossHuf:34656,performanceDate:'2026-11-17',paymentDueDate:'2026-11-17'}]};

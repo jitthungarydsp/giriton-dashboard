@@ -19,10 +19,17 @@ test('Workflow proxy enforces auth, role, origin, signed context and signed invo
   const envelope=JSON.parse(raw);assert.equal(envelope.actor,'Finance admin');assert.equal(envelope.role,'admin');assert.equal(envelope.data.courierId,'6909');assert.equal(envelope.data.month,'2026-11');
   assert.equal(options.headers['x-jitt-finance-signature'],createHmac('sha256','jitthub-finance-v1:test-secret').update(raw).digest('base64url'));
   if(options.body instanceof FormData){const content=Buffer.from(await options.body.get('invoice_file').arrayBuffer());assert.equal(envelope.data.fileSha256,createHash('sha256').update(content).digest('hex'));assert.equal(content.toString(),'%PDF-test');}
-  return new Response(JSON.stringify({ok:true}));
+  return new Response(JSON.stringify({ok:true}),{headers:{'content-type':'application/json'}});
  };
  assert.equal((await worker.fetch(request(),env)).status,200);
  const body=new FormData();body.set('payload',JSON.stringify({...payload,action:'upload_invoice',snapshotId:'s1'}));body.set('invoice_file',new File(['%PDF-test'],'invoice.pdf',{type:'application/pdf'}));
  assert.equal((await worker.fetch(request(body),env)).status,200);assert.equal(calls,2);
  assert.equal((await worker.fetch(request(JSON.stringify({...payload,action:'unknown'})),env)).status,422);assert.equal(calls,2);
+ c.fetch=async()=>new Response(JSON.stringify({detail:'Method Not Allowed'}),{status:405,headers:{'content-type':'application/json'}});
+ const missing=await worker.fetch(request(),env);assert.equal(missing.status,503);assert.match((await missing.json()).error,/PWA.*frissítve/);
+ c.fetch=async()=>new Response('<html>Old SPA</html>',{headers:{'content-type':'text/html'}});
+ assert.match((await (await worker.fetch(request(),env)).json()).error,/PWA.*frissítve/);
+ c.fetch=async(url,options)=>{const envelope=JSON.parse(options.body);assert.equal(envelope.data.action,'tig_pdf');return new Response('%PDF-test',{headers:{'content-type':'application/pdf','content-disposition':'attachment; filename="same.pdf"'}});};
+ const pdf=await worker.fetch(new Request('https://hub.test/api/courier360-tig.pdf?courierId=6909&month=2026-11&snapshotId=00000000-0000-0000-0000-000000000001'),env);
+ assert.equal(pdf.status,200);assert.equal(await pdf.text(),'%PDF-test');assert.equal(pdf.headers.get('cache-control'),'private, no-store');assert.match(pdf.headers.get('content-disposition'),/same.pdf/);
 });

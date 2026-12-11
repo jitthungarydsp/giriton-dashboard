@@ -154,3 +154,11 @@ Ehhez a Hub és a PWA kiszolgáló új változatát is telepíteni kell; új sec
 A menük megnyitása nem módosít státuszt és nem publikál. Módosító műveletnél
 ellenőrizzük a snapshotot, a munkapéldányt és a lezárást. A munkapéldány mellett
 a kifizetés lezárását az adatbázisban is tiltja a migráció.
+
+A TIG-nézet a futár PWA-jával közös `pwa/tig-preview.js` megjelenítőt használja,
+a PWA saját stíluslapjával, elkülönített előnézeti keretben. A vevő/eladó adatai,
+a dátumok, az adózási sorok, a végösszeg és a külön KP-s bontás így azonosak.
+A PDF-letöltés is a PWA meglévő `workflow_tig_pdf_for_user` generátorát hívja,
+futár-, hónap- és snapshot-ellenőrzéssel. A megtekintés nem fogad el dokumentumot.
+Ehhez a PWA backendjén is a legfrissebb `main` verziónak kell futnia;
+régi végpont vagy HTML-válasz esetén a Hub külön jelzi a szükséges frissítést.

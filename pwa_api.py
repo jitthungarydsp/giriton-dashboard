@@ -24742,6 +24742,10 @@ def workflow_tig_pdf(
     giriton_pwa_session: str | None = Cookie(default=None),
 ):
     user = require_user(giriton_pwa_session)
+    return workflow_tig_pdf_for_user(user,month,process,courier,inline,preview_page)
+
+
+def workflow_tig_pdf_for_user(user,month,process,courier,inline=False,preview_page=0):
     view_user, preview = workflow_view_user(user, courier)
     privileged_viewer = can_view_financial_amounts(user)
     month_value = parse_month(month)

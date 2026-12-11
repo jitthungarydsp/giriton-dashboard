@@ -1269,3 +1269,5 @@
 #courier360-page .c360-finance-steps li[aria-current] { background:none;font-weight:inherit; }
 #courier360-page .c360-finance-steps li[aria-current] button::after { content:' •';color:var(--blue); }
 #courier360-page [data-c360-workflow-panel] input::file-selector-button { padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--blue-soft);color:var(--ink);margin-right:10px;cursor:pointer; }
+
+.c360-tig-preview { display:block;width:100%;height:650px;border:0;border-radius:16px;margin:18px 0;background:#f1f4ef; }

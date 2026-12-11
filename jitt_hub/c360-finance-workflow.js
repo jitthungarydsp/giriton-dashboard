@@ -12,11 +12,10 @@ function c360FinanceWorkflowMarkup(p,step){
   const ready=!!data.snapshotId&&data.snapshotId===p.financeSnapshot?.id&&!changed&&!data.hasDraft&&!p.hubExcelFinance?.hasChanges&&!closed;
   const warning=data.hasDraft||p.hubExcelFinance?.hasChanges?'Előbb publikáld vagy vesd el a munkapéldány módosításait.':!data.snapshotId?'Előbb ments és publikálj egy teljes elszámolást.':changed||data.snapshotId!==p.financeSnapshot?.id?'Új snapshot érkezett. Frissítsd az adatlapot.':closed?'A kifizetés lezárva; a dokumentumok megtekinthetők.':'';
   const intro=`<h3>${heading}</h3>${context}${warning?`<p class="notice">${warning}</p>`:''}`;
-  const requirements=data.invoiceRequirements||{},tig=data.tigBreakdown||{};
+  const requirements=data.invoiceRequirements||{};
   if(step==='tig'){
     const docs=(p.documents||[]).filter(d=>['tig','performance_certificate'].includes(d.document_type));
-    const rows=tig.rows||[];
-    return `<article class="panel">${intro}<p>Elfogadás: ${p.workflowStates?.tig?.status==='done'?'Elfogadva':'Elfogadásra vár'}</p>${docs.map(d=>c360FinanceDocument(p,d)).join(' ')||'<p>Még nincs mentett TIG-dokumentum.</p>'}${rows.length?c360Table(['Tétel','Nettó','ÁFA','Bruttó'],rows.map(r=>[esc(r.label||r.key),...[r.netHuf,r.vatHuf,r.grossHuf].map(v=>v==null?'—':huf(v))])):''}<p>A TIG a mentett elszámolásból készül. A generálás nem jelenti a futár elfogadását.</p><button type="button" class="c360-button" data-c360-workflow-action="generate_tig" ${!ready||p.workflowStates?.settlement?.status!=='done'?'disabled':''}>TIG generálása</button>${status}</article>`;
+    return `<article class="panel">${intro}<p>Elfogadás: ${p.workflowStates?.tig?.status==='done'?'Elfogadva':'Elfogadásra vár'}</p>${docs.map(d=>c360FinanceDocument(p,d)).join(' ')}${data.tigPreviewHtml?'<iframe class="c360-tig-preview" data-c360-tig-preview title="A futár Teljesítés-összesítő nézete" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer"></iframe>':'<p>A futár TIG-előnézetéhez a PWA-kiszolgálót frissíteni kell.</p>'}<p>A TIG a mentett elszámolásból készül. A generálás nem jelenti a futár elfogadását.</p><button type="button" class="c360-button" data-c360-workflow-action="generate_tig" ${!ready||p.workflowStates?.settlement?.status!=='done'?'disabled':''}>TIG generálása</button>${status}</article>`;
   }
   if(step==='invoice_submit'){
     const docs=(p.documents||[]).filter(d=>['invoice','cash_invoice','kp_invoice'].includes(d.document_type)||String(d.document_type).endsWith(':invoice'));
@@ -33,10 +32,16 @@ function c360FinanceWorkflowMarkup(p,step){
 function c360RenderWorkflowPanel(p){
   if(courier360State.payload!==p||courier360State.tab!=='finance')return;
   const panel=document.querySelector('[data-c360-workflow-panel]');if(panel)panel.innerHTML=c360FinanceWorkflowMarkup(p,c360ActiveFinanceStep(p));
+  c360MountTigPreview(p);
+}
+function c360MountTigPreview(p){
+  if(courier360State.payload!==p||courier360State.tab!=='finance'||c360ActiveFinanceStep(p)!=='tig')return;
+  const frame=document.querySelector('[data-c360-tig-preview]');if(frame&&p.financeWorkflow?.tigPreviewHtml&&!frame.srcdoc)frame.srcdoc=p.financeWorkflow.tigPreviewHtml;
 }
 async function c360LoadFinanceWorkflow(p,force=false){
   if(p.financeWorkflowLoading)return p.financeWorkflowPending;
-  if(courier360State.tab!=='finance'||c360ActiveFinanceStep(p)==='settlement'||!force&&p.financeWorkflow)return;
+  if(courier360State.tab!=='finance'||c360ActiveFinanceStep(p)==='settlement')return;
+  if(!force&&p.financeWorkflow){c360MountTigPreview(p);return;}
   p.financeWorkflowLoading=true;
   return p.financeWorkflowPending=(async()=>{
   try{p.financeWorkflow=await api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:'overview',courierId:String(p.courier.id),month:p.periodStart.slice(0,7)})});p.financeWorkflowError='';}
@@ -73,4 +78,9 @@ document.addEventListener('click',event=>{
 document.addEventListener('submit',event=>{
   const form=event.target.closest('[data-c360-invoice-upload],[data-c360-payment-record]');if(!form)return;event.preventDefault();
   c360RunWorkflowAction(form.matches('[data-c360-invoice-upload]')?'upload_invoice':'record_payment',form,form.querySelector('[type="submit"]'));
+});
+window.addEventListener('message',event=>{
+  const frame=document.querySelector('[data-c360-tig-preview]');
+  if(!frame||event.source!==frame.contentWindow||event.data?.type!=='jitt-tig-preview-height')return;
+  const height=Number(event.data.height);if(Number.isFinite(height)&&height>0&&height<20000)frame.style.height=Math.ceil(height)+'px';
 });

@@ -29,11 +29,13 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
    'workflow_tig_document_exists':Mock(return_value=False),'recheck_monthly_invoice_for_admin':Mock(return_value={'validation':{'ok':True}}),
    'DashboardInvoiceRecheckRequest':SimpleNamespace,'MAX_INVOICE_BYTES':10*1024*1024,
    'upload_invoice_for_admin':AsyncMock(return_value={'ok':True,'stored':True,'document':{'file_content_base64':'PRIVATE'}})}
+  self.api['workflow_tig_pdf_for_user']=Mock(return_value=b'PDF-response')
  def envelope(self,action,**kw):
   return {'role':'admin','actor':'Hub admin','expires':time.time()+60,'data':{'courierId':'6909','month':'2026-11','snapshotId':'saved-snapshot','action':action,**kw}}
  async def test_overview_reads_saved_data_and_does_not_mutate(self):
   result=await execute_workflow(self.envelope('overview'),None,self.api)
   self.assertEqual(result['invoiceRequirements']['transferGrossHuf'],10000)
+  self.assertIn('JittTigPreview.render',result['tigPreviewHtml'])
   self.api['generate_tig_after_settlement_accept'].assert_not_called();self.api['upload_invoice_for_admin'].assert_not_awaited()
   self.drafts=[{'id':'draft'}];self.assertTrue((await execute_workflow(self.envelope('overview'),None,self.api))['hasDraft'])
  async def test_generation_requires_current_snapshot_no_draft_and_open_payment(self):
@@ -50,6 +52,13 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
   self.assertTrue(result['validation']['ok'])
   request,actor=self.api['recheck_monthly_invoice_for_admin'].call_args.args
   self.assertEqual((request.courierId,request.month),('6909','2026-11'));self.assertEqual(actor['username'],'Hub admin')
+ async def test_pdf_reuses_courier_generator_without_mutations_and_rejects_stale_snapshot(self):
+  self.closed=[{'courier_id':'6909'}]
+  result=await execute_workflow(self.envelope('tig_pdf'),None,self.api)
+  self.assertEqual(result,b'PDF-response')
+  self.api['workflow_tig_pdf_for_user'].assert_called_once_with({'username':'Hub admin','role':'admin'},'2026-11','','6909')
+  with self.assertRaises(HTTPException):await execute_workflow(self.envelope('tig_pdf',snapshotId='old'),None,self.api)
+  self.api['generate_tig_after_settlement_accept'].assert_not_called()
  async def test_signed_file_upload_cannot_substitute_content_and_preserves_cash_mode(self):
   content=b'%PDF-test';invoice=UploadFile(filename='invoice.pdf',file=io.BytesIO(content))
   payload=self.envelope('upload_invoice',fileSha256='bad',fileName='invoice.pdf',invoiceMode='cash',invoiceNumber='INV-1',grossAmount='10000',note='Admin feltoltese')

@@ -100,7 +100,13 @@
 
 :is([data-view="daily"], #daily-task-float) .search {
   display: block;
+  width: 420px;
+  flex: 0 1 420px;
   max-width: 100%;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  font-size: 16px;
 }
 
 :is([data-view="daily"], #daily-task-float) .search::placeholder { color: var(--muted); }
@@ -142,6 +148,10 @@
 }
 
 @media (max-width: 520px) {
+  :is([data-view="daily"], #daily-task-float) .search {
+    width: 100%;
+    flex-basis: 100%;
+  }
   .daily-task-groups {
     grid-template-columns: 1fr;
     gap: 8px;
