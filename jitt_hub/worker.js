@@ -1414,7 +1414,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api') 
   const read=(table,params)=>supabaseFetch(env,SETTLEMENT_SCHEMA,table,{order:'id.asc',limit:30000,...params});
   const [snapshots,adjustments,plans,requests,ratings,installments]=await Promise.all([
     loadLatestFinanceSnapshots(env,first),
-    read('courier_settlement_adjustment',{select:'courier_id,adjustment_type,amount_huf,effective_date,source_key,note',
+    read('courier_settlement_adjustment',{select:'courier_id,adjustment_type,amount_huf,effective_date,source_key,note,updated_at',
       is_active:'eq.true',deleted_at:'is.null',and:`(effective_date.gte.${first},effective_date.lt.${next})`}),
     read('courier_salary_advance_plan',{select:'id,courier_id,courier_name',status:'eq.open'}),
     read('courier_salary_advance_request',{select:'courier_id,courier_name,requested_amount_huf',status:'in.(approved,paid)',plan_id:'is.null'}),
@@ -1478,8 +1478,10 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api') 
     const row=person(entry.courier_id);
     const amount=money(entry.amount_huf);
     const routeAdjustment=key(entry.source_key).startsWith('google_bonus_malus:');
-    if(routeAdjustment&&entry.adjustment_type==='bonus')row.bonus+=Math.abs(amount);
-    if(routeAdjustment&&entry.adjustment_type==='malus')row.malus+=Math.abs(amount);
+    if(routeAdjustment&&['bonus','correction_income'].includes(entry.adjustment_type))row.bonus+=Math.abs(amount);
+    if(routeAdjustment&&['malus','correction_deduction'].includes(entry.adjustment_type))row.malus+=Math.abs(amount);
+    if(routeAdjustment&&entry.updated_at&&(!row.bonusUpdatedAt||entry.updated_at>row.bonusUpdatedAt))
+      row.bonusUpdatedAt=entry.updated_at;
     if(entry.adjustment_type==='atm_deduction')row.atmEffectHuf-=Math.abs(amount);
     else if(key(entry.source_key).startsWith('hub_monthly_upload:extra-bonus:'))row.extraBonusHuf+=amount;
     else if(key(entry.source_key).startsWith('hub_monthly_upload:device-fee:'))row.deviceFeeHuf+=Math.abs(amount);

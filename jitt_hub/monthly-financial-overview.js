@@ -227,6 +227,10 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       status.textContent = result.updatedAt
         ? 'Pénzügyi forrás frissítve '+new Date(result.updatedAt).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'})
         : (rows.length?'A kiválasztott hónap mentett tételei.':'Ehhez a hónaphoz még nincs mentett adat.');
+      const bonusUpdatedAt = rows.reduce((latest, row) =>
+        row.bonusUpdatedAt && row.bonusUpdatedAt > latest ? row.bonusUpdatedAt : latest, '');
+      if (bonusUpdatedAt) status.textContent += ' · Körbónusz/malusz módosítva ' +
+        new Date(bonusUpdatedAt).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'});
     } catch (error) {
       if (id === request) {
         status.textContent = error.message;
