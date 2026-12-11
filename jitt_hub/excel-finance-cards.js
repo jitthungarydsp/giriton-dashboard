@@ -1,9 +1,5 @@
-function createHubExcelFinanceCards(panel, {esc, huf}) {
-  const dialog = document.createElement('dialog');
-  dialog.className = 'hub-excel-finance-dialog';
-  dialog.setAttribute('aria-labelledby', 'hub-excel-finance-title');
-  panel.append(dialog);
-  let selected = null;
+function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true) {
+  if (row?.source !== 'Excel') return '';
   const amount = value => value == null ? 'Ellenőrizendő' : huf(value);
   const negative = value => value == null ? null : -Math.abs(Number(value));
 
@@ -14,7 +10,6 @@ function createHubExcelFinanceCards(panel, {esc, huf}) {
     ).join('')}</tbody></table>`;
   }
 
-  function render(row, month) {
     const usage = row.usageDetails || {};
     const moneyItem = (label, value) => [{label, amount:value}];
     const adjustmentItems = category => (row.adjustments || []).filter(item => item.category === category).map(item => ({
@@ -59,15 +54,25 @@ function createHubExcelFinanceCards(panel, {esc, huf}) {
       ['malus', 'Körmalusz', negative(row.malus), adjustmentItems('malus')],
       ['other', 'Egyéb tételek', otherAmount, otherItems],
     ];
-    dialog.innerHTML = `<header><div><h2 id="hub-excel-finance-title">${esc(row.courierName || row.courierId)}</h2><p>${esc(month)} · #${esc(row.courierId)} · Hub Excel-számítás</p></div><button type="button" class="c360-button" data-excel-cards-close>Bezárás</button></header>
-      <div class="hub-excel-finance-total"><span>Végösszeg</span><strong>${amount(row.finalAmountHuf)}</strong><small>Alapdíj − autóhasználat + bónuszok + borravaló + korrekciók + egyéb tételek − malusz − előleg + ATM-hatás − eszközhasználat. Lojalitás nélkül.</small></div>
-      <div class="hub-excel-finance-grid">${cards.map(([key,label,value,items,missing,kind='huf']) => {
+    return `${includeTotal ? `<div class="hub-excel-finance-total"><span>Végösszeg</span><strong>${amount(row.finalAmountHuf)}</strong><small>Alapdíj − autóhasználat + bónuszok + borravaló + korrekciók + egyéb tételek − malusz − előleg + ATM-hatás − eszközhasználat. Lojalitás nélkül.</small></div>
+      ` : ''}<div class="hub-excel-finance-grid">${cards.map(([key,label,value,items,missing,kind='huf']) => {
         const sum = items.reduce((total,item) => total + Number(item.amount || 0), 0);
         const mismatch = kind==='huf' && items.length && value != null && Math.abs(sum-value) > .5;
         const display = kind==='unavailable'||value==null&&kind!=='huf'?'Nincs feltöltött adat':kind==='count'?esc(value):kind==='text'?esc(value):amount(value);
         const content = kind==='unavailable'||kind==='count'&&value==null?'<p>Ehhez a kártyához még nincs feltöltött Hub-adat.</p>':kind==='count'||kind==='text'?'':table(items);
         return `<details data-excel-finance-card="${key}"><summary><span>${esc(label)}</span><strong>${display}</strong></summary><div>${content}${missing ? `<p class="hub-excel-finance-warning">${esc(missing)} tétel részlete hiányzik.</p>` : ''}${mismatch ? '<p class="hub-excel-finance-warning">A részletek összege eltér a kártya összegétől.</p>' : ''}</div></details>`;
       }).join('')}</div>`;
+}
+
+function createHubExcelFinanceCards(panel, {esc, huf}) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'hub-excel-finance-dialog';
+  dialog.setAttribute('aria-labelledby', 'hub-excel-finance-title');
+  panel.append(dialog);
+  let selected = null;
+  function render(row, month) {
+    dialog.innerHTML = `<header><div><h2 id="hub-excel-finance-title">${esc(row.courierName || row.courierId)}</h2><p>${esc(month)} · #${esc(row.courierId)} · Hub Excel-számítás</p></div><button type="button" class="c360-button" data-excel-cards-close>Bezárás</button></header>
+      ${renderHubExcelFinanceCards(row,month,{esc,huf})}`;
     dialog.querySelector('[data-excel-cards-close]').onclick = () => dialog.close();
   }
 

@@ -1182,3 +1182,8 @@
 .hub-excel-finance-warning { color:#ff9a9f!important; }
 @media(max-width:850px) { .hub-excel-finance-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:550px) { .hub-excel-finance-grid { grid-template-columns:1fr; } .hub-excel-finance-dialog { padding:12px; } }
+
+.c360-hub-excel-finance { min-width: 0; }
+.c360-hub-excel-finance .hub-excel-finance-grid { grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); }
+.c360-hub-excel-finance .hub-excel-finance-grid small { display:block; color:var(--muted); }
+.c360-hub-excel-finance table { width:100%; table-layout:fixed; overflow-wrap:anywhere; }

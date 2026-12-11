@@ -423,11 +423,32 @@ const c360FinanceCards={
   insurance_fee:'Biztosítási díj',other_expense:'Egyéb költség',customer_rating:'Ügyfélértékelési bónusz',
   loyalty_bonus:'Lojalitás',address_bonus_kifli:'Címbónusz',
 };
+function c360HubExcelFinance(p){
+  if(p.hubExcelFinanceError)return c360Missing(p.hubExcelFinanceError)+'<button type="button" class="c360-button" data-c360-excel-finance-refresh>Excel-adatok újratöltése</button>';
+  if(!p.hubExcelFinanceLoaded)return c360Missing('A Hub Excel elszámolás betöltése…');
+  const data=p.hubExcelFinance;
+  if(!data?.row)return c360Missing('Ehhez a hónaphoz nincs feltöltött Hub Excel elszámolás ennél a futárnál.');
+  return `<p class="c360-source">Hub Excel · ${esc(p.periodStart.slice(0,7))}${data.fileName?' · '+esc(data.fileName):''}</p>${renderHubExcelFinanceCards(data.row,p.periodStart.slice(0,7),{esc,huf},false)}`;
+}
+async function c360LoadHubExcelFinance(p){
+  if(courier360State.tab!=='finance'||p.hubExcelFinanceLoading||(p.hubExcelFinanceFetchedAt&&Date.now()-p.hubExcelFinanceFetchedAt<300000))return;
+  p.hubExcelFinanceLoading=true;
+  try{
+    const result=await api('/api/monthly-financial-overview?'+new URLSearchParams({month:p.periodStart.slice(0,7),view:'couriers',source:'excel'}));
+    p.hubExcelFinance={row:(result.rows||[]).find(row=>row.source==='Excel'&&String(row.courierId)===String(p.courier.id)),fileName:result.excelFileName};
+    p.hubExcelFinanceLoaded=true;p.hubExcelFinanceError='';
+  }catch(error){p.hubExcelFinanceError=error.message||'A Hub Excel elszámolás nem érhető el.';}
+  finally{p.hubExcelFinanceLoading=false;p.hubExcelFinanceFetchedAt=Date.now();}
+  if(courier360State.payload!==p||courier360State.tab!=='finance')return;
+  const content=$('#courier360-page .c360-content');
+  const slot=content?.querySelector('[data-c360-hub-excel-finance]');
+  if(slot)slot.innerHTML=c360HubExcelFinance(p);
+  const summary=content?.querySelector('.c360-finance-summary');
+  if(summary){const template=document.createElement('template');template.innerHTML=c360Finance(p).trim();summary.replaceWith(template.content.firstElementChild);}
+}
+
 function c360Finance(p){
   const f=p.finance,snapshot=p.financeSnapshot,details=p.financeDetails,payment=p.payment;
-  const rows=(snapshot?.items||[]).filter(row=>row.section==='finance'&&row.amount_kind==='huf'&&Object.hasOwn(c360FinanceCards,row.item_key));
-  const split=rows.some(row=>['correction_income','correction_deduction'].includes(row.item_key));
-  const byKey=new Map(rows.filter(row=>!split||row.item_key!=='correction').map(row=>[row.item_key,row]));
   const steps=[['settlement','Elszámolás'],['tig','TIG'],['invoice_submit','Számlafeltöltés'],['invoice_check','Számlaellenőrzés'],['invoice_payment','Kifizetés']];
   const paid=p.closure?.status==='done'||p.workflowStates?.invoice_payment?.status==='done';
   const current=paid?-1:steps.findIndex(([key])=>p.workflowStates?.[key]?.status!=='done');
@@ -437,17 +458,15 @@ function c360Finance(p){
   const file=row=>`<a class="c360-button" href="/api/courier360-document?courier=${encodeURIComponent(p.courier.id)}&id=${encodeURIComponent(row.id)}" target="_blank" rel="noopener">${esc(row.title||row.file_name||row.document_type)} ↗</a>`;
   const tigDocuments=payment?.tigDocuments||[],tigRows=payment?.tigBreakdown?.rows||[];
   const compare={match:'Egyezik',mismatch:'Eltérés',missing:'Feltöltésre vár',not_required:'Nem szükséges',unknown:'Nincs összehasonlítható összeg'};
-  const cards=(entries)=>entries.map(([key,row])=>`<button class="c360-finance-card" type="button" aria-haspopup="dialog" data-c360-finance-item="${key}"><span>${esc(c360FinanceCards[key])}</span><strong>${huf(row.amount_value)}</strong></button>`).join('');
-  const entries=[...byKey];
   return `<div class="c360-finance-summary">
-    <article class="panel c360-finance-total"><span>Kifizetendő</span><strong>${f?huf(f.payable):'—'}</strong><small>${details?.pendingCorrections?'Korrekció mentve, újraszámításra vár':snapshot?'Mentett változat · v'+esc(snapshot.version):'Nincs mentett változat'}</small></article>
+    <article class="panel c360-finance-total"><span>Kifizetendő</span><strong>${p.hubExcelFinance?.row?(p.hubExcelFinance.row.finalAmountHuf==null?'Ellenőrizendő':huf(p.hubExcelFinance.row.finalAmountHuf)):'—'}</strong><small>${p.hubExcelFinance?.row?'Hub Excel elszámolás':p.hubExcelFinanceLoaded?'Nincs feltöltött Hub Excel elszámolás':'Hub Excel betöltése…'}</small></article>
     <article class="panel"><span>Elszámolás állapota</span><strong>${esc(f?.status||'Nincs rögzítve')}</strong><small>${snapshot?c360Date(snapshot.createdAt):''}</small></article>
     <button type="button" class="panel c360-advance-card" data-c360-advance aria-haspopup="dialog"><span>${advance&&(advance.activeCount||advance.pendingCount||advance.unlinkedCount||advance.remainingHuf>0)?'<i class="c360-advance-light" aria-label="Van nyitott előleg" role="img"></i> ':''}Nyitott fizetési előleg</span><strong>${advance?huf(advance.remainingHuf):esc(unavailable)}</strong>${advance?`<small>Fennmaradó törlesztés · ${advance.pendingCount} elbírálásra váró igény${advance.pendingCount?' · '+huf(advance.pendingHuf):''}${advance.unlinkedCount?' · ütemezés nélküli előleg is van':''}</small>`:''}</button>
     <article class="panel"><span>ÁFA-státusz</span><strong>${esc(details?.vatStatus||unavailable)}</strong></article>
   </div>
   <ol class="c360-finance-steps" aria-label="Elszámolás lépései">${steps.map(([key,label],i)=>`<li ${i===current?'aria-current="step"':''}>${paid||p.workflowStates?.[key]?.status==='done'?'✓ ':''}${label}</li>`).join('')}</ol>
   ${currentNote?`<p class="c360-source">${esc(currentNote)}</p>`:''}
-  <div class="c360-two"><article class="panel"><h3>Havi összegek</h3>${entries.length?`<div class="c360-finance-items">${cards(entries.slice(0,9))}</div>${entries.length>9?`<details class="c360-details"><summary>További tételek</summary><div class="c360-finance-items">${cards(entries.slice(9))}</div></details>`:''}`:c360Missing('Ehhez a hónaphoz nincs mentett pénzügyi bontás.')}</article>
+  <div class="c360-two"><article class="panel c360-hub-excel-finance"><h3>Havi összegek</h3><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>
   <article class="panel"><h3>TIG és számlák</h3>
     ${c360Pair('TIG elfogadása',p.workflowStates?.tig?.status==='done'?(latestTig?c360Date(latestTig.accepted_at):'Elfogadva'):'Elfogadásra vár')}
     ${[['Utalásos számla',payment?.transfer],['Készpénzes számla',payment?.cash]].map(([label,row])=>c360Pair(label,row?`${row.expectedHuf==null?'—':huf(row.expectedHuf)} · ${esc(compare[row.result]||'—')}${row.result==='mismatch'?' · '+huf(row.differenceHuf):''}`:'—')+(row?.document?file(row.document):'')).join('')}
@@ -671,6 +690,7 @@ async function c360OpenAdvance() {
       status.textContent='Mentve.';
       delete p.financeDetails;
       c360LoadFinanceDetails(p);
+  c360LoadHubExcelFinance(p);
       await render();
     }catch(error){status.textContent=error.message;}
     finally{body.inert=false;}
@@ -1196,6 +1216,7 @@ function c360SelectTab(tab) {
   $('#courier360-page .c360-content').innerHTML = c360TabContent[tab](p);
   c360LoadMonthlyTab(p,tab);
   c360LoadFinanceDetails(p);
+  c360LoadHubExcelFinance(p);
   if (tab === 'live') {
     c360LoadCalendar();
     c360RefreshLive();
@@ -1239,6 +1260,7 @@ function renderCourier360(){
     </dialog>`;
   c360LoadMonthlyTab(p,courier360State.tab);
   c360LoadFinanceDetails(p);
+  c360LoadHubExcelFinance(p);
   c360LoadPortrait(root);
   if (courier360State.tab === 'live') c360LoadCalendar();
 }
@@ -1301,7 +1323,7 @@ async function openCourier360(id,{date,month,tab,backLabel='Vissza a futárlist�
   courier360State.backLabel=backLabel;
   $('#courier360-page').hidden=false;$('#app').classList.add('courier360-open');window.scrollTo(0,0);
   updatePinnedCourierSelection();
-  if (!c360LiveTimer) c360LiveTimer=setInterval(()=>{c360RefreshLive();c360RefreshPerformance()},30000);
+  if (!c360LiveTimer) c360LiveTimer=setInterval(()=>{c360RefreshLive();c360RefreshPerformance();if(courier360State.payload)c360LoadHubExcelFinance(courier360State.payload)},30000);
   await loadCourier360();
 }
 async function loadCourier360({search=''}={}){
@@ -1323,6 +1345,7 @@ async function loadCourier360({search=''}={}){
 function closeCourier360(){rememberPinnedCourier();courier360State.sequence++;clearInterval(c360LiveTimer);c360LiveTimer=null;c360CalendarShifts=null;c360DayOpener=null;$('#c360-route-dialog')?.close();$('#c360-performance-dialog')?.close();$('#c360-day-dialog')?.close();$('#c360-profile-dialog')?.close();$('#c360-advance-dialog')?.close();$('#courier360-page').hidden=true;$('#app').classList.remove('courier360-open');updatePinnedCourierSelection();window.scrollTo(0,courier360State.previousScroll)}
 document.addEventListener('click',event=>{
   if(event.target.closest('[data-c360-pin]')){pinCurrentCourier();return}
+  if(event.target.closest('[data-c360-excel-finance-refresh]')){const p=courier360State.payload;if(p){p.hubExcelFinanceFetchedAt=0;c360LoadHubExcelFinance(p);}return;}
   const pinned=event.target.closest('[data-c360-open-pinned]');
   if(pinned){
     const id=pinned.dataset.c360OpenPinned, courier=c360PinnedCouriers.get(id);
