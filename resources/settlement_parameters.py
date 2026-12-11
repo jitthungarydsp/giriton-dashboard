@@ -357,3 +357,5 @@ def recalculate_excel_base_rates(client: Any, session_id: str | None = None) -> 
             "refresh_courier_settlement_summary",
             {"p_session_id": current_session_id},
         ).execute()
+        from resources.settlement_usage_fees import deduct_usage_fees_from_fresh_summary
+        deduct_usage_fees_from_fresh_summary(client, current_session_id)

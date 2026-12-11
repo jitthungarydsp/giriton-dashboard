@@ -11675,6 +11675,8 @@ def build_financial_breakdown_from_snapshot(
     ])
     label_by_card_key = {
         "base": "Alapdíj",
+        "vehicle_fee": "Autóhasználati díj",
+        "device_fee": "Eszközhasználati díj",
         "tip": "Borravaló",
         "delay_bonus": "Késedelmi díj",
         "compliance_bonus": "Túramegfelelés",
@@ -11723,6 +11725,8 @@ def build_financial_breakdown_from_snapshot(
                 signed_item("payable_total", "Kifizetendő", payable, source="settlement.courier_finance_snapshot"),
             ],
         },
+        {"key": "vehicle_fee", "label": "Autóhasználati díj", "amountHuf": amount("vehicle_fee"), "tone": "deduction", "items": detail_or_fallback("vehicle_fee", ["vehicle_fee"])},
+        {"key": "device_fee", "label": "Eszközhasználati díj", "amountHuf": amount("device_fee"), "tone": "deduction", "items": detail_or_fallback("device_fee", ["device_fee"])},
         {"key": "base", "label": "Alapdíj", "amountHuf": amount("base"), "tone": "income", "items": detail_or_fallback("base", ["base"])},
         {"key": "tip", "label": "Borravaló", "amountHuf": amount("tip"), "tone": "income", "items": items(["tip"])},
         {"key": "delay_bonus", "label": "Késedelmi díj", "amountHuf": amount("delay_bonus"), "tone": "income", "items": detail_or_fallback("delay_bonus", ["delay_bonus"])},
@@ -11926,6 +11930,8 @@ def build_financial_breakdown_from_mobile_rows(
         "bonus_malus",
         "kiflis_bonus_malus",
         "atm_effect",
+        "vehicle_fee",
+        "device_fee",
         "salary_advance",
         "reserve",
         "insurance_fee",
@@ -12060,6 +12066,8 @@ def build_financial_breakdown_from_mobile_rows(
         "monthly_malus",
         "manual_malus",
         "atm_effect",
+        "vehicle_fee",
+        "device_fee",
         "salary_advance",
         "reserve",
         "insurance_fee",
@@ -12169,7 +12177,7 @@ def build_financial_breakdown_from_mobile_rows(
             income_total += adjustment_total
         else:
             deduction_total += adjustment_total
-    for deduction_amount in (atm_total, insurance_total, salary_advance_total, other_deduction_total):
+    for deduction_amount in (atm_total, insurance_total, salary_advance_total, other_deduction_total, mobile_override_amount(overrides, "vehicle_fee"), mobile_override_amount(overrides, "device_fee")):
         if deduction_amount < 0:
             deduction_total += deduction_amount
     calculated_payable = income_total + deduction_total + correction_total
@@ -12189,6 +12197,8 @@ def build_financial_breakdown_from_mobile_rows(
             ],
         },
         {"key": "income", "label": "J\u00f3v\u00e1\u00edr\u00e1sok", "amountHuf": income_total, "tone": "income", "items": income_items},
+        {"key": "vehicle_fee", "label": "Autóhasználati díj", "amountHuf": mobile_override_amount(overrides, "vehicle_fee"), "tone": "deduction", "items": money_items(["vehicle_fee"])},
+        {"key": "device_fee", "label": "Eszközhasználati díj", "amountHuf": mobile_override_amount(overrides, "device_fee"), "tone": "deduction", "items": money_items(["device_fee"])},
         {"key": "base", "label": "Alapd\u00edj", "amountHuf": base_total, "tone": "income", "items": base_items},
         {"key": "tip", "label": "Borraval\u00f3", "amountHuf": tip_total, "tone": "income", "items": tip_items},
         {"key": "delay_bonus", "label": "K\u00e9sedelmi d\u00edj", "amountHuf": delay_total, "tone": "income", "items": delay_items},
@@ -13713,6 +13723,8 @@ def build_financial_breakdown(
         },
         {"key": "income", "label": "Jóváírások", "amountHuf": income_total, "tone": "income", "items": income_items},
         {"key": "deductions", "label": "Levonások összesen", "amountHuf": deduction_total, "tone": "deduction", "items": deduction_items},
+        {"key": "vehicle_fee", "label": "Autóhasználati díj", "amountHuf": mobile_override_amount(overrides, "vehicle_fee"), "tone": "deduction", "items": [signed_item("vehicle_fee", "Autóhasználati díj", mobile_override_amount(overrides, "vehicle_fee"))]},
+        {"key": "device_fee", "label": "Eszközhasználati díj", "amountHuf": mobile_override_amount(overrides, "device_fee"), "tone": "deduction", "items": [signed_item("device_fee", "Eszközhasználati díj", mobile_override_amount(overrides, "device_fee"))]},
         {"key": "base", "label": "Alapdíj", "amountHuf": base, "tone": "income", "items": [signed_item("base", "Alapdíj", base)]},
         {"key": "delay_bonus", "label": "Késedelmi díj", "amountHuf": delay, "tone": "income", "items": [signed_item("delay_bonus", "Késedelmi díj", delay)]},
         {"key": "compliance_bonus", "label": "Túramegfelelés", "amountHuf": compliance, "tone": "income", "items": [signed_item("compliance_bonus", "Túramegfelelés", compliance)]},
@@ -24889,7 +24901,7 @@ def build_admin_monthly_payment(courier_id: str, month: date) -> dict[str, Any]:
                       for key, item in items.items() if key in {
                           "base", "tip", "delay_bonus", "compliance_bonus", "address_bonus_kifli",
                           "monthly_bonus", "monthly_malus", "manual_bonus", "manual_malus", "loyalty_bonus",
-                          "customer_rating", "correction", "atm_effect", "salary_advance", "reserve", "insurance_fee", "payable",
+                          "customer_rating", "correction", "atm_effect", "vehicle_fee", "device_fee", "salary_advance", "reserve", "insurance_fee", "payable",
                       } and (money_int(item.get("amount_value")) != 0 or key == "payable")],
         "tigBreakdown": tig_payload if isinstance(tig_payload, dict) else {},
     }

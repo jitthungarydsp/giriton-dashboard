@@ -7019,6 +7019,8 @@ function settlementDashboardBreakdownPreview(workflow = {}) {
     "bonus_malus",
     "corrections",
     "atm_effect",
+    "vehicle_fee",
+    "device_fee",
     "salary_advance",
     "insurance",
     "performance",

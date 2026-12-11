@@ -3490,9 +3490,15 @@ def build_finance_snapshot_drilldown_payload(
             ("Késedelmi díj", "Késedelmi díj"),
             ("Túramegfelelés", "Túramegfelelés"),
             ("Szerződésen kívüli bónusz", "Out_of_contract_Bonus Routes"),
+            ("Autóhasználati díj", "Autóhasználati díj"),
+            ("Eszközhasználati díj", "Eszközhasználati díj"),
             ("Borravaló", "Borravaló"),
         ]:
             if column not in route_detail.columns:
+                continue
+            if label in {"Autóhasználati díj", "Eszközhasználati díj"}:
+                from resources.settlement_usage_fees import usage_fee_drilldown
+                payload[label] = usage_fee_drilldown(route_detail.to_dict("records"), column)
                 continue
             if label == "Alapdíj":
                 detail = build_base_fee_category_drilldown(route_detail)
@@ -3959,6 +3965,7 @@ def finance_snapshot_display_row(row, snapshot: dict[str, object]) -> dict[str, 
         "loyalty_bonus": "Lojalitás", "customer_rating": "Ügyfélértékelés",
         "correction_income": "Korrekció +", "correction_deduction": "Korrekció -",
         "atm_effect": "Importált ATM levonás", "salary_advance": "Fizetés előleg",
+        "vehicle_fee": "Autóhasználati díj", "device_fee": "Eszközhasználati díj",
         "reserve": "Céltartalék 10%", "insurance_fee": "Biztosítási díj",
         "other_expense": "Egyéb költség", "orders": "Rendelések", "routes": "Útvonalak",
         "highlighted_routes": "Kiemelt túrák", "normal_routes": "Normál túrák",
@@ -4096,6 +4103,8 @@ def render_devtest_finance_snapshot_view(
         ("Kiemelt túra", _snapshot_amount(snapshot, "highlighted_routes"), "count", "", ""),
         ("Express normál", _snapshot_amount(snapshot, "express_normal_routes"), "count", "", ""),
         ("Express kiemelt", _snapshot_amount(snapshot, "express_highlighted_routes"), "count", "", ""),
+        ("Autóhasználati díj", _snapshot_amount(snapshot, "vehicle_fee"), "huf", "", "Excel Vehicle Fee"),
+        ("Eszközhasználati díj", _snapshot_amount(snapshot, "device_fee"), "huf", "", "Excel Moblie fee / Mobile fee"),
         ("Alapdíj", _snapshot_amount(snapshot, "base"), "huf", "", ""),
         ("Borravaló", _snapshot_amount(snapshot, "tip"), "huf", "", ""),
         ("Késedelmi díj", _snapshot_amount(snapshot, "delay_bonus"), "huf", "", ""),
@@ -4242,6 +4251,8 @@ def render_devtest_finance_snapshot_view(
         ("-", "ATM levonás", "atm_effect"),
         ("-", "Egyéb kiadás", "other_expense"),
         ("-", "Korrekció -", "correction_deduction"),
+        ("-", "Autóhasználati díj", "vehicle_fee"),
+        ("-", "Eszközhasználati díj", "device_fee"),
         ("-", "Fizetés előleg", "salary_advance"),
         ("-", "Céltartalék 10%", "reserve"),
         ("-", "Biztosítási díj", "insurance_fee"),
@@ -4681,7 +4692,10 @@ def mobile_breakdown_rows_from_settlement_row(row: dict[str, object]) -> list[di
     manual_malus = abs(parse_huf_value(row.get("JITT malus")))
     correction_income = max(correction, 0.0)
     correction_deduction = abs(min(correction, 0.0))
+    vehicle_fee = abs(parse_huf_value(row.get("Autóhasználati díj")))
+    device_fee = abs(parse_huf_value(row.get("Eszközhasználati díj")))
     known_deductions = (
+        vehicle_fee + device_fee +
         imported_malus
         + manual_malus
         + max(imported_atm, 0.0)
@@ -4709,6 +4723,8 @@ def mobile_breakdown_rows_from_settlement_row(row: dict[str, object]) -> list[di
         {"item_key": "income", "item_label": "Jóváírások", "amount_kind": "huf", "amount_value": income, "note": "Havi nyitáskor publikált snapshot"},
         {"item_key": "deductions", "item_label": "Levonások összesen", "amount_kind": "huf", "amount_value": -abs(deduction), "note": "Havi nyitáskor publikált snapshot"},
         {"item_key": "performance", "item_label": "Teljesítmény", "amount_kind": "count", "amount_value": orders, "note": "Havi nyitáskor publikált snapshot"},
+        {"item_key": "vehicle_fee", "item_label": "Autóhasználati díj", "amount_kind": "huf", "amount_value": -vehicle_fee, "note": "Excel Vehicle Fee"},
+        {"item_key": "device_fee", "item_label": "Eszközhasználati díj", "amount_kind": "huf", "amount_value": -device_fee, "note": "Excel Moblie fee / Mobile fee"},
         {"item_key": "base", "item_label": "Alapdíj", "amount_kind": "huf", "amount_value": base, "note": "Havi nyitáskor publikált snapshot"},
         {"item_key": "tip", "item_label": "Borravaló", "amount_kind": "huf", "amount_value": tip, "note": "Havi nyitáskor publikált snapshot"},
         {"item_key": "delay_bonus", "item_label": "Késedelmi díj", "amount_kind": "huf", "amount_value": delay, "note": "Havi nyitáskor publikált snapshot"},
@@ -4833,6 +4849,8 @@ def recalculate_mobile_breakdown_totals(rows: list[dict[str, object]]) -> list[d
         monthly_malus
         + manual_malus
         + abs(min(atm_effect, 0.0))
+        + abs(_mobile_breakdown_amount(rows, "vehicle_fee"))
+        + abs(_mobile_breakdown_amount(rows, "device_fee"))
         + abs(_mobile_breakdown_amount(rows, "salary_advance"))
         - _mobile_breakdown_amount(rows, "reserve")
         + abs(_mobile_breakdown_amount(rows, "insurance_fee"))
@@ -5015,6 +5033,8 @@ def enrich_mobile_settlement_row_for_snapshot(
     enriched = apply_efo_deductions(
         pd.DataFrame([enriched]), session_id, calculation_mode, period_start, period_end,
     ).iloc[0].to_dict()
+    if str(calculation_mode).casefold() == "excel":
+        enriched = apply_excel_usage_fee_totals(pd.DataFrame([enriched]), session_id, period_start, period_end, warehouse_label).iloc[0].to_dict()
     return enriched, route_detail
 
 
@@ -5534,6 +5554,8 @@ def save_devtest_finance_snapshots_for_rows(
                 # build_settlement_overview_data already ran the complete
                 # devtest calculation. Do not repeat route, summary,
                 # adjustment and imported-component queries for every courier.
+                if str(calculation_mode).casefold() == "excel":
+                    raw_item = apply_excel_usage_fee_totals(pd.DataFrame([raw_item]), session_id, period_start, period_end, warehouse_label).iloc[0].to_dict()
                 item = refresh_courier_salary_advance_row(raw_item, courier_id, period_start, period_end)
                 item = apply_efo_deductions(
                     pd.DataFrame([item]), session_id, calculation_mode, period_start, period_end,
@@ -5550,7 +5572,9 @@ def save_devtest_finance_snapshots_for_rows(
                 )
                 # Overview totals already include periodic bonuses, but their
                 # rule names and counts must also be saved for the detail cards.
-                if not load_active_periodic_fee_rules(period_start, period_end).empty:
+                if (not load_active_periodic_fee_rules(period_start, period_end).empty
+                        or parse_huf_value(item.get("Autóhasználati díj"))
+                        or parse_huf_value(item.get("Eszközhasználati díj"))):
                     route_detail = load_courier_route_detail(
                         courier_id, courier_name, session_id, calculation_mode,
                         period_start, warehouse_label,
@@ -9557,6 +9581,46 @@ def load_driver_dashboard(session_id: str | None = None, calculation_mode: str =
 
 
 @st.cache_data(show_spinner=False, ttl=60)
+def load_excel_usage_fee_totals(session_id, period_start=None, period_end=None, warehouse_label=None, parameter_revision=0):
+    from resources.settlement_usage_fees import load_session_usage_fees
+    return load_session_usage_fees(get_db(), session_id, period_start, period_end, warehouse_label)
+
+
+def courier_usage_fee_totals(session_id, courier_id, courier_name, period_start=None, period_end=None, warehouse_label=None):
+    values = load_excel_usage_fee_totals(session_id, period_start, period_end, warehouse_label,
+        int(st.session_state.get("settlement_parameter_revision", 0)))
+    by_id = [row for row in values if row["courier_id"] and _courier_id_key(row["courier_id"]) == _courier_id_key(courier_id)]
+    if by_id:
+        return by_id[0]
+    by_name = [row for row in values if not row["courier_id"] and _courier_match_key(row["courier_name"]) == _courier_match_key(courier_name)]
+    return by_name[0] if len(by_name) == 1 else None
+
+
+def apply_excel_usage_fee_totals(data, session_id, period_start=None, period_end=None, warehouse_label=None):
+    result = data.copy()
+    if result.empty or not session_id:
+        return result
+    vehicle, device, bases = [], [], []
+    for row in result.to_dict("records"):
+        fees = courier_usage_fee_totals(session_id, row.get("Courier ID"), row.get("Futár"),
+            period_start, period_end, warehouse_label)
+        vehicle.append(fees["vehicle_fee"] if fees else 0)
+        device.append(fees["device_fee"] if fees else 0)
+        bases.append(fees["gross_base"] if fees and fees["has_vehicle_fee"] else parse_huf_value(row.get("Nettó bevétel")))
+    old_base = _numeric_series(result, "Nettó bevétel")
+    result["Nettó bevétel"] = bases
+    previous = _numeric_series(result, "_usage_fee_deduction_huf")
+    result["Autóhasználati díj"] = vehicle
+    result["Eszközhasználati díj"] = device
+    current = result["Autóhasználati díj"] + result["Eszközhasználati díj"]
+    result["Levonás"] = _numeric_series(result, "Levonás") - previous + current
+    result["_usage_fee_deduction_huf"] = current
+    if "Kifizetendő" in result:
+        result["Kifizetendő"] = _numeric_series(result, "Kifizetendő") + result["Nettó bevétel"] - old_base - current + previous
+    return result
+
+
+@st.cache_data(show_spinner=False, ttl=60)
 def load_excel_raw_route_amounts(session_id: str) -> pd.DataFrame:
     """Read Excel route amounts as a recovery source for old DB summaries.
 
@@ -11524,6 +11588,8 @@ def build_settlement_overview_data(
         warehouse_label,
     )
     data = apply_salary_advance_deduction(data, period_start, period_end)
+    if str(calculation_mode).casefold() == "excel":
+        data = apply_excel_usage_fee_totals(data, session_id, period_start, period_end, warehouse_label)
     data = recompute_payable_total(data)
     data = apply_target_reserve_deductions(
         data,
@@ -11700,7 +11766,8 @@ def build_fast_settlement_overview_data(
             ),
             "Borravaló": parse_huf_value(row.get("tip_huf")),
             "Alvállalkozói összeg": contractor_total or payable,
-            "Levonás": 0.0,
+            "Levonás": parse_huf_value(summary_by_id.get(courier_key, {}).get("other_expense_huf", row.get("other_expense_huf"))),
+            "_usage_fee_deduction_huf": parse_huf_value(summary_by_id.get(courier_key, {}).get("other_expense_huf", row.get("other_expense_huf"))),
             "Kifizetendő": payable,
             "Előző havi összeg": 0.0,
             "KPI": 0.0,
@@ -11711,6 +11778,11 @@ def build_fast_settlement_overview_data(
     data = pd.DataFrame(output_rows)
     if data.empty:
         return data
+    for index, row in data.iterrows():
+        fees = courier_usage_fee_totals(session_id, row.get("Courier ID"), row.get("Futár"), period_start, period_end, warehouse_label)
+        fee_total = fees["vehicle_fee"] + fees["device_fee"] if fees else 0
+        data.at[index, "_usage_fee_deduction_huf"] = min(parse_huf_value(row.get("_usage_fee_deduction_huf")), fee_total)
+    data = apply_excel_usage_fee_totals(data, session_id, period_start, period_end, warehouse_label)
     # The landing list reads persisted amounts. Full loyalty calculations
     # belong to explicit recalculation/detail flows, not every list refresh.
     # Keep persisted financial totals, but classify workflow and complaint types
@@ -14944,6 +15016,7 @@ def load_courier_route_detail(
             "Naptípus": day_type,
             "Rendelések": parse_huf_value(normalized.get("Orders") or normalized.get("orders")),
             "Alapdíj": base_amount,
+            "Rendszám": str(normalized_fields.get("licenseplate") or normalized_fields.get("vehicleplate") or ""),
             "Borravaló": tip_amount,
             "Késedelmi díj": delay_bonus,
             "Túramegfelelés": compliance_bonus,
@@ -14970,6 +15043,16 @@ def load_courier_route_detail(
                 return api_detail.drop(columns=["_courier_id"], errors="ignore")
         return pd.DataFrame(columns=columns)
     detail = pd.DataFrame(parsed).sort_values(["Excel dátum", "Route ID"])
+    if str(calculation_mode).casefold() == "excel":
+        _, usage_period_end = month_bounds(period_start) if period_start else (None, None)
+        fees = courier_usage_fee_totals(session_id, courier_id, courier_name, period_start, usage_period_end, warehouse_label)
+        if fees:
+            by_route = {str(item["route_id"]): item for item in fees["routes"]}
+            if fees["has_vehicle_fee"]:
+                detail["Alapdíj"] = [by_route.get(str(row["Route ID"]), {}).get("base", row["Alapdíj"]) for row in detail.to_dict("records")]
+            for column, key in [("Autóhasználati díj", "vehicle_fee"), ("Eszközhasználati díj", "device_fee")]:
+                detail[column] = [-by_route.get(str(route_id), {}).get(key, 0) for route_id in detail["Route ID"]]
+
     if str(calculation_mode).casefold() == "api" and period_start is not None:
         _, api_period_end = month_bounds(period_start)
         detail = apply_api_base_rates_to_route_detail(
@@ -16330,6 +16413,7 @@ def refresh_settlement_profile_data() -> None:
     load_latest_excel_jit_period_start.clear()
     load_excel_stop_count_bonus_totals.clear()
     load_excel_contractor_route_component_totals.clear()
+    load_excel_usage_fee_totals.clear()
     load_excel_courier_base_rates.clear()
     load_excel_raw_route_amounts.clear()
     load_excel_base_rate_diagnostics.clear()
@@ -17620,6 +17704,7 @@ def render_courier_detail_page() -> None:
                         {"loyalty_bonus_huf": loyalty_amount_value}
                     ).eq("session_id", session_id).eq("courier_id", _courier_id_key(courier_id)).execute()
                     load_excel_stop_count_bonus_totals.clear()
+                    load_excel_usage_fee_totals.clear()
                     load_excel_courier_base_rates.clear()
                     load_excel_raw_route_amounts.clear()
                     load_courier_settlement_summary.clear()
@@ -17647,6 +17732,11 @@ def render_courier_detail_page() -> None:
     if not tip_total:
         tip_total = parse_huf_value(row.get("Borravaló"))
     is_api_mode = str(active_calculation_mode or "").strip().casefold() == "api"
+    usage_fees = None if is_api_mode else courier_usage_fee_totals(session_id, courier_id, courier_name, period_start, period_end)
+    vehicle_usage_fee_total = usage_fees["vehicle_fee"] if usage_fees else 0.0
+    device_usage_fee_total = usage_fees["device_fee"] if usage_fees else 0.0
+    if usage_fees and usage_fees["has_vehicle_fee"]:
+        base_total = usage_fees["gross_base"]
     contractor_base_total = settlement_amount("company_base_rate_huf", "Alvállalkozói összeg")
     contractor_received_total = parse_huf_value(row.get("Alvállalkozói összeg")) or settlement_amount("contractor_total_huf")
     if not contractor_received_total:
@@ -17739,6 +17829,7 @@ def render_courier_detail_page() -> None:
     salary_advance_total = resolve_courier_salary_advance_amount(courier_id, period_start, period_end)
     total_deduction = (
         malus_total + atm_deduction_total + other_expense_total
+        + vehicle_usage_fee_total + device_usage_fee_total
         + correction_deduction_total + salary_advance_total
     )
     payable_before_insurance = total_income - total_deduction
@@ -17757,6 +17848,7 @@ def render_courier_detail_page() -> None:
     if str(reserve_month.get("status") or "").casefold() != "done":
         itemized_deduction_total = (
             malus_total + atm_deduction_total + other_expense_total
+            + vehicle_usage_fee_total + device_usage_fee_total
             + correction_deduction_total + salary_advance_total
             + reserve_addition_total + insurance_fee_total
         )
@@ -18044,6 +18136,8 @@ def render_courier_detail_page() -> None:
             other_expense_total = parse_huf_value(finance_overview_sync.get("other_expense_total"))
             correction_deduction_total = parse_huf_value(finance_overview_sync.get("correction_deduction_total"))
             salary_advance_total = parse_huf_value(finance_overview_sync.get("salary_advance_total"))
+            vehicle_usage_fee_total = parse_huf_value(finance_overview_sync.get("vehicle_usage_fee_total"))
+            device_usage_fee_total = parse_huf_value(finance_overview_sync.get("device_usage_fee_total"))
             reserve_addition_total = parse_huf_value(finance_overview_sync.get("reserve_addition_total"))
             insurance_fee_total = parse_huf_value(finance_overview_sync.get("insurance_fee_total"))
         missing_data_count = 0
@@ -18085,6 +18179,8 @@ def render_courier_detail_page() -> None:
                     <div class="settlement-ledger-row"><span>Fizetés előleg</span><strong>-{format_huf(salary_advance_total)}</strong></div>
                     <div class="settlement-ledger-row"><span>Céltartalék 10%</span><strong>-{format_huf(reserve_addition_total)}</strong></div>
                     <div class="settlement-ledger-row"><span>Biztosítási díj</span><strong>-{format_huf(insurance_fee_total)}</strong></div>
+                    <div class="settlement-ledger-row"><span>Autóhasználati díj</span><strong>-{format_huf(vehicle_usage_fee_total)}</strong></div>
+                    <div class="settlement-ledger-row"><span>Eszközhasználati díj</span><strong>-{format_huf(device_usage_fee_total)}</strong></div>
                     <div class="settlement-ledger-row total"><span>Összesen</span><strong>-{format_huf(total_deduction)}</strong></div>
                     </div>
                 </div>
@@ -18233,6 +18329,7 @@ def render_courier_detail_page() -> None:
             base_total + tip_total + delay_total + compliance_total + route_other_bonus_total + bonus_total
             + loyalty_total + customer_rating_total + correction_income_total
             - malus_total - atm_deduction_total - other_expense_total - correction_deduction_total - salary_advance_total
+            - vehicle_usage_fee_total - device_usage_fee_total
         )
         profile_metrics = resolve_profile_route_metrics(route_detail, summary_row, row)
         order_total = profile_metrics["order_total"]
@@ -18339,6 +18436,8 @@ def render_courier_detail_page() -> None:
         other_expense_total = 0.0
         salary_advance_total = resolve_courier_salary_advance_amount(courier_id, period_start, period_end)
         route_other_bonus_total = parse_huf_value(row.get("Szerződésen kívüli bónusz", row.get("Cím bónusz (Kifli)")))
+        if usage_fees and usage_fees["has_vehicle_fee"]:
+            base_total = usage_fees["gross_base"]
         display_base_total = base_total
         imported_customer_rating_total = resolve_customer_rating_bonus_total(
             courier_id,
@@ -18352,6 +18451,7 @@ def render_courier_detail_page() -> None:
             base_total + tip_total + delay_total + compliance_total + route_other_bonus_total + bonus_total
             + loyalty_total + customer_rating_total + correction_income_total
             - malus_total - atm_deduction_total - other_expense_total - correction_deduction_total - salary_advance_total
+            - vehicle_usage_fee_total - device_usage_fee_total
         )
         payable_before_insurance = payable_total
         reserve_month = resolve_target_reserve_month(
@@ -18396,6 +18496,7 @@ def render_courier_detail_page() -> None:
         )
         final_total_deduction = (
             malus_total + atm_deduction_total + other_expense_total
+            + vehicle_usage_fee_total + device_usage_fee_total
             + correction_deduction_total + salary_advance_total
             + reserve_addition_total + insurance_fee_total
         )
@@ -18420,6 +18521,8 @@ def render_courier_detail_page() -> None:
             "other_expense_total": other_expense_total,
             "correction_deduction_total": correction_deduction_total,
             "salary_advance_total": salary_advance_total,
+            "vehicle_usage_fee_total": vehicle_usage_fee_total,
+            "device_usage_fee_total": device_usage_fee_total,
             "reserve_addition_total": reserve_addition_total,
             "insurance_fee_total": insurance_fee_total,
         }
@@ -18951,6 +19054,11 @@ def render_courier_detail_page() -> None:
                             "Session": str(session_id or "-"),
                         })
                 return pd.DataFrame(atm_rows)
+            if detail_label in {"Autóhasználati díj", "Eszközhasználati díj"}:
+                if detail_label not in route_detail.columns:
+                    return pd.DataFrame()
+                from resources.settlement_usage_fees import usage_fee_drilldown
+                return pd.DataFrame(usage_fee_drilldown(route_detail.to_dict("records"), detail_label))
             if detail_label == "Fizetés előleg":
                 return pd.DataFrame([{"Tétel": "Aktuális havi fizetés előleg", "Összeg": -salary_advance_total}])
             if detail_label == "Céltartalék 10%":
@@ -19026,6 +19134,8 @@ def render_courier_detail_page() -> None:
             ("Kiflis levonások / bónuszok", format_huf(kiflis_bonus_malus_effect), "", ""),
             ("JITT bónusz / malus", format_huf(jitt_bonus_malus_effect), "", ""),
             ("ATM hatás", format_huf(-atm_deduction_total), "", f"Excel import: {format_huf(-imported_atm_total)} | kézi: {format_huf(-manual_atm_total)}"),
+            ("Autóhasználati díj", format_huf(-vehicle_usage_fee_total), "", "Excel Vehicle Fee"),
+            ("Eszközhasználati díj", format_huf(-device_usage_fee_total), "", "Excel Moblie fee / Mobile fee"),
             ("Fizetés előleg", format_huf(-salary_advance_total), "", ""),
             ("Céltartalék 10%", format_huf(-reserve_addition_total), "", ""),
             ("Biztosítási díj", format_huf(-insurance_fee_total), "", ""),
@@ -19102,6 +19212,7 @@ def render_courier_detail_page() -> None:
         )
         mobile_deduction_total = -(
             mobile_monthly_malus + atm_deduction_total + other_expense_total
+            + vehicle_usage_fee_total + device_usage_fee_total
             + salary_advance_total + reserve_addition_total + insurance_fee_total
         )
         mobile_correction_total = correction_income_total - correction_deduction_total
@@ -19111,6 +19222,8 @@ def render_courier_detail_page() -> None:
             {"item_key": "income", "item_label": "Jóváírások", "amount_kind": "huf", "amount_value": mobile_income_total, "note": "Valós elszámolási adat"},
             {"item_key": "deductions", "item_label": "Levonások összesen", "amount_kind": "huf", "amount_value": mobile_deduction_total, "note": "Valós elszámolási adat"},
             {"item_key": "performance", "item_label": "Teljesítmény", "amount_kind": "count", "amount_value": order_total, "note": "Valós elszámolási adat"},
+            {"item_key": "vehicle_fee", "item_label": "Autóhasználati díj", "amount_kind": "huf", "amount_value": -vehicle_usage_fee_total, "note": "Excel Vehicle Fee"},
+            {"item_key": "device_fee", "item_label": "Eszközhasználati díj", "amount_kind": "huf", "amount_value": -device_usage_fee_total, "note": "Excel Moblie fee / Mobile fee"},
             {"item_key": "base", "item_label": "Alapdíj", "amount_kind": "huf", "amount_value": base_total, "note": "Valós elszámolási adat"},
             {"item_key": "tip", "item_label": "Borravaló", "amount_kind": "huf", "amount_value": tip_total, "note": "Valós elszámolási adat"},
             {"item_key": "delay_bonus", "item_label": "Késedelmi díj", "amount_kind": "huf", "amount_value": delay_total, "note": "Valós elszámolási adat"},
@@ -24293,6 +24406,8 @@ def rebuild_courier_settlement_summary_from_jit(session_id: str) -> int:
             payload[start_index:start_index + 500],
             returning="minimal",
         ).execute()
+    from resources.settlement_usage_fees import deduct_usage_fees_from_fresh_summary
+    deduct_usage_fees_from_fresh_summary(get_db(), session_id)
     return len(payload)
 
 
@@ -24303,6 +24418,8 @@ def recalculate_excel_base_rates_safely(session_id: str) -> dict[str, object]:
         return {"fallback_used": False, "summary_rows": None}
     except BaseException as exc:
         if is_jit_row_courier_id_missing_error(exc):
+            from resources.vehicle_rate_rules import recalculate_vehicle_session
+            recalculate_vehicle_session(get_db(), session_id)
             summary_rows = rebuild_courier_settlement_summary_from_jit(session_id)
             return {
                 "fallback_used": True,
@@ -24311,6 +24428,8 @@ def recalculate_excel_base_rates_safely(session_id: str) -> dict[str, object]:
             }
         if not is_summary_duplicate_error(exc):
             raise
+        from resources.vehicle_rate_rules import recalculate_vehicle_session
+        recalculate_vehicle_session(get_db(), session_id)
         summary_rows = rebuild_courier_settlement_summary_from_jit(session_id)
         return {
             "fallback_used": True,
@@ -24335,6 +24454,17 @@ def publish_excel_session_to_mobile_if_possible(
     )
     if saved:
         clear_mobile_breakdown_override_cache()
+        _, period_end = month_bounds(period_start)
+        if load_excel_usage_fee_totals(session_id, period_start, period_end, warehouse_label):
+            # Publishing a new source must also replace older PWA snapshots.
+            # Config-only publication would leave the new fee cards at zero.
+            refresh_settlement_profile_data()
+            data = build_settlement_overview_data("Excel", session_id, period_start, period_end, warehouse_label)
+            result = save_devtest_finance_snapshots_for_rows(data, period_start, "Excel", warehouse_label,
+                session_id, updated_by, fast_snapshot=True)
+            st.session_state["settlement_usage_fee_snapshot_refresh"] = result
+            if result.get("failed"):
+                raise RuntimeError("Az Excel feldolgozva, de a PWA elszámolásfrissítése hibás: " + "; ".join(result.get("errors") or []))
     return saved
 
 
@@ -24361,6 +24491,7 @@ def reprocess_existing_excel_session(excel_import_session_id: str) -> dict[str, 
         load_latest_excel_jit_session_id.clear()
         load_latest_excel_jit_period_start.clear()
         load_excel_stop_count_bonus_totals.clear()
+        load_excel_usage_fee_totals.clear()
         load_excel_courier_base_rates.clear()
         load_excel_raw_route_amounts.clear()
         load_excel_base_rate_diagnostics.clear()
@@ -24505,6 +24636,7 @@ def render_excel_import_sidebar_tools(selected_month: str) -> None:
                 load_latest_excel_jit_session_id.clear()
                 load_latest_excel_jit_period_start.clear()
                 load_excel_stop_count_bonus_totals.clear()
+                load_excel_usage_fee_totals.clear()
                 load_excel_courier_base_rates.clear()
                 load_excel_raw_route_amounts.clear()
                 load_excel_base_rate_diagnostics.clear()
@@ -24721,6 +24853,7 @@ def render_excel_import_sidebar_tools(selected_month: str) -> None:
             load_latest_excel_jit_session_id.clear()
             load_latest_excel_jit_period_start.clear()
             load_excel_stop_count_bonus_totals.clear()
+            load_excel_usage_fee_totals.clear()
             load_excel_courier_base_rates.clear()
             load_excel_raw_route_amounts.clear()
             load_excel_base_rate_diagnostics.clear()

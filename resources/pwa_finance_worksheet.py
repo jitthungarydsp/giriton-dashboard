@@ -11,9 +11,9 @@ MONEY_KEYS = {
     "loyalty_bonus", "customer_rating", "monthly_bonus", "monthly_malus",
     "manual_bonus", "manual_malus", "atm_effect", "salary_advance", "reserve",
     "insurance_fee", "other_expense", "reserve_payment_credit", "reserve_deduction_credit",
-    "correction_income", "correction_deduction",
+    "correction_income", "correction_deduction", "vehicle_fee", "device_fee",
 }
-NEGATIVE_KEYS = {"monthly_malus", "manual_malus", "salary_advance", "reserve", "insurance_fee", "other_expense", "correction_deduction"}
+NEGATIVE_KEYS = {"vehicle_fee", "device_fee", "monthly_malus", "manual_malus", "salary_advance", "reserve", "insurance_fee", "other_expense", "correction_deduction"}
 MANUAL_TYPES = {
     "bonus": ("Bónusz", 1), "malus": ("Malus", -1),
     "correction_income": ("Korrekció +", 1), "correction_deduction": ("Korrekció −", -1),

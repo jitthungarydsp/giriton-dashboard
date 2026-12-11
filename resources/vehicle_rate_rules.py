@@ -68,17 +68,16 @@ def vehicle_route_price(rules, work_date, route_type, size, internal, fridge_typ
     return None
 
 
-def recalculate_vehicle_session(client, session_id):
-    """Apply the shared November rates only when DevTest explicitly recalculates its own session."""
+def load_vehicle_rate_catalog(client):
     import re
     try:
         rules = client.schema("settlement").table(TABLE).select("*").eq("is_active", True).is_("deleted_at", "null").execute().data or []
     except Exception as exc:
         if any(code in str(exc) for code in ("PGRST205", "42P01")):
-            return
+            return [], {}
         raise
     if not rules:
-        return
+        return [], {}
     vehicles = []
     for offset in range(0, 10000, 500):
         batch = (client.schema("public").table("courier_hub_vehicle_raw")
@@ -92,27 +91,47 @@ def recalculate_vehicle_session(client, session_id):
     by_plate={}
     for vehicle in vehicles:
         by_plate.setdefault(plate_key(vehicle["registration_number"]),vehicle)
+    return rules, by_plate
+
+
+def normalized_vehicle_price(data, day, rules, by_plate):
+    import re
+    from resources.settlement_usage_fees import field_key
+    fields = {field_key(k): v for k, v in data.items()}
+    plate = re.sub(r"[^A-Z0-9]", "", str(fields.get("licenseplate") or fields.get("vehicleplate") or "").upper())
+    vehicle = by_plate.get(plate, {})
+    config = vehicle.get("list_response_json") or {}
+    detail = (vehicle.get("detail_response_json") or {}).get("vehicle") or {}
+    fridge = str(config.get("fridgeType") or detail.get("fridgeType") or "")
+    fridge_type = "Aktív" if fridge.startswith("ACTIVE") or plate == "AIIW117" else "Passzív" if fridge.startswith(("PASSIVE", "EPS_BOX")) else None
+    internal = fields.get("internexterncar")
+    if internal is None:
+        internal = fields.get("internalvehicle")
+    return vehicle_route_price(rules, day, fields.get("routetype") or fields.get("e"),
+        config.get("size") or detail.get("size"), internal, fridge_type,
+        config.get("fridgeCapacityLiters") or detail.get("fridgeCapacityLiters"))
+
+
+def recalculate_vehicle_session(client, session_id):
+    """Store pre-deduction base when Excel publishes a separate vehicle fee."""
+    rules, by_plate = load_vehicle_rate_catalog(client)
+    if not rules:
+        return
     table=client.schema("settlement").table("jit_row")
     for offset in range(0,100000,500):
-        records=(table.select("id,normalized_data,route_date").eq("session_id",session_id)
+        records=(table.select("id,normalized_data,route_date,source_sheet").eq("session_id",session_id)
                  .eq("is_route_primary",True).gte("route_date","2026-11-01")
                  .order("id").range(offset,offset+499).execute().data or [])
         for record in records:
+            from resources.settlement_sheet_policy import excluded_from_settlement
+            if excluded_from_settlement(record.get("source_sheet")):
+                continue
             data=record.get("normalized_data") or {}
-            plate=plate_key(data.get("License Plate") or data.get("vehicle_plate"))
-            vehicle=by_plate.get(plate,{})
-            config=vehicle.get("list_response_json") or {}
-            detail=(vehicle.get("detail_response_json") or {}).get("vehicle") or {}
-            fridge=str(config.get("fridgeType") or detail.get("fridgeType") or "")
-            fridge_type="Aktív" if fridge.startswith("ACTIVE") or plate=="AIIW117" else "Passzív" if fridge.startswith(("PASSIVE","EPS_BOX")) else None
-            internal=data.get("Intern / Extern Car")
-            if internal is None:
-                internal=data.get("internalVehicle")
-            price=vehicle_route_price(rules,record["route_date"],data.get("Route Type") or data.get("route_type") or data.get("e"),
-                config.get("size") or detail.get("size"),internal,fridge_type,
-                config.get("fridgeCapacityLiters") or detail.get("fridgeCapacityLiters"))
+            price=normalized_vehicle_price(data, record["route_date"], rules, by_plate)
             if price:
-                table.update({"courier_base_rate_huf":price["net"]}).eq("id",record["id"]).eq("session_id",session_id).execute()
+                from resources.settlement_usage_fees import usage_fee_values
+                base = price["base"] if "vehicle_fee" in usage_fee_values(data) else price["net"]
+                table.update({"courier_base_rate_huf":base}).eq("id",record["id"]).eq("session_id",session_id).execute()
         if len(records)<500:
             break
     else:
