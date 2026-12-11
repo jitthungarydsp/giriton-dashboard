@@ -29,18 +29,24 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   function render() {
     form.hidden = true;
     const table = tables.find(table => table.key === select.value);
+    const hasPlates=(table?.rows||[]).some(row=>row.vehicle_plate);
     body.innerHTML = (table?.rows || []).map((row, index) => {
-      if(table.key==='vehicle'&&((table.rows.some(item=>item.vehicle_plate)&&!row.vehicle_plate)||search.value&&!String(row.vehicle_plate||'').includes(search.value.toUpperCase().replace(/[^A-Z0-9]/g,''))))return '';
+      if(table.key==='vehicle'&&((hasPlates&&!row.vehicle_plate)||search.value&&!String(row.vehicle_plate||'').includes(search.value.toUpperCase().replace(/[^A-Z0-9]/g,''))))return '';
       const description = [row.vehicle_plate,row.vehicle_band,row.route_type,row.day_type,row.level_code,row.fee_name].filter(Boolean).map(value=>names[value]||value).join(' · ');
       const amount = row.base_amount_huf != null ? row.base_amount_huf + ' Ft alap / ' + row.vehicle_fee_huf + ' Ft autó / ' + (row.base_amount_huf-row.vehicle_fee_huf) + ' Ft marad' : (row.courier_amount_huf != null ? row.courier_amount_huf + ' Ft' : '—');
       return `<tr><td>${esc(description)}${row.is_active?'':' · Inaktív'}</td><td>${esc(row.valid_from)} – ${esc(row.valid_to||'folyamatos')}</td><td>${esc(amount)}</td><td><button class="c360-button" type="button" data-edit="${index}">Szerkesztés</button></td></tr>`;
     }).join('');
   }
-  async function load() {
-    const value = select.value;
+  let loadSequence=0;
+  async function load(force=false) {
+    const value = select.value||'vehicle',sequence=++loadSequence;
+    const cached=tables.find(table=>table.key===value);
+    if(!force&&cached?.rows&&Date.now()-cached.loadedAt<30000){render();status.textContent='';return;}
     status.textContent = 'Paraméterek betöltése…';
-    const result = await api('/api/hub/invoice/parameters');
-    tables = result.tables;
+    body.innerHTML='';form.hidden=true;
+    const result = await api('/api/hub/invoice/parameters?'+new URLSearchParams({table:value}));
+    if(sequence!==loadSequence)return;
+    tables = result.tables.map(table=>table.rows?{...table,loadedAt:Date.now()}:{...table,...tables.find(item=>item.key===table.key)});
     select.replaceChildren(...tables.map(table=>new Option(table.label,table.key)));
     if (tables.some(table=>table.key===value)) select.value=value;
     render();
@@ -50,11 +56,11 @@ function createFinanceParameters(button, {api, esc, onSave}) {
     dialog.showModal();
     try { await load(); } catch(error) { status.textContent=error.message; }
   };
-  select.onchange=render;
+  select.onchange=()=>load().catch(error=>{status.textContent=error.message;});
   search.oninput=render;
   dialog.querySelector('[data-sync-vehicles]').onclick=async event=>{
     const button=event.currentTarget;button.disabled=true;
-    try{const result=await api('/api/hub/invoice/parameters/vehicles/sync',{method:'POST'});await load();status.textContent=result.added+' új autó / túratípus beállítás felvéve.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+    try{const result=await api('/api/hub/invoice/parameters/vehicles/sync',{method:'POST'});tables=[];await load(true);status.textContent=result.added+' új autó / túratípus beállítás felvéve.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   };
   body.onclick=event=>{
     if(saving) return;
@@ -92,7 +98,7 @@ function createFinanceParameters(button, {api, esc, onSave}) {
       await api('/api/hub/invoice/parameters',{method:'POST',body:JSON.stringify({
         table:selected.table,id:selected.row.id,expected_updated_at:selected.row.updated_at,values,
       })});
-      await load();
+      tables=[];await load(true);
       status.textContent='A közös paraméter mentve. A nézet újraszámolódik.';
       await onSave();
     }catch(error){status.textContent=error.message;}

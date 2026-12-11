@@ -171,3 +171,17 @@ a késési és túramegfelelési naplisták a meglévő PWA-lekérdezést haszn�
 A nézet nem fogad el összeget, nem indít reklamációt és nem publikál.
 A rejtett hónapot külön jelöli, a munkapéldány helyett a PWA mentett adatait mutatja.
 Ehhez a változathoz új SQL nem kell; a Hub és a PWA frontend/backend telepítése szükséges.
+
+A számlaellenőrzési és feltöltési nézet az adatlap már betöltött havi adatait
+azonnal mutatja, a műveleti gombok a friss számlázási feltételekig inaktívak.
+A kifizetés nézet nem kér külön TIG-előnézetet; a rögzítés a kiszolgálón továbbra
+is újraellenőrzi a feltételeket. Az áttekintő ugyanazt a már beolvasott snapshotot
+használja fel a TIG-számításhoz, és csak a TIG fül kér teljes HTML-előnézetet.
+A Paraméterértékek 2.0 olvasása a Workerből közvetlenül a kiválasztott közös
+adatbázistáblára megy; a többi csoport kattintáskor töltődik be. A helyi
+gyorsítótár 30 másodperces, mentés és autószinkron után érvénytelenítjük.
+A TIG- és PWA-előnézetek blokkoló adatbázis-munkája a PWA kéréskezelőjétől
+elkülönített szálon fut. A futár feloldása, a snapshot és a munkapéldány-jelzés
+párhuzamosan töltődik; a PWA-kártyák és a havi státuszok szintén párhuzamosan.
+Hub snapshotnál a már beolvasott példányt használjuk újra, DevTest-forrásnál
+a teljes korábbi forrásbetöltés megmarad a részletek megőrzéséhez.

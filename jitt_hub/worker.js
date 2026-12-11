@@ -3010,6 +3010,14 @@ const invoiceWizardMethods=new Map([
 async function hubInvoiceWizard(request,url,env,user) {
   if(!invoiceWizardMethods.get(url.pathname)?.includes(request.method))
     return jsonResponse({error:'Érvénytelen feltöltési művelet.'},405);
+  if(request.method==='GET'&&url.pathname==='/api/hub/invoice/parameters'){
+    if(!['admin','superadmin'].includes(String(user.role).toLowerCase())&&String(user.username).toLowerCase()!=='admin')return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+    const definitions=[['vehicle','cfg_jitt_vehicle_rates','Rendszámonkénti alapdíjak'],['base','cfg_jitt_base_rates','Korábbi alapdíjak'],['delay','cfg_jitt_delay_bonus_rules','Késési bónusz'],['compliance','cfg_jitt_compliance_bonus_rules','Túramegfelelési bónusz'],['days','cfg_jitt_day_definitions','Naptípusok'],['rating','cfg_jitt_customer_rating_rules','Ügyfélértékelés'],['periodic','cfg_jitt_periodic_fees','Időszakos díjak']];
+    const selected=url.searchParams.get('table')||'vehicle',definition=definitions.find(([key])=>key===selected);
+    if(!definition)return jsonResponse({error:'Ismeretlen paramétertábla.'},422);
+    const rows=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,definition[1],{deleted_at:'is.null',select:'*',order:'valid_from.desc,priority,id',limit:10000});
+    return jsonResponse({tables:definitions.map(([key,,label])=>({key,label,...(key===selected?{rows}:{})}))});
+  }
   const writing=request.method==='POST';
   if(writing&&request.headers.get('origin')!==url.origin)
     return jsonResponse({error:'Érvénytelen kérésforrás.'},403);

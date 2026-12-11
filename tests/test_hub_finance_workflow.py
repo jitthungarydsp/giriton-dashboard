@@ -5,6 +5,8 @@ import io
 import json
 import time
 import unittest
+import asyncio
+import threading
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock, AsyncMock
@@ -22,7 +24,7 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
    return self.drafts if table=='hub_finance_draft' else self.closed
   self.api={'workflow_view_user':Mock(return_value=({'courierId':'6909'},True)),'parse_month':lambda _:date(2026,11,1),
    'read_latest_courier_finance_snapshot':Mock(side_effect=lambda *a,**kw:self.snapshot),'supabase_rest':Mock(side_effect=rest),
-   'build_financial_breakdown':Mock(return_value={'available':True}),'build_workflow_tig_breakdown':Mock(return_value={'available':True}),
+   'build_financial_breakdown_from_snapshot':Mock(return_value={'available':True}),'build_financial_breakdown':Mock(return_value={'available':True}),'build_workflow_tig_breakdown':Mock(return_value={'available':True}),
    'workflow_invoice_requirements':Mock(return_value={'transferGrossHuf':10000}),
    'read_workflow_rows':Mock(return_value=([],[],[])),'status_map':Mock(return_value={}), 'workflow_done':Mock(return_value=False),
    'require_prerequisite':Mock(),'generate_tig_after_settlement_accept':Mock(return_value=True),
@@ -39,6 +41,12 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
   self.assertIn('JittTigPreview.render',result['tigPreviewHtml'])
   self.api['generate_tig_after_settlement_accept'].assert_not_called();self.api['upload_invoice_for_admin'].assert_not_awaited()
   self.drafts=[{'id':'draft'}];self.assertTrue((await execute_workflow(self.envelope('overview'),None,self.api))['hasDraft'])
+ async def test_invoice_overview_reuses_snapshot_without_full_finance_reload_or_preview(self):
+  result=await execute_workflow(self.envelope('overview',includeTigPreview=False),None,self.api)
+  self.assertNotIn('tigPreviewHtml',result)
+  self.api['read_latest_courier_finance_snapshot'].assert_called_once()
+  self.api['build_financial_breakdown'].assert_not_called()
+  self.api['build_financial_breakdown_from_snapshot'].assert_called_once_with({'courierId':'6909'},date(2026,11,1),self.snapshot,include_quality_notes=False)
  async def test_settlement_preview_and_quality_are_read_only(self):
   result=await execute_workflow(self.envelope('settlement_preview'),None,self.api)
   self.assertIn('JittSettlementPreview.render',result['settlementPreviewHtml'])
@@ -47,6 +55,23 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
   self.api['read_settlement_quality_details'].assert_called_once_with('6909',date(2026,11,1),'delay_bonus')
   with self.assertRaises(HTTPException):await execute_workflow(self.envelope('settlement_quality',card='other'),None,self.api)
   self.api['upload_invoice_for_admin'].assert_not_awaited();self.api['generate_tig_after_settlement_accept'].assert_not_called()
+ async def test_preview_reads_do_not_block_event_loop_and_reuse_hub_snapshot(self):
+  self.snapshot['source']='hub_finance'
+  started=threading.Event();release=threading.Event()
+  def slow_read(*args,**kwargs):
+   started.set();release.wait(timeout=2);return self.snapshot
+  self.api['read_latest_courier_finance_snapshot'].side_effect=slow_read
+  task=asyncio.create_task(execute_workflow(self.envelope('settlement_preview'),None,self.api))
+  try:
+   for _ in range(100):
+    if started.is_set():break
+    await asyncio.sleep(.005)
+   self.assertTrue(started.is_set())
+   self.assertFalse(task.done(),'A slow DB read must leave the event loop responsive')
+  finally:release.set()
+  await task
+  self.api['read_latest_courier_finance_snapshot'].assert_called_once()
+  self.api['build_financial_breakdown'].assert_called_once_with({'courierId':'6909'},date(2026,11,1),allow_unpublished=True,supplied_snapshot=self.snapshot)
  async def test_generation_requires_current_snapshot_no_draft_and_open_payment(self):
   for field,value in [('snapshot',{}),('drafts',[{'id':'x'}]),('closed',[{'courier_id':'6909'}])]:
    old=getattr(self,field);setattr(self,field,value)

@@ -3,17 +3,17 @@ function c360ActiveFinanceStep(p){return courier360State.financeStepContext===c3
 function c360FinanceDocument(p,d){return `<a class="c360-button" href="/api/courier360-document?${new URLSearchParams({courier:p.courier.id,id:d.id})}" target="_blank" rel="noopener">${esc(d.title||d.file_name||'Dokumentum')} ↗</a>`;}
 function c360FinanceWorkflowMarkup(p,step){
   if(step==='pwa_settlement')return c360PwaSettlementMarkup(p);
-  const data=p.financeWorkflow,payment=p.payment||{},closed=payment.closed||p.workflowStates?.invoice_payment?.status==='done';
+  const data=p.financeWorkflow||{snapshotId:p.financeSnapshot?.id,hasDraft:!!p.hubExcelFinance?.hasChanges},payment=p.payment||{},closed=payment.closed||p.workflowStates?.invoice_payment?.status==='done';
   const heading={tig:'TIG – Teljesítésigazolás',invoice_submit:'Számlafeltöltés',invoice_check:'Számlaellenőrzés',invoice_payment:'Kifizetés'}[step];
   const context=`<p class="c360-source">${esc(p.courier.name||p.courier.id)} · #${esc(p.courier.id)} · ${esc(p.periodStart.slice(0,7))}</p>`;
   const status='<p role="status" data-c360-workflow-status></p>';
-  if(p.financeWorkflowError)return `<article class="panel"><h3>${heading}</h3>${context}<p role="alert">${esc(p.financeWorkflowError)}</p><button class="c360-button" data-c360-workflow-action="overview">Újratöltés</button>${status}</article>`;
-  if(!data)return `<article class="panel"><h3>${heading}</h3>${context}<p role="status">A havi folyamat adatainak betöltése…</p></article>`;
+  if(p.financeWorkflowError&&step==='tig')return `<article class="panel"><h3>${heading}</h3>${context}<p role="alert">${esc(p.financeWorkflowError)}</p><button class="c360-button" data-c360-workflow-action="overview">Újratöltés</button>${status}</article>`;
+  if(!p.financeWorkflow&&step==='tig')return `<article class="panel"><h3>${heading}</h3>${context}<p role="status">A havi folyamat adatainak betöltése…</p></article>`;
   const changed=!!p.hubExcelFinance?.snapshotId&&p.hubExcelFinance.snapshotId!==p.financeSnapshot?.id;
-  const ready=!!data.snapshotId&&data.snapshotId===p.financeSnapshot?.id&&!changed&&!data.hasDraft&&!p.hubExcelFinance?.hasChanges&&!closed;
+  const ready=(!!p.financeWorkflow||step==='invoice_payment')&&!!data.snapshotId&&data.snapshotId===p.financeSnapshot?.id&&!changed&&!data.hasDraft&&!p.hubExcelFinance?.hasChanges&&!closed;
   const warning=data.hasDraft||p.hubExcelFinance?.hasChanges?'Előbb publikáld vagy vesd el a munkapéldány módosításait.':!data.snapshotId?'Előbb ments és publikálj egy teljes elszámolást.':changed||data.snapshotId!==p.financeSnapshot?.id?'Új snapshot érkezett. Frissítsd az adatlapot.':closed?'A kifizetés lezárva; a dokumentumok megtekinthetők.':'';
-  const intro=`<h3>${heading}</h3>${context}${warning?`<p class="notice">${warning}</p>`:''}`;
-  const requirements=data.invoiceRequirements||{};
+  const intro=`<h3>${heading}</h3>${context}${!p.financeWorkflow&&step!=='invoice_payment'?'<p class="c360-source">A mentett adatok láthatók; a számlázási feltételek ellenőrzése folyamatban…</p>':''}${p.financeWorkflowError&&step!=='tig'?`<p role="alert">${esc(p.financeWorkflowError)}</p><button class="c360-button" data-c360-workflow-action="overview">Újratöltés</button>`:''}${warning?`<p class="notice">${warning}</p>`:''}`;
+  const requirements=data.invoiceRequirements||{transferGrossHuf:payment.transfer?.expectedHuf,cashGrossHuf:payment.cash?.expectedHuf,requiresCashInvoice:Number(payment.cash?.expectedHuf)>1000};
   if(step==='tig'){
     const docs=(p.documents||[]).filter(d=>['tig','performance_certificate'].includes(d.document_type));
     return `<article class="panel">${intro}<p>Elfogadás: ${p.workflowStates?.tig?.status==='done'?'Elfogadva':'Elfogadásra vár'}</p>${docs.map(d=>c360FinanceDocument(p,d)).join(' ')}${data.tigPreviewHtml?'<iframe class="c360-tig-preview" data-c360-tig-preview title="A futár Teljesítés-összesítő nézete" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer"></iframe>':'<p>A futár TIG-előnézetéhez a PWA-kiszolgálót frissíteni kell.</p>'}<p>A TIG a mentett elszámolásból készül. A generálás nem jelenti a futár elfogadását.</p><button type="button" class="c360-button" data-c360-workflow-action="generate_tig" ${!ready||p.workflowStates?.settlement?.status!=='done'?'disabled':''}>TIG generálása</button>${status}</article>`;
@@ -60,12 +60,14 @@ function c360MountTigPreview(p){
 }
 async function c360LoadFinanceWorkflow(p,force=false){
   if(courier360State.tab==='finance'&&c360ActiveFinanceStep(p)==='pwa_settlement')return c360LoadPwaSettlement(p,force);
-  if(p.financeWorkflowLoading)return p.financeWorkflowPending;
+  if(p.financeWorkflowLoading){await p.financeWorkflowPending;if(c360ActiveFinanceStep(p)==='tig'&&p.financeWorkflow&&!p.financeWorkflow.tigPreviewHtml)return c360LoadFinanceWorkflow(p);return;}
   if(courier360State.tab!=='finance'||c360ActiveFinanceStep(p)==='settlement')return;
-  if(!force&&p.financeWorkflow){c360MountTigPreview(p);return;}
+  if(c360ActiveFinanceStep(p)==='invoice_payment')return;
+  const needPreview=c360ActiveFinanceStep(p)==='tig';
+  if(!force&&p.financeWorkflow&&(!needPreview||p.financeWorkflow.tigPreviewHtml)){c360MountTigPreview(p);return;}
   p.financeWorkflowLoading=true;
   return p.financeWorkflowPending=(async()=>{
-  try{p.financeWorkflow=await api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:'overview',courierId:String(p.courier.id),month:p.periodStart.slice(0,7)})});p.financeWorkflowError='';}
+  try{p.financeWorkflow={...p.financeWorkflow,...await api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:'overview',includeTigPreview:needPreview,courierId:String(p.courier.id),month:p.periodStart.slice(0,7)})})};p.financeWorkflowError='';}
   catch(error){p.financeWorkflowError=error.message;}finally{p.financeWorkflowLoading=false;}
   c360RenderWorkflowPanel(p);
   })();

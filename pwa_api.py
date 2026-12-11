@@ -13453,6 +13453,7 @@ def build_financial_breakdown(
     *,
     allow_unpublished: bool = False,
     snapshot_only: bool = False,
+    supplied_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     courier_id, _courier_name = courier_identity(user)
     from resources.hub_pwa_finance import unavailable
@@ -13462,7 +13463,7 @@ def build_financial_breakdown(
     if hub_phase == "hidden" and not preview:
         return unavailable(month.strftime("%Y-%m"),"A havi elszámolás még nincs megnyitva.")
     allow_unpublished = allow_unpublished or is_unrestricted_legacy_settlement_month(month)
-    snapshot = read_latest_courier_finance_snapshot(
+    snapshot = supplied_snapshot if supplied_snapshot is not None else read_latest_courier_finance_snapshot(
         courier_id,
         month,
         include_sources=True,

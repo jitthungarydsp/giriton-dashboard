@@ -5,7 +5,9 @@ import hmac
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 from .hub_tig_preview import build_tig_preview
 from .hub_settlement_preview import build_settlement_preview
 
@@ -32,29 +34,17 @@ async def execute_workflow(envelope,invoice_file,api):
     action=data.get('action')
     if action not in {'overview','generate_tig','upload_invoice','recheck_invoice','tig_pdf','settlement_preview','settlement_quality'}:
         raise HTTPException(422,'Ismeretlen pénzügyi művelet.')
+    if action in {'overview','settlement_preview','settlement_quality'}:
+        return await run_in_threadpool(read_workflow,envelope,api)
     admin={'username':envelope['actor'],'role':envelope['role']}
-    view,_=api['workflow_view_user'](admin,courier)
     month=api['parse_month'](data['month'])
-    snapshot=api['read_latest_courier_finance_snapshot'](courier,month,include_sources=False)
-    drafts=api['supabase_rest']('GET','hub_finance_draft',schema='settlement',params={'period_start':f'eq.{month.isoformat()}','courier_id':f'eq.{courier}','select':'id','limit':'1'})
-    if action=='settlement_preview':
-        financial=api['build_financial_breakdown'](view,month,allow_unpublished=True)
-        _documents,rows,complaints=api['read_workflow_rows'](view,month)
-        accepted=api['workflow_done'](api['status_map'](rows,''),'settlement')
-        cases=[c for c in complaints if c.get('document_type')=='settlement']
-        return {'snapshotId':snapshot.get('id'),'phase':financial.get('hubPhase'),'hasDraft':bool(drafts),'settlementPreviewHtml':build_settlement_preview(financial,data['month'],courier,snapshot.get('id'),accepted,cases)}
-    if action=='overview':
-        if not snapshot:
-            return {'snapshotId':None,'hasDraft':bool(drafts),'tigBreakdown':{},'invoiceRequirements':{},'message':'Előbb ments és publikálj egy teljes elszámolást.'}
-        financial=api['build_financial_breakdown'](view,month,allow_unpublished=True)
-        tig=api['build_workflow_tig_breakdown'](view,month,financial)
-        return {'snapshotId':snapshot['id'],'hasDraft':bool(drafts),'tigBreakdown':tig,'tigPreviewHtml':build_tig_preview(tig,data['month'],courier,snapshot['id']),'invoiceRequirements':api['workflow_invoice_requirements'](financial,tig)}
-    if action=='settlement_quality':
-        if data.get('card') not in {'delay_bonus','compliance_bonus'}:
-            raise HTTPException(422,'Ismeretlen részletező kártya.')
-        if data.get('snapshotId') and str(snapshot.get('id'))!=str(data['snapshotId']):
-            raise HTTPException(409,'Az elszámolás megváltozott. Frissítsd az adatlapot.')
-        return api['read_settlement_quality_details'](courier,month,data['card'])
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        view_future=pool.submit(api['workflow_view_user'],admin,courier)
+        snapshot_future=pool.submit(api['read_latest_courier_finance_snapshot'],courier,month,include_sources=False)
+        draft_future=pool.submit(api['supabase_rest'],'GET','hub_finance_draft',schema='settlement',params={'period_start':f'eq.{month.isoformat()}','courier_id':f'eq.{courier}','select':'id','limit':'1'})
+        snapshot=snapshot_future.result()
+        drafts=draft_future.result()
+        view,_=view_future.result()
     if not snapshot or str(snapshot.get('id'))!=str(data.get('snapshotId') or ''):
         raise HTTPException(409,'Az elszámolás megváltozott. Frissítsd az adatlapot.')
     if action=='tig_pdf':
@@ -96,3 +86,40 @@ async def execute_workflow(envelope,invoice_file,api):
     result=await api['upload_invoice_for_admin'](admin,courier,data['month'],process,str(data.get('invoiceNumber') or ''),str(data.get('grossAmount') or ''),str(data.get('note') or ''),invoice_file,invoice_mode=mode)
     # Keep file contents and the full workflow out of the Worker response.
     return {'ok':result.get('ok',False),'stored':result.get('stored',False),'message':'A számla feltöltve; ellenőrzésre vár.'}
+
+
+def read_workflow(envelope,api):
+    data=envelope['data'];action=data['action'];courier=str(data['courierId'])
+    admin={'username':envelope['actor'],'role':envelope['role']}
+    month=api['parse_month'](data['month'])
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        view_future=pool.submit(api['workflow_view_user'],admin,courier)
+        snapshot_future=pool.submit(api['read_latest_courier_finance_snapshot'],courier,month,include_sources=False)
+        draft_future=pool.submit(api['supabase_rest'],'GET','hub_finance_draft',schema='settlement',params={'period_start':f'eq.{month.isoformat()}','courier_id':f'eq.{courier}','select':'id','limit':'1'})
+        snapshot=snapshot_future.result()
+        drafts=draft_future.result()
+        view,_=view_future.result()
+    if action=='settlement_preview':
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            financial_future=pool.submit(api['build_financial_breakdown'],view,month,allow_unpublished=True,supplied_snapshot=snapshot if snapshot.get("source")=="hub_finance" else None)
+            rows_future=pool.submit(api['read_workflow_rows'],view,month)
+            financial=financial_future.result()
+            _documents,rows,complaints=rows_future.result()
+        accepted=api['workflow_done'](api['status_map'](rows,''),'settlement')
+        cases=[c for c in complaints if c.get('document_type')=='settlement']
+        return {'snapshotId':snapshot.get('id'),'phase':financial.get('hubPhase'),'hasDraft':bool(drafts),'settlementPreviewHtml':build_settlement_preview(financial,data['month'],courier,snapshot.get('id'),accepted,cases)}
+    if action=='overview':
+        if not snapshot:
+            return {'snapshotId':None,'hasDraft':bool(drafts),'tigBreakdown':{},'invoiceRequirements':{},'message':'Előbb ments és publikálj egy teljes elszámolást.'}
+        financial=api['build_financial_breakdown_from_snapshot'](view,month,snapshot,include_quality_notes=False)
+        tig=api['build_workflow_tig_breakdown'](view,month,financial)
+        result={'snapshotId':snapshot['id'],'hasDraft':bool(drafts),'tigBreakdown':tig,'invoiceRequirements':api['workflow_invoice_requirements'](financial,tig)}
+        if data.get('includeTigPreview',True):
+            result['tigPreviewHtml']=build_tig_preview(tig,data['month'],courier,snapshot['id'])
+        return result
+    if action=='settlement_quality':
+        if data.get('card') not in {'delay_bonus','compliance_bonus'}:
+            raise HTTPException(422,'Ismeretlen részletező kártya.')
+        if data.get('snapshotId') and str(snapshot.get('id'))!=str(data['snapshotId']):
+            raise HTTPException(409,'Az elszámolás megváltozott. Frissítsd az adatlapot.')
+        return api['read_settlement_quality_details'](courier,month,data['card'])
