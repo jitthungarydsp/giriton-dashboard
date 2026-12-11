@@ -13251,6 +13251,8 @@ def build_workflow_tig_breakdown(
             "message": "A Teljesítés-összesítő bontĂˇs az elszĂˇmolĂˇsi adatok elkĂ©szĂĽlte utĂˇn lĂˇthatĂł.",
             "rows": [],
         }
+    if financial_breakdown.get("hubPhase") in {"hidden","settlement_only"} and not user.get("_previewedBy") and not can_view_financial_amounts(user):
+        return {"available":False,"rows":[],"month":month.strftime("%Y-%m"),"message":"A Teljesítés-összesítő még nincs megnyitva."}
     snapshot_tig = build_tig_breakdown_from_snapshot(user, month, financial_breakdown)
     if snapshot_tig:
         return snapshot_tig
@@ -13397,6 +13399,16 @@ def build_financial_breakdown(
     snapshot_only: bool = False,
 ) -> dict[str, Any]:
     courier_id, _courier_name = courier_identity(user)
+    from resources.hub_pwa_finance import load_hub_finance, unavailable
+    try:
+        hub = load_hub_finance(load_setting("HUB_FINANCE_URL"),load_setting("SUPABASE_SERVICE_ROLE_KEY"),
+            month.strftime("%Y-%m"),courier_id,requests.get,
+            preview=bool(user.get("_previewedBy") or user.get("_hubFinancePreview") or can_view_financial_amounts(user)))
+    except (ValueError,requests.RequestException) as exc:
+        return unavailable(month.strftime("%Y-%m"),str(exc))
+    hub_phase = (hub or {}).get("hubPhase")
+    if hub is not None and not hub.get("useDevtest"):
+        return hub
     allow_unpublished = allow_unpublished or is_unrestricted_legacy_settlement_month(month)
     snapshot = read_latest_courier_finance_snapshot(
         courier_id,
@@ -13416,6 +13428,8 @@ def build_financial_breakdown(
     # The devtest snapshot is the canonical calculation. Older PWA overrides
     # must not make the mobile detail diverge from what devtest.py displays.
     if snapshot_breakdown:
+        if hub_phase:
+            snapshot_breakdown["hubPhase"] = hub_phase
         return snapshot_breakdown
     if snapshot_only:
         return {
@@ -18920,6 +18934,16 @@ def build_workflow(
         "source": "settlement.courier_settlement_summary",
         "message": "Egyedi folyamatnál a havi pénzügyi bontás a havi folyamatnál látható.",
     }
+    hub_phase = financial_breakdown.get("hubPhase")
+    if hub_phase and hub_phase != "hidden":
+        amount_access = True
+        visibility_mode = hub_phase
+    if hub_phase and not preview_read_only:
+        if hub_phase in {"hidden","settlement_only"}:
+            settlement_acceptance_enabled = False
+            tig_hidden_by_admin = True
+        if hub_phase == "settlement_and_tig":
+            tig_open_by_admin = True
     if not process_id and not amount_access:
         financial_breakdown = hidden_financial_breakdown(month)
     documents = [row for row in documents if document_belongs_to_process(row, process_id)]
@@ -24979,6 +25003,10 @@ def admin_change_dashboard_status(
     giriton_pwa_session: str | None = Cookie(default=None),
 ):
     user = require_settlement_dashboard_admin(require_user(giriton_pwa_session))
+    return change_dashboard_status_for_admin(payload,user)
+
+
+def change_dashboard_status_for_admin(payload: DashboardStatusChangeRequest,user: dict[str,Any]):
     courier_id = str(payload.courierId or "").strip()
     month = parse_month(payload.month)
     note = str(payload.note or "").strip()
@@ -24997,6 +25025,19 @@ def admin_change_dashboard_status(
     if not isinstance(result, dict) or not result.get("ok"):
         raise HTTPException(status_code=409, detail="A státuszváltás nem igazolható. Frissítsd a listát.")
     return result
+
+
+@app.post("/api/internal/hub-settlement-status")
+async def hub_change_settlement_status(request: Request):
+    raw=await request.body()
+    secret=load_setting("SUPABASE_SERVICE_ROLE_KEY").strip()
+    expected=base64.urlsafe_b64encode(hmac.new(("jitthub-status-v1:"+secret).encode(),raw,hashlib.sha256).digest()).decode().rstrip("=")
+    if not secret or not hmac.compare_digest(expected,request.headers.get("x-jitt-status-signature","")):
+        raise HTTPException(403,"Érvénytelen aláírás.")
+    data=json.loads(raw)
+    if data.get("role") not in {"admin","superadmin"} or not time.time() <= float(data.get("expires",0)) <= time.time()+120:
+        raise HTTPException(403,"Lejárt vagy jogosulatlan kérés.")
+    return change_dashboard_status_for_admin(DashboardStatusChangeRequest(**data["data"]),{"username":data["actor"]})
 
 
 @app.post("/api/admin/settlement-dashboard/tig-visibility")
@@ -25314,6 +25355,7 @@ def admin_settlement_dashboard_detail(
     if not courier_id:
         raise HTTPException(status_code=422, detail="Hiányzik a futár azonosító.")
     view_user = {
+        "_hubFinancePreview": True,
         "courierId": courier_id,
         "username": courier_id,
     }
@@ -26282,6 +26324,8 @@ def accept_workflow_document(
     ]
     has_action_document = any(base_action_key(str(row.get("document_type") or "")) == action for row in documents)
     financial_breakdown = build_financial_breakdown(user, month)
+    if financial_breakdown.get("hubPhase") in {"hidden","settlement_only"}:
+        raise HTTPException(status_code=409,detail="A havi elszámolás még nincs megnyitva.")
     tig_breakdown = build_workflow_tig_breakdown(user, month, financial_breakdown)
     has_financial_breakdown = action == "settlement" and bool(financial_breakdown.get("available"))
     has_tig_breakdown = action == "tig" and bool(tig_breakdown.get("available"))

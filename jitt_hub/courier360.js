@@ -460,7 +460,7 @@ function c360Finance(p){
   const compare={match:'Egyezik',mismatch:'Eltérés',missing:'Feltöltésre vár',not_required:'Nem szükséges',unknown:'Nincs összehasonlítható összeg'};
   return `<div class="c360-finance-summary">
     <article class="panel c360-finance-total"><span>Kifizetendő</span><strong>${p.hubExcelFinance?.row?(p.hubExcelFinance.row.finalAmountHuf==null?'Ellenőrizendő':huf(p.hubExcelFinance.row.finalAmountHuf)):'—'}</strong><small>${p.hubExcelFinance?.row?'Hub Excel elszámolás':p.hubExcelFinanceLoaded?'Nincs feltöltött Hub Excel elszámolás':'Hub Excel betöltése…'}</small></article>
-    <article class="panel"><span>Elszámolás állapota</span><strong>${esc(f?.status||'Nincs rögzítve')}</strong><small>${snapshot?c360Date(snapshot.createdAt):''}</small></article>
+    <button type="button" class="panel c360-settlement-status" data-c360-settlement-status aria-haspopup="dialog"><span>Elszámolás állapota</span><strong>${esc(f?.status||'Nincs rögzítve')}</strong><small>${snapshot?c360Date(snapshot.createdAt):''}</small></button>
     <button type="button" class="panel c360-advance-card" data-c360-advance aria-haspopup="dialog"><span>${advance&&(advance.activeCount||advance.pendingCount||advance.unlinkedCount||advance.remainingHuf>0)?'<i class="c360-advance-light" aria-label="Van nyitott előleg" role="img"></i> ':''}Nyitott fizetési előleg</span><strong>${advance?huf(advance.remainingHuf):esc(unavailable)}</strong>${advance?`<small>Fennmaradó törlesztés · ${advance.pendingCount} elbírálásra váró igény${advance.pendingCount?' · '+huf(advance.pendingHuf):''}${advance.unlinkedCount?' · ütemezés nélküli előleg is van':''}</small>`:''}</button>
     <article class="panel"><span>ÁFA-státusz</span><strong>${esc(details?.vatStatus||unavailable)}</strong></article>
   </div>
@@ -1226,10 +1226,10 @@ function c360SelectTab(tab) {
 function renderCourier360(){
   const p=courier360State.payload;if(!p)return;
   const root=$('#courier360-page');
-  root.innerHTML=`${c360Header(false,true)}
+  root.innerHTML=`<div class="c360-sticky-heading">${c360Header(false,true)}
     <header class="c360-identity"><div><p class="crumb">FUTÁR 360°</p><h2><button type="button" class="c360-name-button" data-c360-profile aria-haspopup="dialog" title="Futár adatlapja">${esc(p.courier.name)}</button></h2></div>
       <div class="c360-controls"><label>Operatív nap <input type="date" id="c360-date" value="${esc(courier360State.date)}"></label><button type="button" class="c360-button" data-c360-yesterday>Tegnap</button><label>Operatív hónap <input type="month" id="c360-operational-month" value="${esc(c360OperationalMonth())}"></label><label>Elszámolási hónap <input type="month" id="c360-month" value="${esc(courier360State.month)}"></label></div></header>
-    <nav class="c360-tabs" aria-label="Futáradatok">${c360Tabs.map(([key,label])=>`<button type="button" class="c360-tab ${courier360State.tab===key?'active':''}" aria-pressed="${courier360State.tab===key}" data-c360-go="${key}">${label}</button>`).join('')}</nav>
+    <nav class="c360-tabs" aria-label="Futáradatok">${c360Tabs.map(([key,label])=>`<button type="button" class="c360-tab ${courier360State.tab===key?'active':''}" aria-pressed="${courier360State.tab===key}" data-c360-go="${key}">${label}</button>`).join('')}</nav></div>
     <small id="c360-live-checked" aria-live="polite" ${courier360State.tab==='live' && p.date===c360Today() ? '' : 'hidden'}></small>
     ${p.sources.some(s=>!s.available)?'<div class="notice">Egyes források nem érhetők el. A hiányzó adatokat külön jelöljük; részletek a Dokumentumok és napló fülön.</div>':''}
     <div class="c360-notice" id="c360-freshness-note" ${courier360State.tab==='live'&&!p.operational.fresh ? '' : 'hidden'}>A régebbi túra- és címadatok az utolsó ismert állapotot mutatják.</div>
@@ -1237,6 +1237,15 @@ function renderCourier360(){
       <div class="c360-content">${c360TabContent[courier360State.tab](p)}</div>
       <aside class="c360-profile" id="c360-profile-rail" aria-label="Futárprofil és teljesítés">${c360Profile(p)}</aside>
     </div>
+    <dialog id="c360-status-dialog" class="c360-profile-dialog" aria-labelledby="c360-status-title">
+      <header><h2 id="c360-status-title">Elszámolási státusz · ${esc(p.courier.name)}</h2><form method="dialog"><button class="c360-button">Bezárás</button></form></header>
+      <form data-c360-status-form><p>${esc(courier360State.month)} · #${esc(p.courier.id)}</p>
+        <label>Új állapot <select name="target">${[['settlement_wait','Elszámolás elfogadására vár'],['tig_wait','Teljesítés-összesítő elkészítésére vár'],['tig_accept','Teljesítés-összesítő áttekintésre vár'],['invoice_upload','Számlafeltöltésre vár'],['invoice_check','Számlaellenőrzésre vár'],['payment_wait','Kifizetésre vár']].map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>
+        <label>Módosítás indoka <textarea name="note" required maxlength="2000"></textarea></label>
+        <p>A státuszváltás az adott havi folyamatot állítja át, és lezárja annak nyitott elszámolási reklamációit. A havi PWA-láthatóságot nem módosítja.</p>
+        <p role="status" data-c360-status-result></p><button class="c360-button" type="submit">Státusz mentése</button>
+      </form>
+    </dialog>
     <dialog id="c360-finance-dialog" class="c360-profile-dialog c360-day-dialog c360-finance-dialog" aria-labelledby="c360-finance-title">
       <header><h2 id="c360-finance-title"></h2><form method="dialog"><button class="c360-button" autofocus>Bezárás</button></form></header>
       <div id="c360-finance-detail"></div>
@@ -1533,3 +1542,16 @@ document.addEventListener('change',event=>{
   }
 });
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){c360RefreshLive();c360RefreshPerformance()}});
+
+document.addEventListener('click',event=>{
+  if(event.target.closest('[data-c360-settlement-status]'))$('#c360-status-dialog')?.showModal();
+});
+document.addEventListener('submit',async event=>{
+  if(!event.target.matches('[data-c360-status-form]'))return;
+  event.preventDefault();const form=event.target,p=courier360State.payload;
+  if(!p||!form.reportValidity())return;
+  const button=form.querySelector('[type="submit"]'),status=form.querySelector('[data-c360-status-result]');button.disabled=true;
+  try{await api('/api/courier360-settlement-status',{method:'POST',body:JSON.stringify({courierId:String(p.courier.id),month:courier360State.month,target:form.elements.target.value,note:form.elements.note.value})});
+    $('#c360-status-dialog').close();await loadCourier360();
+  }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+});

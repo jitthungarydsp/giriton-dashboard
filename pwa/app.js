@@ -6007,6 +6007,7 @@ function formatSignedHuf(value) {
 }
 
 function formatFinancialValue(item) {
+  if(item?.unavailable)return "Nincs feltöltött adat";
   if (item?.amountKind === "count") return formatCount(item.amountHuf);
   return formatSignedHuf(item?.amountHuf);
 }
@@ -13925,3 +13926,8 @@ async function start() {
 }
 
 if (!window.PWA_ACCOUNT_SETUP) start();
+
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&state.user&&['settlement','documents'].includes(state.section))
+    withSilentLoading(()=>loadWorkflow({background:true})).catch(()=>{});
+});

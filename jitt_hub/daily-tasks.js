@@ -1,5 +1,6 @@
 const dailyTaskGroups = {
   roster: {title: 'Futárnévsor'},
+  statuses: {title:'Futár státuszok',empty:'Nincs elszámolási státusz a kiválasztott hónaphoz.'},
   quality: {title: 'Szöveges futárreklamációk', empty: 'Nincs átnézésre váró szöveges futárreklamáció.'},
   settlement: {title: 'Elszámolási reklamációk', empty: 'Nincs nyitott elszámolási reklamáció.'},
   shifts: {title: 'Hub–MűszakPro eltérések', empty: 'A mai MűszakPro-foglalásoknál nincs jelzett eltérés.', note: 'Az összevetés a mai MűszakPro-foglalásokból indul ki.'},
@@ -17,6 +18,7 @@ let dailyTasksPayload = null;
 let dailyTaskGroup = 'roster';
 let dailyTasksSequence = 0;
 let dailySettlementMonthOverride = '';
+let dailyStatusFilter = '';
 let dailyRosterSort = {column: 'name', direction: 'ascending'};
 const dailyRosterExpanded = new Set();
 
@@ -45,6 +47,7 @@ function clearDailyTasks() {
   $('#daily-task-roster').replaceChildren();
   $('#daily-task-refresh').disabled = false;
   $('#daily-task-search').value = '';
+  dailyStatusFilter = '';
   $('#daily-task-operational-month').value = '';
   $('#daily-task-settlement-month').value = '';
   $('#daily-task-status').textContent = '';
@@ -72,6 +75,7 @@ async function loadDailyTasks() {
     if (sequence !== dailyTasksSequence) return;
     dailyTasksPayload = payload;
     settlement.value = payload.settlementMonth || '';
+    loadHubPwaSettings(settlement.value);
     const date = new Date(payload.date + 'T12:00:00Z');
     const label = date.toLocaleDateString('hu-HU', {timeZone: 'Europe/Budapest', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'});
     const time = new Date(payload.generatedAt).toLocaleTimeString('hu-HU', {timeZone: 'Europe/Budapest', hour: '2-digit', minute: '2-digit'});
@@ -206,11 +210,13 @@ function renderDailyTasks() {
     if (count) count.textContent = rows ? nf.format(rows.length) : '—';
   });
   const group = dailyTaskGroups[dailyTaskGroup];
+  $('#daily-status-filters').hidden=dailyTaskGroup!=='statuses';
+  $('#daily-task-search').placeholder=dailyTaskGroup==='statuses'?'Futárnév vagy Courier ID':'Futárnév vagy Courier ID';
   $('#daily-task-cart-open').hidden = dailyTaskGroup !== 'shifts';
   $('#daily-task-heading').textContent = group.title;
   const list = $('#daily-task-rows');
   const roster = $('#daily-task-roster');
-  roster.hidden = dailyTaskGroup !== 'roster';
+  roster.hidden = !['roster','statuses'].includes(dailyTaskGroup);
   list.hidden = !roster.hidden;
   const section = dailyTasksPayload?.[dailyTaskGroup];
   const note = $('#daily-task-note');
@@ -219,6 +225,7 @@ function renderDailyTasks() {
   const query = rekiText($('#daily-task-search').value.trim());
   const hubId=c360HubId(query);
   if (dailyTaskGroup === 'roster') { renderDailyRoster(roster,query,hubId); return; }
+  if (dailyTaskGroup === 'statuses') { renderDailyCourierStatuses(roster,query,hubId); return; }
   if (!section) {
     list.replaceChildren();
     return;
@@ -289,7 +296,8 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (group === 'settlement') {
       openStatusDialog(row.courier_id, 'Reklamáció', row.id, row.document_month.slice(0, 7));
     } else if (group === 'workflows') {
-      openStatusDialog(row.courier_id, row.dashboard_status_label, null, row.period_start.slice(0, 7));
+      closeWorkPanel(panel);
+      openCourier360(row.courier_id,{month:row.period_start.slice(0,7),tab:'finance',backLabel:'Vissza a napi feladatokhoz'});
     } else if (group === 'payments') {
       openStatusDialog(row.courier_id, 'Kifizetésre vár', null, row.period_start.slice(0, 7));
     } else {
@@ -304,4 +312,69 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#courier-status-dialog').addEventListener('close', () => {
     if (!$('#app').hidden && (panel.open || !$('[data-view="daily"]').hidden)) loadDailyTasks();
   });
+});
+
+let hubPwaSettingsSequence=0;
+async function loadHubPwaSettings(month){
+  const sequence=++hubPwaSettingsSequence,panel=document.querySelector('[data-hub-pwa-settings]');
+  if(!panel)return;
+  const save=panel.querySelector('[data-hub-pwa-save]'),status=panel.querySelector('[data-hub-pwa-status]');
+  save.disabled=true;panel.dataset.month=month||'';
+  panel.querySelector('[data-hub-pwa-phase]').value='hidden';
+  if(!month){status.textContent='Válassz elszámolási hónapot.';return;}
+  status.textContent='PWA-beállítás betöltése…';
+  try{const result=await api('/api/pwa-finance-source?'+new URLSearchParams({month}));
+    if(sequence!==hubPwaSettingsSequence)return;
+    panel.querySelector('[data-hub-pwa-source]').value=result.source;
+    panel.querySelector('[data-hub-pwa-phase]').value=result.phase;
+    status.textContent=result.phase==='hidden'?'Rejtett a futárok elől.':'A kiválasztott fázis érvényes a futárokra.';
+    save.disabled=false;
+  }catch(error){if(sequence===hubPwaSettingsSequence)status.textContent=error.message;}
+}
+document.querySelector('[data-hub-pwa-save]')?.addEventListener('click',async event=>{
+  const panel=event.target.closest('[data-hub-pwa-settings]'),status=panel.querySelector('[data-hub-pwa-status]');
+  event.target.disabled=true;
+  try{await api('/api/pwa-finance-source',{method:'POST',body:JSON.stringify({month:panel.dataset.month,
+    source:panel.querySelector('[data-hub-pwa-source]').value,phase:panel.querySelector('[data-hub-pwa-phase]').value})});
+    status.textContent='A havi PWA-forrás és fázis mentve.';
+  }catch(error){status.textContent=error.message;}finally{event.target.disabled=false;}
+});
+
+function renderDailyCourierStatuses(root,query,hubId){
+  if(!dailyTasksPayload){root.replaceChildren();return;}
+  const section=dailyTasksPayload.statuses;
+  if(!section?.rows){root.innerHTML=`<p>${esc(section?.error||'A státuszadatok nem tölthetők be.')}</p>`;return;}
+  const statuses=new Map(section.rows.map(row=>[String(row.courier_id),row]));
+  const couriers=new Map((dailyTasksPayload.roster?.rows||[]).map(row=>[String(row.courier_id),row]));
+  for(const row of section.rows)if(!couriers.has(String(row.courier_id)))couriers.set(String(row.courier_id),row);
+  const label=row=>statuses.get(String(row.courier_id))?.dashboard_status_label||'Nincs rögzített elszámolás';
+  const matching=[...couriers.values()].filter(row=>hubId?String(row.courier_id)===hubId:rekiText(`${row.courier_name||''} ${row.courier_id}`).includes(query));
+  const counts=new Map([...new Set([...couriers.values()].map(label))].sort((a,b)=>a.localeCompare(b,'hu')).map(label=>[label,0]));
+  for(const row of matching)counts.set(label(row),counts.get(label(row))+1);
+  if(dailyStatusFilter&&!counts.has(dailyStatusFilter))dailyStatusFilter='';
+  const options=[['',matching.length],...counts];
+  const select=document.querySelector('#daily-status-select'),buttons=document.querySelector('#daily-status-counts');
+  if(select){select.innerHTML=options.map(([value,count])=>`<option value="${esc(value)}" ${value===dailyStatusFilter?'selected':''}>${esc(value||'Összes státusz')} · ${count}</option>`).join('');}
+  if(buttons)buttons.innerHTML=options.map(([value,count])=>`<button type="button" class="c360-button" data-daily-status-filter="${esc(value)}" aria-pressed="${value===dailyStatusFilter}">${esc(value||'Összes futár')} · ${count}</button>`).join('');
+  const rows=matching.filter(row=>!dailyStatusFilter||label(row)===dailyStatusFilter)
+    .sort((a,b)=>String(a.courier_name||'').localeCompare(String(b.courier_name||''),'hu',{numeric:true}));
+  root.innerHTML=rows.length?`<div class="daily-roster-scroll"><table class="daily-roster-table" aria-label="Futárok aktuális elszámolási státusza"><thead><tr><th>Futár</th><th>Aktuális státusz</th><th>Részletek</th><th>Frissítve</th><th></th></tr></thead><tbody>${rows.map(row=>{
+    const status=statuses.get(String(row.courier_id));
+    return `<tr><th><button type="button" class="c360-button" data-daily-status-courier="${esc(row.courier_id)}">${esc(row.courier_name||'Ismeretlen futár')} #${esc(row.courier_id)}</button></th><td><strong>${esc(status?.dashboard_status_label||'Nincs rögzített elszámolás')}</strong></td><td>${esc(status?.dashboard_status_detail||'—')}</td><td>${status?.updated_at?c360Date(status.updated_at):'—'}</td><td><button type="button" class="c360-button" data-daily-status-courier="${esc(row.courier_id)}">Elszámolás megnyitása</button></td></tr>`;
+  }).join('')}</tbody></table></div>`:`<p>${esc(query?'Nincs találat a keresésre.':'Nincs futár a kiválasztott hónaphoz.')}</p>`;
+}
+document.addEventListener('click',event=>{
+  const button=event.target.closest('[data-daily-status-courier]');if(!button)return;
+  const month=dailyTasksPayload?.settlementMonth;if(!month)return;
+  closeWorkPanel($('#daily-task-float'));
+  openCourier360(button.dataset.dailyStatusCourier,{month,tab:'finance',backLabel:'Vissza a futár státuszokhoz'});
+});
+
+document.addEventListener('change',event=>{
+  if(event.target.id==='daily-status-select'){dailyStatusFilter=event.target.value;renderDailyTasks();}
+});
+document.addEventListener('click',event=>{
+  const button=event.target.closest('[data-daily-status-filter]');if(!button)return;
+  dailyStatusFilter=button.dataset.dailyStatusFilter;renderDailyTasks();
+  document.querySelectorAll('[data-daily-status-filter]').forEach(item=>{if(item.dataset.dailyStatusFilter===dailyStatusFilter)item.focus({preventScroll:true});});
 });

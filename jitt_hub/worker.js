@@ -1143,6 +1143,29 @@ async function loadCourier360JittAdjustments(env,courierId,month) {
   return {...totals,rows};
 }
 
+async function hubPwaFinanceSource(env,month){
+  const rows=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_pwa_finance_period',{
+    period_start:'eq.'+month+'-01',select:'source_mode,visibility_mode',limit:1});
+  return {source:rows[0]?.source_mode||(month>='2026-11'?'excel':'devtest'),phase:rows[0]?.visibility_mode||'hidden'};
+}
+async function internalHubPwaFinance(request,env){
+  const url=new URL(request.url),month=url.searchParams.get('month')||'',courier=url.searchParams.get('courier')||'';
+  const expires=Number(request.headers.get('x-jitt-finance-expires'));
+  if(request.method!=='GET'||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||!/^\d+$/.test(courier)||
+    !Number.isInteger(expires)||expires<Date.now()/1000||expires>Date.now()/1000+120)return jsonResponse({error:'Érvénytelen kérés.'},403);
+  try{
+    const secret=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);if(!secret)return jsonResponse({error:'Nincs beállítva.'},503);
+    const encoder=new TextEncoder(),key=await crypto.subtle.importKey('raw',encoder.encode('jitthub-pwa-finance-v1:'+secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+    const valid=await crypto.subtle.verify('HMAC',key,base64UrlDecode(request.headers.get('x-jitt-finance-signature')||''),encoder.encode(`${month}:${courier}:${expires}`));
+    if(!valid)return jsonResponse({error:'Érvénytelen aláírás.'},403);
+    const {source,phase}=await hubPwaFinanceSource(env,month);
+    if(source==='devtest')return jsonResponse({source,phase});
+    const result=await (await monthlyFinancialOverview(env,month,true,source)).json();
+    return jsonResponse({source,phase,month,row:result.rows.find(row=>String(row.courierId)===courier)||null,
+      sessionId:source==='excel'?result.excelSessionId:null,fileName:source==='excel'?result.excelFileName:null});
+  }catch{return jsonResponse({error:'A Hub pénzügyi forrás nem érhető el.'},503);}
+}
+
 function monthlyVehicleFleet(ownership, internalVehicle) {
   const owner=key(ownership).toUpperCase().replace(/[\s-]+/g,'_');
   if(['COURIER_OWNED','COURIER_OWN_VEHICLE','FUTÁR_SAJÁT_AUTÓJA'].includes(owner))return 'Futár saját autója';
@@ -2951,7 +2974,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     if (!month) throw new Error('Nincs elérhető elszámolási időszak.');
     return read(`${month}-01`);
   });
-  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows] = await Promise.allSettled([
+  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses] = await Promise.allSettled([
     canManageQuality ? dailyWrittenComplaints(sourceEnv, operationalMonth) : null,
     forSettlement(periodStart => supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_complaints', {
       select: 'id,courier_id,courier_name,document_month,document_type,status,created_at',
@@ -2980,6 +3003,9 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
       select: 'courier_id,courier_name', order: 'courier_id.asc', limit: 10000,
     }),
     forSettlement(periodStart => dailyOpenSettlements(sourceEnv,periodStart)),
+    forSettlement(periodStart=>supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'vw_admin_settlement_dashboard_fast',{
+      select:'courier_id,courier_name,period_start,dashboard_status_label,dashboard_status_detail,dashboard_status_sort,updated_at',
+      period_start:'eq.'+periodStart,order:'courier_name.asc,courier_id.asc',limit:10000})),
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
   const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
@@ -2998,6 +3024,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     advances: section(advances),
     roster: section(roster),
     workflows: section(workflows),
+    statuses: section(statuses),
   });
 }
 
@@ -4059,6 +4086,42 @@ export default {
         const {monthlyFinanceRefresh}=await import('./functions/jobs-api.mjs');
         return jsonResponse(await monthlyFinanceRefresh(env,month,request.method==='GET'?requestId:null));
       }catch{return jsonResponse({error:'A forrásfrissítés most nem indítható vagy ellenőrizhető.'},502);}
+    }
+
+    if(url.pathname==='/api/courier360-settlement-status'){
+      if(request.method!=='POST')return jsonResponse({error:'Nem támogatott kérés.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const data=await request.json().catch(()=>null);
+      if(!/^\d+$/.test(data?.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data?.month||'')||!String(data?.note||'').trim())return jsonResponse({error:'Futár, hónap és indok szükséges.'},400);
+      const payload=JSON.stringify({data,actor:access.user.username,role:access.user.role,expires:Math.floor(Date.now()/1000)+60});
+      try{
+        const encoder=new TextEncoder(),key=await crypto.subtle.importKey('raw',encoder.encode('jitthub-status-v1:'+cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+        const signature=base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(payload))));
+        const response=await fetch(new URL('/api/internal/hub-settlement-status',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu')),{method:'POST',redirect:'error',headers:{'content-type':'application/json','x-jitt-status-signature':signature},body:payload});
+        const result=await response.json();return response.ok?jsonResponse(result):jsonResponse({error:typeof result.detail==='string'?result.detail:'A státuszváltás nem sikerült.'},response.status);
+      }catch{return jsonResponse({error:'A státuszváltó szolgáltatás nem érhető el.'},503);}
+    }
+
+    if(url.pathname==='/api/internal/pwa-finance')return internalHubPwaFinance(request,env);
+    if(url.pathname==='/api/pwa-finance-source'){
+      if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Nem támogatott kérés.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const body=request.method==='POST'?await request.json().catch(()=>null):null;
+      const month=body?.month||url.searchParams.get('month')||'';
+      if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen hónap.'},400);
+      try{
+        if(body){
+          if(!['hidden','original','settlement_only','settlement_and_tig'].includes(body.phase)||!['excel','api','devtest'].includes(body.source))return jsonResponse({error:'Érvénytelen forrás.'},400);
+          const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_pwa_finance_period?on_conflict=period_start',{
+            method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,
+              'Content-Profile':SETTLEMENT_SCHEMA,'content-type':'application/json',Prefer:'resolution=merge-duplicates'},
+            body:JSON.stringify({period_start:month+'-01',source_mode:body.source,visibility_mode:body.phase,updated_by:access.user.username,updated_at:new Date().toISOString()})});
+          if(!response.ok)throw Error('Save failed');
+        }
+        return jsonResponse({month,...await hubPwaFinanceSource(env,month)});
+      }catch{return jsonResponse({error:'A PWA-forrás beállítása nem érhető el. Ellenőrizd a migrációt.'},503);}
     }
 
     if (url.pathname === '/api/monthly-financial-overview') {
