@@ -13,7 +13,7 @@ import os
 import time
 from uuid import UUID, NAMESPACE_URL, uuid5
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 import pandas as pd
 from pydantic import BaseModel, Field
@@ -172,12 +172,15 @@ def sync_parameter_vehicles(actor: str = Depends(hub_admin)):
     return {"ok":True,"added":sync_vehicle_rates(db,actor)}
 
 
-@app.post(PREFIX + "/parameters")
-def update_parameter(payload: ParameterEdit, actor: str = Depends(hub_admin)):
+class ParameterBatch(BaseModel):
+    request_id: UUID
+    changes: list[ParameterEdit] = Field(min_length=1,max_length=200)
+
+
+def validate_parameter_edit(payload,db):
     if payload.table not in PARAMETER_TABLES:
         raise HTTPException(422, "Ismeretlen paramétertábla.")
     table, _, validator = PARAMETER_TABLES[payload.table]
-    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     query = db.schema("settlement").table(table)
     rows = query.select("*").eq("id", str(payload.id)).is_("deleted_at", "null").execute().data
     if not rows:
@@ -202,11 +205,36 @@ def update_parameter(payload: ParameterEdit, actor: str = Depends(hub_admin)):
             raise ValueError("A záró dátum korábbi a kezdő dátumnál.")
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, str(exc)) from exc
-    saved = (query.update({**payload.values, "updated_by": actor, "updated_at": pd.Timestamp.now("UTC").isoformat()})
-             .eq("id", str(payload.id)).eq("updated_at", payload.expected_updated_at).is_("deleted_at", "null").execute().data)
-    if not saved:
-        raise HTTPException(409, "A paramétert közben módosították. Töltsd újra a listát.")
-    return {"ok": True}
+    return current
+
+
+@app.post(PREFIX + "/parameters/batch")
+def update_parameter_batch(payload: ParameterBatch,background: BackgroundTasks,actor: str = Depends(hub_admin)):
+    db=create_client(os.environ["SUPABASE_URL"],os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    for change in payload.changes:
+        validate_parameter_edit(change,db)
+    changes=[{**change.model_dump(mode="json"),"id":str(change.id)} for change in payload.changes]
+    result=db.schema("settlement").rpc("hub_save_parameter_batch",{"p_changes":changes,"p_actor":actor,"p_request_id":str(payload.request_id)}).execute().data
+    background.add_task(process_parameter_recalculations,str(payload.request_id))
+    return result
+
+
+@app.post(PREFIX + "/parameters")
+def update_parameter(payload: ParameterEdit,background: BackgroundTasks,actor: str = Depends(hub_admin)):
+    from uuid import uuid4
+    return update_parameter_batch(ParameterBatch(request_id=uuid4(),changes=[payload]),background,actor)
+
+
+def process_parameter_recalculations(job_id=None):
+    from resources.parameter_recalculation import recalculate_parameter_sessions
+    db=create_client(os.environ["SUPABASE_URL"],os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    recalculate_parameter_sessions(db,job_id)
+
+
+@app.post(PREFIX + "/parameters/recalculate")
+def retry_parameter_recalculations(background: BackgroundTasks,actor: str = Depends(hub_admin)):
+    background.add_task(process_parameter_recalculations)
+    return {"ok":True,"queued":True}
 
 
 def save_finance_workbook(content, filename, month, request_id, actor, courier_overrides):

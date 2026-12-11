@@ -1271,3 +1271,6 @@
 #courier360-page [data-c360-workflow-panel] input::file-selector-button { padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--blue-soft);color:var(--ink);margin-right:10px;cursor:pointer; }
 
 .c360-tig-preview { display:block;width:100%;height:650px;border:0;border-radius:16px;margin:18px 0;background:#f1f4ef; }
+
+.parameter-change-check { color:#198447;font-size:20px;font-weight:900; }
+.parameter-batch-actions { display:flex;gap:12px;align-items:center;position:sticky;top:0;padding:12px 0;background:inherit;z-index:2; }

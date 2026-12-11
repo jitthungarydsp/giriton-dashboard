@@ -1285,17 +1285,18 @@ async function saveHubFinancePublication(env,month,source,phase,actor,refresh=fa
   if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||'A snapshotok mentése sikertelen.');}
   return response.json();
 }
-async function refreshPublishedHubSnapshots(env){
+async function refreshPublishedHubSnapshots(env,onlyPeriod=null,strict=false){
+  const failures=[];
   const periods=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_pwa_finance_period',{
-    visibility_mode:'neq.hidden',source_mode:'in.(excel,api)',select:'period_start,source_mode,visibility_mode',order:'period_start',limit:120});
+    ...(onlyPeriod?{period_start:'eq.'+onlyPeriod}:{}),visibility_mode:'neq.hidden',source_mode:'in.(excel,api)',select:'period_start,source_mode,visibility_mode',order:'period_start',limit:120});
   const individual=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_pwa_finance_courier',{
-    visibility_mode:'neq.hidden',source_mode:'in.(excel,api)',select:'period_start,courier_id,source_mode,visibility_mode',order:'period_start,courier_id',limit:10000});
+    ...(onlyPeriod?{period_start:'eq.'+onlyPeriod}:{}),visibility_mode:'neq.hidden',source_mode:'in.(excel,api)',select:'period_start,courier_id,source_mode,visibility_mode',order:'period_start,courier_id',limit:10000});
   for(const period of periods){
     try{await saveHubFinancePublication(env,period.period_start.slice(0,7),period.source_mode,period.visibility_mode,'hub-snapshot-refresh',true);}
-    catch(error){console.error('Hub snapshot refresh',period.period_start,error.message);}
+    catch(error){failures.push(error.message);console.error('Hub snapshot refresh',period.period_start,error.message);}
   }
-  for(const period of individual){try{await saveHubFinancePublication(env,period.period_start.slice(0,7),period.source_mode,period.visibility_mode,'hub-snapshot-refresh',true,period.courier_id);}catch(error){console.error('Individual snapshot refresh',period.courier_id,error.message);}}
-
+  for(const period of individual){try{await saveHubFinancePublication(env,period.period_start.slice(0,7),period.source_mode,period.visibility_mode,'hub-snapshot-refresh',true,period.courier_id);}catch(error){failures.push(error.message);console.error('Individual snapshot refresh',period.courier_id,error.message);}}
+  if(strict&&failures.length)throw Error(failures.join(' · '));
 }
 
 function monthlyVehicleFleet(ownership, internalVehicle) {
@@ -2999,6 +3000,8 @@ const invoiceWizardMethods=new Map([
   ['/api/hub/invoice/monthly-items/excel',['POST']],
   ['/api/hub/invoice/finance/excel',['POST']],
   ['/api/hub/invoice/parameters',['GET','POST']],
+  ['/api/hub/invoice/parameters/batch',['POST']],
+  ['/api/hub/invoice/parameters/recalculate',['POST']],
   ['/api/hub/invoice/customer-rating/excel',['POST']],
   ['/api/hub/invoice/raw',['GET']],
   ['/api/hub/invoice/raw/excel',['POST']],
@@ -3015,7 +3018,10 @@ async function hubInvoiceWizard(request,url,env,user) {
     const definitions=[['vehicle','cfg_jitt_vehicle_rates','Rendszámonkénti alapdíjak'],['base','cfg_jitt_base_rates','Korábbi alapdíjak'],['delay','cfg_jitt_delay_bonus_rules','Késési bónusz'],['compliance','cfg_jitt_compliance_bonus_rules','Túramegfelelési bónusz'],['days','cfg_jitt_day_definitions','Naptípusok'],['rating','cfg_jitt_customer_rating_rules','Ügyfélértékelés'],['periodic','cfg_jitt_periodic_fees','Időszakos díjak']];
     const selected=url.searchParams.get('table')||'vehicle',definition=definitions.find(([key])=>key===selected);
     if(!definition)return jsonResponse({error:'Ismeretlen paramétertábla.'},422);
-    const rows=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,definition[1],{deleted_at:'is.null',select:'*',order:'valid_from.desc,priority,id',limit:10000});
+    // The full vehicle table can be large. Keep each browser request bounded;
+    // the UI searches within the returned page and can explicitly load more.
+    const offset=Math.max(0,Number(url.searchParams.get('offset')||0));
+    const rows=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,definition[1],{deleted_at:'is.null',select:'*',order:'valid_from.desc,priority,id',limit:300,offset});
     return jsonResponse({tables:definitions.map(([key,,label])=>({key,label,...(key===selected?{rows}:{})}))});
   }
   const writing=request.method==='POST';
@@ -3052,6 +3058,30 @@ async function hubInvoiceWizard(request,url,env,user) {
       error.detail:'Az elszámolási feltöltő most nem érhető el.'},response.status);
   }catch{
     return jsonResponse({error:'Az elszámolási feltöltő most nem érhető el.'},502);
+  }
+}
+
+async function processParameterRecalculations(env){
+  const serviceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+  let jobs;
+  try{jobs=await supabaseFetch(serviceEnv,SETTLEMENT_SCHEMA,'hub_parameter_recalculation',{select:'*',order:'created_at',or:'(hub_status.in.(pending,error),and(hub_status.eq.running,hub_started_at.lt.'+new Date(Date.now()-1800000).toISOString()+'))',limit:1});}
+  catch(error){console.warn('Parameter recalculation queue unavailable');return;}
+  const sessionJobs=await supabaseFetch(serviceEnv,SETTLEMENT_SCHEMA,'hub_parameter_recalculation',{select:'id',or:'(session_status.in.(pending,error),and(session_status.eq.running,session_started_at.lt.'+new Date(Date.now()-1800000).toISOString()+'))',limit:1});
+  if(sessionJobs.length)try{const u=new URL('https://hub.internal/api/hub/invoice/parameters/recalculate');await hubInvoiceWizard(new Request(u,{method:'POST',headers:{origin:u.origin,'content-type':'application/json'},body:'{}'}),u,env,{username:'hub-parameter-refresh',role:'admin'});}catch(error){console.warn('Parameter session refresh could not start');}
+  for(const job of jobs){
+    if(!await hubFinanceRpc(env,'hub_claim_parameter_recalculation',{p_id:job.id,p_stage:'hub'}))continue;
+    const update=async values=>{
+      const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_parameter_recalculation?id=eq.'+job.id,{method:'PATCH',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-profile':SETTLEMENT_SCHEMA,'content-type':'application/json'},body:JSON.stringify(values)});
+      if(!response.ok)throw Error('Az újraszámítás állapota nem menthető.');
+    };
+    try{
+      const configs=await Promise.all(['hub_pwa_finance_period','hub_pwa_finance_courier'].map(table=>supabaseFetch(serviceEnv,SETTLEMENT_SCHEMA,table,{visibility_mode:'neq.hidden',source_mode:'in.(excel,api)',select:'period_start',limit:1000})));
+      const affected=period=>job.changes.some(change=>[change.before,change.after].some(rule=>rule.valid_from<new Date(Date.UTC(Number(period.slice(0,4)),Number(period.slice(5,7)),1)).toISOString().slice(0,10)&&(!rule.valid_to||rule.valid_to>=period)));
+      const periods=[...new Set(configs.flat().map(row=>row.period_start))].filter(affected).sort();
+      const done=job.hub_completed_periods||[],next=periods.find(period=>!done.includes(period));
+      if(next){await refreshPublishedHubSnapshots(env,next,true);done.push(next);}
+      await update({hub_completed_periods:done,hub_status:periods.every(period=>done.includes(period))?'done':'pending',hub_error:null,hub_finished_at:periods.every(period=>done.includes(period))?new Date().toISOString():null});
+    }catch(error){await update({hub_status:'error',hub_error:error.message});}
   }
 }
 
@@ -4362,13 +4392,27 @@ async function hubFetch(request, env, executionContext) {
       return dailyTasks(env, access.user, undefined, {operational,settlement});
     }
 
+    if(url.pathname==='/api/hub/invoice/parameters/recalculation'){
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Érvénytelen kérés.'},405);
+      const id=url.searchParams.get('id');if(! /^[0-9a-f-]{36}$/i.test(id||''))return jsonResponse({error:'Érvénytelen újraszámítás.'},422);
+      if(request.method==='POST'){
+        if(request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+        executionContext?.waitUntil(processParameterRecalculations(env));
+      }
+      const [job]=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_parameter_recalculation',{id:'eq.'+id,select:'id,session_status,hub_status,session_error,hub_error,hub_completed_periods',limit:1});
+      return job?jsonResponse(job):jsonResponse({error:'Az újraszámítás nem található.'},404);
+    }
     if(invoiceWizardMethods.has(url.pathname)){
       const access=await requireDashboardUser(request,env);
       if(access.error)return access.error;
       if(url.pathname==='/api/hub/invoice/customer-rating/excel'&&
         !['admin','superadmin'].includes(key(access.user.role).toLowerCase()))
         return jsonResponse({error:'Admin jogosultság szükséges.'},403);
-      return hubInvoiceWizard(request,url,env,access.user);
+      const response=await hubInvoiceWizard(request,url,env,access.user);
+      if(request.method==='POST'&&response.ok&&['/api/hub/invoice/parameters','/api/hub/invoice/parameters/batch'].includes(url.pathname))executionContext?.waitUntil(processParameterRecalculations(env));
+      return response;
     }
 
     if (url.pathname === '/api/hub-quality') {
@@ -4796,10 +4840,10 @@ async function hubFetch(request, env, executionContext) {
     return env.ASSETS.fetch(request);
 }
 export default {
-  async scheduled(event,env,ctx){ctx.waitUntil(refreshPublishedHubSnapshots(env));},
+  async scheduled(event,env,ctx){ctx.waitUntil(Promise.all([refreshPublishedHubSnapshots(env),processParameterRecalculations(env)]));},
   async fetch(request,env,ctx){
     const response=await hubFetch(request,env,ctx);
-    if(request.method!=='GET'&&response.ok&&ctx?.waitUntil&&new URL(request.url).pathname.startsWith('/api/')&&!['/api/hub-finance-workbench','/api/courier360-finance-workflow'].includes(new URL(request.url).pathname))
+    if(request.method!=='GET'&&response.ok&&ctx?.waitUntil&&new URL(request.url).pathname.startsWith('/api/')&&!new URL(request.url).pathname.startsWith('/api/hub/invoice/parameters')&&!['/api/hub-finance-workbench','/api/courier360-finance-workflow'].includes(new URL(request.url).pathname))
       ctx.waitUntil(refreshPublishedHubSnapshots(env).catch(error=>console.error('Hub snapshot background refresh',error.message)));
     return response;
   }
