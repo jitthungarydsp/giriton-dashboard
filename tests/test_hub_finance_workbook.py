@@ -30,6 +30,7 @@ class HubFinanceWorkbookTest(unittest.TestCase):
         result=normalize_finance_workbook(self.workbook(),"2026-11",self.people(),{"Pardi Ottó":"5836"})
         self.assertEqual(len(result["routes"]),1)
         route=result["routes"][0]
+        self.assertEqual(route["sourceVehicleUsageFeeHuf"],6000)
         self.assertNotIn("baseFeeHuf",route)  # Workbook base amounts never bypass shared pricing.
         adjustments={r["courierId"]:r for r in result["adjustments"]}
         self.assertEqual(adjustments["1234"]["deviceFeeHuf"],300)

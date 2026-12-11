@@ -70,6 +70,9 @@ def normalize_finance_workbook(content, month, people, courier_overrides=None):
                 warehouse = "BUD2" if location in {"BUDAÖRS", "BUDAORS", "BUD2"} else "BUD1" if location in {"BUDAPEST", "BUD1"} else ""
                 if not warehouse:
                     raise ValueError(f"Ismeretlen raktár: {location}")
+                if "vehiclefee" not in columns:
+                    raise ValueError("Hiányzó oszlop: Vehicle Fee")
+                vehicle_fee = abs(amount(row[columns["vehiclefee"]], "Vehicle Fee"))
                 breakdown = []
                 for key, fee_type in [("delayperformancedataport", "delay_performance"), ("compliance", "compliance")]:
                     if key not in columns:
@@ -84,6 +87,7 @@ def normalize_finance_workbook(content, month, people, courier_overrides=None):
                     "routeId": route_id, "routeLayer": layer,
                     "vehiclePlate": str(row[columns["licenseplate"]]).strip(),
                     "internalVehicle": True if ownership in {"intern", "internal"} else False if ownership in {"extern", "external"} else None,
+                    "sourceVehicleUsageFeeHuf": vehicle_fee,
                     "tipHuf": amount(row[columns["tip"]], "Tip"),
                     "orderCount": amount(row[columns["orders"]], "Orders") if "orders" in columns else 0,
                     "ruleBreakdown": breakdown,

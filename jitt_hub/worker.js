@@ -1224,13 +1224,51 @@ function monthlyRoutePrice(day, routeType, size, fleet, fridgeType, capacity, ru
   return {baseFeeHuf:base,vehicleUsageFeeHuf:fee,netBaseFeeHuf:base-fee,priceRuleId:rule.id};
 }
 
+// Older Hub uploads already retain every source cell in their own raw archive.
+// Recover only the fee column, without touching or re-importing DevTest sessions.
+function monthlyWorkbookVehicleFees(raw) {
+  const fees=new Map();
+  const field=value=>String(value??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const value=cell=>cell?.type==='f'?cell.cachedValue:cell?.value;
+  for(const sheet of raw?.sheets||[]) {
+    if(/(^|[^a-z])no([^a-z]|$)/i.test(sheet.name))continue;
+    const source=sheet.rows||[];
+    const header=source.find(row=>{
+      const names=(row.cells||[]).map(cell=>field(value(cell)));
+      return names.includes('routeuniqueid')&&names.includes('vehiclefee')&&names.includes('driver');
+    });
+    if(!header)continue;
+    const columns=new Map(header.cells.map(cell=>[field(value(cell)),cell.column]));
+    for(const row of source.filter(row=>row.sourceRowNo>header.sourceRowNo)) {
+      const cells=new Map(row.cells.map(cell=>[cell.column,value(cell)]));
+      const id=String(cells.get(columns.get('routeuniqueid'))??'').trim();
+      const text=String(cells.get(columns.get('vehiclefee'))??'').replace(/\s|Ft/g,'').replace(',','.');
+      if(!/^\d+$/.test(id))continue;
+      const fee=text!==''&&Number.isFinite(Number(text))?Math.abs(Number(text)):null;
+      // A repeated source identity cannot be safely matched to an imported route.
+      fees.set(id,fees.has(id)?null:fee);
+    }
+  }
+  return fees;
+}
+
 async function monthlyExcelRoutes(env, first) {
   const [book]=await supabaseFetch(env,PUBLIC_SCHEMA,'hub_finance_workbook',{
     settlement_month:'eq.'+first,select:'id,session_id,source_file_name,routes,adjustments,warnings,created_at,HUB_INVOICE_RAW!inner(deleted_at)',
     'HUB_INVOICE_RAW.deleted_at':'is.null',
     order:'created_at.desc,id.desc',limit:1,
   });
-  return {rows:book?.routes||[],adjustments:book?.adjustments||[],warnings:book?.warnings||[],
+  let routes=book?.routes||[];
+  const warnings=[...(book?.warnings||[])];
+  if(book&&routes.some(route=>route.sourceVehicleUsageFeeHuf==null)) {
+    const [archive]=await supabaseFetch(env,PUBLIC_SCHEMA,'HUB_INVOICE_RAW',{
+      id:'eq.'+book.id,deleted_at:'is.null',select:'raw_data',limit:1,
+    });
+    const fees=monthlyWorkbookVehicleFees(archive?.raw_data);
+    routes=routes.map(route=>({...route,sourceVehicleUsageFeeHuf:route.sourceVehicleUsageFeeHuf??fees.get(String(route.routeId))??null}));
+  }
+  if(routes.some(route=>route.sourceVehicleUsageFeeHuf==null))warnings.push('Hiányzó Excel Vehicle Fee: a járműhasználati díj ellenőrizendő.');
+  return {rows:routes,adjustments:book?.adjustments||[],warnings,
     workbookId:book?.id||null,sessionId:book?.session_id||null,fileName:book?.source_file_name||null,updatedAt:book?.created_at||null};
 }
 
@@ -1341,19 +1379,24 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
     const vehicleDetails=vehicle?.detail_response_json?.vehicle;
     const vehicleSize=key(vehicle?.list_response_json?.size||vehicleDetails?.size);
     const fridgeCode=key(vehicle?.list_response_json?.fridgeType||vehicleDetails?.fridgeType);
-    const fridgeType=same?.fridgeType||(plateKey(route.vehiclePlate)==='AIIW117'||fridgeCode.startsWith('ACTIVE')?'Aktív':
+    const sameVehicle=plateKey(route.vehiclePlate)===plateKey(same?.vehiclePlate)?same:null;
+    const fridgeType=sameVehicle?.fridgeType||(plateKey(route.vehiclePlate)==='AIIW117'||fridgeCode.startsWith('ACTIVE')?'Aktív':
       /^(PASSIVE|EPS_BOX)/.test(fridgeCode)?'Passzív':null);
-    const fridgeCapacity=same?.fridgeCapacity??vehicle?.list_response_json?.fridgeCapacityLiters??vehicleDetails?.fridgeCapacityLiters??null;
+    const fridgeCapacity=sameVehicle?.fridgeCapacity??vehicle?.list_response_json?.fridgeCapacityLiters??vehicleDetails?.fridgeCapacityLiters??null;
     const vehicleFleet=monthlyVehicleFleet(null,route.internalVehicle);
     const pricingRouteType=monthlyPricingRouteType(route.routeLayer);
     const type={City:'normal','Régió':'regional','Expressz':'express'}[pricingRouteType];
     const weekday=new Date(route.day).getUTCDay()||7;
     const dayType=days?.find(rule=>route.day>=rule.valid_from&&(!rule.valid_to||route.day<=rule.valid_to)&&
       rule.weekdays?.includes(weekday))?.day_type||'normal';
-    return {...route,source:'Excel',vehicleFleet,vehicleSize:vehicleSize||same?.vehicleSize,
-      vehicleModel:key(vehicle?.vehicle_type)||same?.vehicleModel,fridgeType,fridgeCapacity,
+    const price=monthlyRoutePrice(route.day,pricingRouteType,vehicleSize||sameVehicle?.vehicleSize,vehicleFleet,fridgeType,fridgeCapacity,vehicleRules);
+    const sourceFee=route.sourceVehicleUsageFeeHuf;
+    const vehicleUsageFeeHuf=sourceFee!=null&&Number.isFinite(Number(sourceFee))?Math.abs(Number(sourceFee)):null;
+    return {...route,source:'Excel',vehicleFleet,vehicleSize:vehicleSize||sameVehicle?.vehicleSize,
+      vehicleModel:key(vehicle?.vehicle_type)||sameVehicle?.vehicleModel,fridgeType,fridgeCapacity,
       pricingRouteType,routeType:pricingRouteType,completed:true,
-      ...monthlyRoutePrice(route.day,pricingRouteType,vehicleSize||same?.vehicleSize,vehicleFleet,fridgeType,fridgeCapacity,vehicleRules),
+      ...price,vehicleUsageFeeHuf,
+      netBaseFeeHuf:price.baseFeeHuf!=null&&vehicleUsageFeeHuf!=null?price.baseFeeHuf-vehicleUsageFeeHuf:null,
       delayBonusHuf:days&&monthlyRouteQualityBonus(route,['delay_performance','dataport_delay_performance'],delayRules,route.day,dayType,type,route.warehouse),
       complianceBonusHuf:days&&monthlyRouteQualityBonus(route,['compliance'],complianceRules,route.day,dayType,type,route.warehouse)};
   }):[];
@@ -1405,11 +1448,10 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       else row.delayBonusHuf=(row.delayBonusHuf??0)+route.delayBonusHuf;
       if(route.complianceBonusHuf==null)row.missingComplianceBonus++;
       else row.complianceBonusHuf=(row.complianceBonusHuf??0)+route.complianceBonusHuf;
-      if(route.netBaseFeeHuf!=null){
-        row.baseFeeHuf=(row.baseFeeHuf??0)+route.baseFeeHuf;
-        row.vehicleUsageFeeHuf=(row.vehicleUsageFeeHuf??0)+route.vehicleUsageFeeHuf;
-        row.netBaseFeeHuf=(row.netBaseFeeHuf??0)+route.netBaseFeeHuf;
-      }else if(route.day>='2026-11-01')row.unpricedCompleted++;
+      if(route.baseFeeHuf!=null)row.baseFeeHuf=(row.baseFeeHuf??0)+route.baseFeeHuf;
+      if(route.vehicleUsageFeeHuf!=null)row.vehicleUsageFeeHuf=(row.vehicleUsageFeeHuf??0)+route.vehicleUsageFeeHuf;
+      if(route.netBaseFeeHuf!=null)row.netBaseFeeHuf=(row.netBaseFeeHuf??0)+route.netBaseFeeHuf;
+      else if(route.day>='2026-11-01')row.unpricedCompleted++;
     }
     if(route.tipHuf==null)row.missingTips++;
     else row.tipHuf=(row.tipHuf??0)+route.tipHuf;

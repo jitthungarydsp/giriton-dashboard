@@ -8,7 +8,7 @@ const rules = [{id:'rule',vehicle_band:'kifli',route_type:'normal',base_amount_h
 const rule = {id:'bonus',route_type:'normal',day_type:'any',company_amount_huf:3000,courier_amount_huf:3000,calculation_unit:'per_route',valid_from:'2026-11-01'};
 const tables = {
   hub_finance_workbook:[{id:'hub-only',session_id:'HUB_2026_11_123456',source_file_name:'November.xlsx',created_at:'2026-12-11',
-    routes:[{...route,day:'2026-11-02',warehouse:'BUD1',courierId:'1234',courierName:'Teszt Elek',routeId:'11',vehiclePlate:'ABC123',tipHuf:500}],
+    routes:[{...route,day:'2026-11-02',warehouse:'BUD1',courierId:'1234',courierName:'Teszt Elek',routeId:'11',vehiclePlate:'ABC123',tipHuf:500,sourceVehicleUsageFeeHuf:6000}],
     adjustments:[{courierId:'1234',atmEffectHuf:-100,extraBonusHuf:200,deviceFeeHuf:300,excelCreditHuf:50}],warnings:[]}],
   courier_financial_overview_raw_bud1:[{courier_id:1234,courier_name:'Teszt Elek',response_json:{routes:[route]}}],
   cfg_jitt_vehicle_rates:rules,
@@ -42,5 +42,25 @@ vm.runInNewContext(source.slice(source.indexOf('function monthlyVehicleFleet'),s
   rules[0].base_amount_huf=10000;
   const updated=await context.monthlyFinancialOverview({},'2026-11',false,'both');
   assert(updated.rows.every(row=>row.baseFeeHuf===10000));
+  const workbook=tables.hub_finance_workbook[0];
+  workbook.routes[0].sourceVehicleUsageFeeHuf=5200;
+  workbook.routes[0].vehiclePlate='DIFFERENT';
+  const feeResult=await context.monthlyFinancialOverview({},'2026-11',true,'excel');
+  assert.equal(feeResult.rows[0].vehicleUsageFeeHuf,5200);
+  assert.equal(feeResult.rows[0].netBaseFeeHuf,4800);
+  // Old normalized workbooks recover fees from their own retained source archive.
+  delete workbook.routes[0].sourceVehicleUsageFeeHuf;
+  tables.HUB_INVOICE_RAW=[{raw_data:{sheets:[{name:'All_JIT',rows:[
+    {sourceRowNo:1,cells:[{column:1,value:'Driver'},{column:2,value:'Route Unique ID'},{column:3,value:'Vehicle Fee'}]},
+    {sourceRowNo:2,cells:[{column:1,value:'Teszt Elek'},{column:2,value:11},{column:3,type:'f',cachedValue:-5200,value:'=5200*-1'}]},
+  ]}]}}];
+  const recovered=await context.monthlyFinancialOverview({},'2026-11',false,'excel');
+  assert.equal(recovered.rows[0].vehicleUsageFeeHuf,5200);
+  assert.equal(recovered.rows[0].netBaseFeeHuf,4800);
+  tables.HUB_INVOICE_RAW=[];
+  const missingFee=await context.monthlyFinancialOverview({},'2026-11',true,'excel');
+  assert.equal(missingFee.rows[0].vehicleUsageFeeHuf,null);
+  assert.equal(missingFee.rows[0].finalAmountHuf,null);
+  assert(missingFee.warnings.some(w=>w.includes('Vehicle Fee')));
   console.log('Hub API/Excel shared calculation checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

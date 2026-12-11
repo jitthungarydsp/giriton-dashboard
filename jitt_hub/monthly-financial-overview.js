@@ -198,14 +198,24 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     const canonical = value => JSON.stringify(value);
     const comparable = (row, column) => {
       if (column === 1) return [Number(row.completed), Number(row.total)];
-      if (column === 2) return row.types.map(type =>
-        [String(type.label).trim().toLocaleLowerCase('hu'), Number(type.completed), Number(type.total)]
-      ).sort((a,b) => canonical(a).localeCompare(canonical(b)));
-      if (column === 17) return [row.items, row.adjustments].map(items => items.map(item =>
-        [item.type || item.label || '', item.day || '', Number(item.amount)]
-      ).sort((a,b) => canonical(a).localeCompare(canonical(b))));
+      if (column === 2) {
+        const totals = new Map();
+        for (const type of row.types) {
+          const label = String(type.label).trim().toLocaleLowerCase('hu');
+          const key = /^(normal|normál|city)$/.test(label) ? 'city' :
+            /^(region|regional|régió|regionális)$/.test(label) ? 'regional' :
+            /^(exp|express|expressz)$/.test(label) ? 'express' : label;
+          const entry = totals.get(key) || [0,0];
+          entry[0] += Number(type.completed);
+          entry[1] += Number(type.total);
+          totals.set(key,entry);
+        }
+        return [...totals].sort(([a],[b]) => a.localeCompare(b));
+      }
+      // Source-specific descriptions and record counts do not change the payment.
+      if (column === 17) return Math.round(Number(row.otherEffectHuf || 0));
       const value = sortValues[column](row);
-      return value == null ? null : Number(value);
+      return value == null ? null : Math.round(Number(value));
     };
     for (const [id, sources] of grouped) {
       const apiRow = sources.get('API'), excelRow = sources.get('Excel');

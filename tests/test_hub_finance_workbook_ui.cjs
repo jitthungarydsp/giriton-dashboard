@@ -21,7 +21,7 @@ test('Hub isolated workbook upload and shared parameter editor',async()=>{
     const request=route.request(),url=new URL(request.url());
     const reply=json=>route.fulfill({json});
     if(url.pathname==='/api/me')return reply({user:{role:'admin',username:'admin'}});
-    if(url.pathname==='/api/monthly-financial-overview')return reply({rows:Array.from({length:29},(_,i)=>({courierId:String(5000+Math.floor(i/2)),courierName:'Teszt Futár '+i,source:i%2?'Excel':'API',completed:20,total:20,types:[],items:[],adjustments:[],baseFeeHuf:i===0?95001:95000,vehicleUsageFeeHuf:60000,netBaseFeeHuf:35000,delayBonusHuf:3000,complianceBonusHuf:3000,customerRatingBonusHuf:1000,tipHuf:6000,bonus:0,malus:0,finalAmountHuf:48000})),excelSessionId:uploaded?'HUB_2026_11_123456':null,excelFileName:'November.xlsx',warnings:[]});
+    if(url.pathname==='/api/monthly-financial-overview')return reply({rows:Array.from({length:29},(_,i)=>({courierId:String(5000+Math.floor(i/2)),courierName:'Teszt Futár '+i,source:i%2?'Excel':'API',completed:20,total:20,types:[{label:i%2?'Normál':'City',completed:20,total:20}],items:i%2?[]:[{label:'Forrástétel',amount:0}],adjustments:[],baseFeeHuf:i===0?95001:95000,vehicleUsageFeeHuf:60000,netBaseFeeHuf:35000,delayBonusHuf:3000,complianceBonusHuf:3000,customerRatingBonusHuf:1000,tipHuf:6000,bonus:0,malus:0,finalAmountHuf:48000})),excelSessionId:uploaded?'HUB_2026_11_123456':null,excelFileName:'November.xlsx',warnings:[]});
     if(url.pathname==='/api/hub/invoice/finance/excel'){
      const form=request.postDataBuffer().toString();
      assert.match(request.headers()['content-type'],/^multipart\/form-data; boundary=/);
