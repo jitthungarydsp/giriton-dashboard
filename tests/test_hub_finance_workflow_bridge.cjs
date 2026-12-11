@@ -34,4 +34,10 @@ test('Workflow proxy enforces auth, role, origin, signed context and signed invo
  assert.equal(pdf.status,200);assert.equal(await pdf.text(),'%PDF-test');assert.equal(pdf.headers.get('cache-control'),'private, no-store');assert.match(pdf.headers.get('content-disposition'),/same.pdf/);
  c.fetch=async(url,options)=>{const envelope=JSON.parse(options.body);assert.equal(envelope.data.action,'settlement_quality');assert.equal(envelope.data.card,'delay_bonus');return new Response(JSON.stringify({groups:[]}),{headers:{'content-type':'application/json'}});};
  assert.equal((await worker.fetch(new Request('https://hub.test/api/courier360-settlement-quality?courierId=6909&month=2026-11&card=delay_bonus'),env)).status,200);
+ c.fetch=async()=>new Response(null,{status:301,headers:{location:'https://other.test'}});
+ assert.match((await (await worker.fetch(request(),env)).json()).error,/átirányítást/);
+ c.fetch=async()=>{throw new TypeError('fetch failed');};
+ assert.match((await (await worker.fetch(request(),env)).json()).error,/TypeError/);
+ c.fetch=async()=>new Response('{bad-json',{headers:{'content-type':'application/json'}});
+ assert.match((await (await worker.fetch(request(),env)).json()).error,/JSON/);
 });
