@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v322";
+const APP_VERSION = "v323";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -6143,49 +6143,15 @@ function renderFinancialBreakdown(locked, accepted, blocksAcceptance) {
   if (!breakdown.available) {
     return `<div class="notice">${escapeHtml(breakdown.message || "A havi pénzügyi bontás még nincs kész.")}</div>`;
   }
-  const cards = breakdown.cards || [];
-  const displayCards = cards.filter((card) => {
-    const key = String(card.key || "");
-    const tone = String(card.tone || "");
-    const label = String(card.label || "").trim().toLowerCase();
-    return !["payable", "deductions"].includes(key)
-      && tone !== "total"
-      && label !== "teljes összeg";
-  });
   const viewedUser = state.workflow?.viewingAs || {};
   const previewNotice = readOnly
     ? `<div class="notice">Előnézet: ${escapeHtml(viewedUser.username || "futár")} (${escapeHtml(viewedUser.courierId || "")}). Ebben a módban csak nézni lehet az adatokat.</div>`
     : "";
-  return `
-    ${previewNotice}
-    <section class="financial-total-card">
-      <span>Teljes kifizetendő összeg</span>
-      <strong>${formatHuf(breakdown.totalPayableHuf)}</strong>
-      <small>${escapeHtml(breakdown.month || state.workflowMonth)}</small>
-    </section>
-    ${renderFinancialSnapshotRestore()}
-    <div class="financial-card-grid">
-      ${displayCards.map((card) => {
-        const editing = state.financialEditCardKey === String(card.key || "");
-        return `
-        <details class="financial-card ${editing ? "editing" : ""} ${escapeHtml(card.tone || "")} financial-card-${escapeHtml(card.key || "item")}" ${qualityDetailAttributes(card.key, state.workflow?.viewingAs?.courierId || previewCourierValue() || state.user?.courierId || "", state.workflowMonth)} ${editing || ["base", "tip", "compliance_bonus", "bonus_malus", "atm_effect", "loyalty_bonus", "corrections"].includes(card.key) ? "open" : ""}>
-          <summary>
-            <div class="financial-card-title">
-              <span>${escapeHtml(card.label)}</span>
-              ${card.note ? `<small>${escapeHtml(card.note)}</small>` : ""}
-              ${card.overrideNote ? `<small>${escapeHtml(card.overrideNote)}</small>` : ""}
-            </div>
-            <div class="financial-card-summary-side">
-              <strong>${formatFinancialValue(card)}</strong>
-              ${renderFinancialCardActions(card, editing)}
-            </div>
-          </summary>
-          ${editing ? financialEditableRows(card) : financialDetailRows(card.items || [])}
-          ${qualityDetailsPlaceholder(card.key)}
-        </details>
-      `;
-      }).join("")}
-    </div>
+  return JittSettlementPreview.render(breakdown,{
+    month:state.workflowMonth,courier:state.workflow?.viewingAs?.courierId||previewCourierValue()||state.user?.courierId||'',
+    editingKey:state.financialEditCardKey,previewNotice,snapshotRestoreHtml:renderFinancialSnapshotRestore(),
+    renderCardActions:renderFinancialCardActions,renderEditableRows:financialEditableRows,
+    footerHtml:`
     <div class="accept-row">
       ${accepted
         ? `<div class="accept-row done">✓ Az elszámolási összeget elfogadtad.</div>`
@@ -6214,7 +6180,8 @@ function renderFinancialBreakdown(locked, accepted, blocksAcceptance) {
             <button class="secondary" type="submit">Reklamáció küldése</button>
           </form>`}
     </div>
-  `;
+    `,
+  });
 }
 
 function financialEditorPayload(cardKey) {

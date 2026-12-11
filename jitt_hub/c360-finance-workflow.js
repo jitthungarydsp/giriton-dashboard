@@ -2,6 +2,7 @@ function c360FinanceContext(p){return String(p.courier.id)+':'+p.periodStart;}
 function c360ActiveFinanceStep(p){return courier360State.financeStepContext===c360FinanceContext(p)?courier360State.financeStep||'settlement':'settlement';}
 function c360FinanceDocument(p,d){return `<a class="c360-button" href="/api/courier360-document?${new URLSearchParams({courier:p.courier.id,id:d.id})}" target="_blank" rel="noopener">${esc(d.title||d.file_name||'Dokumentum')} ↗</a>`;}
 function c360FinanceWorkflowMarkup(p,step){
+  if(step==='pwa_settlement')return c360PwaSettlementMarkup(p);
   const data=p.financeWorkflow,payment=p.payment||{},closed=payment.closed||p.workflowStates?.invoice_payment?.status==='done';
   const heading={tig:'TIG – Teljesítésigazolás',invoice_submit:'Számlafeltöltés',invoice_check:'Számlaellenőrzés',invoice_payment:'Kifizetés'}[step];
   const context=`<p class="c360-source">${esc(p.courier.name||p.courier.id)} · #${esc(p.courier.id)} · ${esc(p.periodStart.slice(0,7))}</p>`;
@@ -33,12 +34,32 @@ function c360RenderWorkflowPanel(p){
   if(courier360State.payload!==p||courier360State.tab!=='finance')return;
   const panel=document.querySelector('[data-c360-workflow-panel]');if(panel)panel.innerHTML=c360FinanceWorkflowMarkup(p,c360ActiveFinanceStep(p));
   c360MountTigPreview(p);
+  c360MountSettlementPreview(p);
+}
+function c360PwaSettlementMarkup(p){
+  const data=p.pwaSettlementPreview;
+  return `<article class="panel"><header class="daily-inline-finance-head"><div><h3>PWA – Elszámolás</h3><p class="c360-source">${esc(p.courier.name||p.courier.id)} · #${esc(p.courier.id)} · ${esc(p.periodStart.slice(0,7))}</p></div><button type="button" class="c360-button" data-c360-pwa-settlement-refresh>Frissítés</button></header>${p.pwaSettlementError?`<p role="alert">${esc(p.pwaSettlementError)}</p>`:!data?'<p role="status">A PWA elszámolás betöltése…</p>':`${data.phase==='hidden'?'<p class="notice">Ez a hónap jelenleg rejtett a futár előtt.</p>':''}<p class="c360-source">A PWA mentett elszámolásának előnézete. A megtekintés nem módosít elfogadást vagy publikálást.</p><iframe class="c360-tig-preview" data-c360-settlement-preview title="A futár PWA elszámolása" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>`}</article>`;
+}
+function c360MountSettlementPreview(p){
+  if(courier360State.payload!==p||courier360State.tab!=='finance'||c360ActiveFinanceStep(p)!=='pwa_settlement')return;
+  const frame=document.querySelector('[data-c360-settlement-preview]');if(frame&&p.pwaSettlementPreview?.settlementPreviewHtml&&!frame.srcdoc)frame.srcdoc=p.pwaSettlementPreview.settlementPreviewHtml;
+}
+async function c360LoadPwaSettlement(p,force=false){
+  if(p.pwaSettlementLoading)return p.pwaSettlementPending;
+  if(!force&&p.pwaSettlementPreview){c360MountSettlementPreview(p);return;}
+  p.pwaSettlementLoading=true;
+  return p.pwaSettlementPending=(async()=>{
+    try{p.pwaSettlementPreview=await api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:'settlement_preview',courierId:String(p.courier.id),month:p.periodStart.slice(0,7)})});p.pwaSettlementError='';}
+    catch(error){p.pwaSettlementError=error.message;}finally{p.pwaSettlementLoading=false;}
+    c360RenderWorkflowPanel(p);
+  })();
 }
 function c360MountTigPreview(p){
   if(courier360State.payload!==p||courier360State.tab!=='finance'||c360ActiveFinanceStep(p)!=='tig')return;
   const frame=document.querySelector('[data-c360-tig-preview]');if(frame&&p.financeWorkflow?.tigPreviewHtml&&!frame.srcdoc)frame.srcdoc=p.financeWorkflow.tigPreviewHtml;
 }
 async function c360LoadFinanceWorkflow(p,force=false){
+  if(courier360State.tab==='finance'&&c360ActiveFinanceStep(p)==='pwa_settlement')return c360LoadPwaSettlement(p,force);
   if(p.financeWorkflowLoading)return p.financeWorkflowPending;
   if(courier360State.tab!=='finance'||c360ActiveFinanceStep(p)==='settlement')return;
   if(!force&&p.financeWorkflow){c360MountTigPreview(p);return;}
@@ -69,6 +90,7 @@ async function c360RunWorkflowAction(action,form,button){
   }catch(error){status.textContent=error.message;button.disabled=false;}
 }
 document.addEventListener('click',event=>{
+  if(event.target.closest('[data-c360-pwa-settlement-refresh]')){c360LoadPwaSettlement(courier360State.payload,true);return;}
   const tab=event.target.closest('[data-c360-finance-step]');
   if(tab){const p=courier360State.payload;if(!p)return;courier360State.financeStep=tab.dataset.c360FinanceStep;courier360State.financeStepContext=c360FinanceContext(p);document.querySelector('#courier360-page .c360-content').innerHTML=c360Finance(p);c360ObserveFinanceSticky();c360LoadHubExcelFinance(p);c360LoadFinanceWorkflow(p);return;}
   const button=event.target.closest('[data-c360-workflow-action]');if(!button)return;
@@ -80,7 +102,7 @@ document.addEventListener('submit',event=>{
   c360RunWorkflowAction(form.matches('[data-c360-invoice-upload]')?'upload_invoice':'record_payment',form,form.querySelector('[type="submit"]'));
 });
 window.addEventListener('message',event=>{
-  const frame=document.querySelector('[data-c360-tig-preview]');
-  if(!frame||event.source!==frame.contentWindow||event.data?.type!=='jitt-tig-preview-height')return;
+  const frame=[...document.querySelectorAll('[data-c360-tig-preview],[data-c360-settlement-preview]')].find(item=>event.source===item.contentWindow);
+  if(!frame||!['jitt-tig-preview-height','jitt-settlement-preview-height'].includes(event.data?.type))return;
   const height=Number(event.data.height);if(Number.isFinite(height)&&height>0&&height<20000)frame.style.height=Math.ceil(height)+'px';
 });

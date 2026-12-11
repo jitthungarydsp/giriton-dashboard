@@ -1205,7 +1205,7 @@ async function hubFinanceWorkflow(request,env,user){
     if(!file||typeof file.arrayBuffer!=='function'||file.size===0||file.size>10*1024*1024)return jsonResponse({error:'Legfeljebb 10 MB méretű számlát válassz.'},422);
     const bytes=await file.arrayBuffer();data.fileName=file.name;data.fileSha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
   }else data=await request.json();
-  if(!['overview','generate_tig','upload_invoice','recheck_invoice'].includes(data.action)||!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||''))return jsonResponse({error:'Érvénytelen pénzügyi művelet.'},422);
+  if(!['overview','generate_tig','upload_invoice','recheck_invoice','settlement_preview'].includes(data.action)||!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||''))return jsonResponse({error:'Érvénytelen pénzügyi művelet.'},422);
   return forwardHubFinanceWorkflow(env,user,data,file);
 }
 async function forwardHubFinanceWorkflow(env,user,data,file=null){
@@ -4256,12 +4256,12 @@ async function hubFetch(request, env, executionContext) {
       }catch{return jsonResponse({error:'A státuszváltó szolgáltatás nem érhető el.'},503);}
     }
 
-    if(url.pathname==='/api/courier360-tig.pdf'){
+    if(['/api/courier360-tig.pdf','/api/courier360-settlement-quality'].includes(url.pathname)){
       if(request.method!=='GET')return jsonResponse({error:'GET kérés szükséges.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
       if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
-      const data={action:'tig_pdf',courierId:url.searchParams.get('courierId'),month:url.searchParams.get('month'),snapshotId:url.searchParams.get('snapshotId')};
-      if(!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||'')||! /^[0-9a-f-]{36}$/i.test(data.snapshotId||''))return jsonResponse({error:'Érvénytelen TIG-azonosító.'},422);
+      const data={action:url.pathname.endsWith('.pdf')?'tig_pdf':'settlement_quality',courierId:url.searchParams.get('courierId'),month:url.searchParams.get('month'),snapshotId:url.searchParams.get('snapshotId'),card:url.searchParams.get('card')};
+      if(!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||'')||(data.action==='tig_pdf'||data.snapshotId)&&! /^[0-9a-f-]{36}$/i.test(data.snapshotId||''))return jsonResponse({error:'Érvénytelen pénzügyi azonosító.'},422);
       try{return await forwardHubFinanceWorkflow(env,access.user,data);}catch{return jsonResponse({error:'A TIG letöltése most nem érhető el.'},503);}
     }
     if(url.pathname==='/api/courier360-finance-workflow'){

@@ -37,6 +37,7 @@ test('Courier finance pins summary and submenu and shows selected breakdown in r
    if(payload.action==='discard')return structuredClone(savedRow);
    const result=structuredClone(p.hubExcelFinance);result.hasChanges=true;result.state='draft';result.revision=1;if(payload.item){result.row.finalAmountHuf+=payload.item.amount;result.row.vehicleUsageFeeHuf+=payload.item.amount;}return result;
   }
+  if(payload.action==='settlement_preview')return {snapshotId:'s1',settlementPreviewHtml:'<h1>Elszámolásom</h1>'};
   if(payload.action==='overview')return {snapshotId:'s1',hasDraft:p.hubExcelFinance.hasChanges,tigPreviewHtml:'<h1>Futár TIG előnézet</h1>',tigBreakdown:{available:true,rows:[{label:'Havi összeg',netHuf:10000,vatHuf:0,grossHuf:10000}]},invoiceRequirements:{transferGrossHuf:10000,requiresCashInvoice:false}};
   if(payload.action==='recheck_invoice')return {validation:{ok:true,checks:[{title:'Összeg',status:'ok',detail:'Egyezik'}]}};
   return {ok:true,message:'Mentve'};
@@ -45,6 +46,8 @@ test('Courier finance pins summary and submenu and shows selected breakdown in r
  await page.locator('[data-workbench-action="discard"]').waitFor();assert.match(await page.locator('.c360-finance-total').textContent(),/10500/);
  await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));assert.match(await page.locator('.c360-finance-total').textContent(),/10000/);
  await page.locator('[data-workbench-action="recalculate"]').click();await page.locator('[data-workbench-action="discard"]').waitFor();await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));
+ await page.evaluate(()=>{calls=[]});
+ await page.locator('[data-c360-finance-step="pwa_settlement"]').click();await page.frameLocator('[data-c360-settlement-preview]').getByRole('heading',{name:'Elszámolásom'}).waitFor();assert.equal(await page.evaluate(()=>calls.filter(c=>!['overview','settlement_preview'].includes(c.action)).length),0);
  await page.evaluate(()=>{calls=[]});
  await page.locator('[data-c360-finance-step="tig"]').click();await page.getByRole('button',{name:'TIG generálása',exact:true}).waitFor();await page.frameLocator('[data-c360-tig-preview]').getByRole('heading',{name:'Futár TIG előnézet'}).waitFor();assert.equal(await page.evaluate(()=>calls.filter(c=>c.action!=='overview').length),0);
  await page.getByRole('button',{name:'TIG generálása',exact:true}).click();await page.waitForFunction(()=>calls.some(c=>c.action==='generate_tig'));

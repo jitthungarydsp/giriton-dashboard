@@ -30,6 +30,7 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
    'DashboardInvoiceRecheckRequest':SimpleNamespace,'MAX_INVOICE_BYTES':10*1024*1024,
    'upload_invoice_for_admin':AsyncMock(return_value={'ok':True,'stored':True,'document':{'file_content_base64':'PRIVATE'}})}
   self.api['workflow_tig_pdf_for_user']=Mock(return_value=b'PDF-response')
+  self.api['read_settlement_quality_details']=Mock(return_value={'groups':[]})
  def envelope(self,action,**kw):
   return {'role':'admin','actor':'Hub admin','expires':time.time()+60,'data':{'courierId':'6909','month':'2026-11','snapshotId':'saved-snapshot','action':action,**kw}}
  async def test_overview_reads_saved_data_and_does_not_mutate(self):
@@ -38,6 +39,14 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
   self.assertIn('JittTigPreview.render',result['tigPreviewHtml'])
   self.api['generate_tig_after_settlement_accept'].assert_not_called();self.api['upload_invoice_for_admin'].assert_not_awaited()
   self.drafts=[{'id':'draft'}];self.assertTrue((await execute_workflow(self.envelope('overview'),None,self.api))['hasDraft'])
+ async def test_settlement_preview_and_quality_are_read_only(self):
+  result=await execute_workflow(self.envelope('settlement_preview'),None,self.api)
+  self.assertIn('JittSettlementPreview.render',result['settlementPreviewHtml'])
+  self.assertEqual(result['snapshotId'],'saved-snapshot')
+  result=await execute_workflow(self.envelope('settlement_quality',card='delay_bonus'),None,self.api)
+  self.api['read_settlement_quality_details'].assert_called_once_with('6909',date(2026,11,1),'delay_bonus')
+  with self.assertRaises(HTTPException):await execute_workflow(self.envelope('settlement_quality',card='other'),None,self.api)
+  self.api['upload_invoice_for_admin'].assert_not_awaited();self.api['generate_tig_after_settlement_accept'].assert_not_called()
  async def test_generation_requires_current_snapshot_no_draft_and_open_payment(self):
   for field,value in [('snapshot',{}),('drafts',[{'id':'x'}]),('closed',[{'courier_id':'6909'}])]:
    old=getattr(self,field);setattr(self,field,value)

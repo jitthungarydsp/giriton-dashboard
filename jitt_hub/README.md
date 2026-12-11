@@ -162,3 +162,12 @@ A PDF-letöltés is a PWA meglévő `workflow_tig_pdf_for_user` generátorát h�
 futár-, hónap- és snapshot-ellenőrzéssel. A megtekintés nem fogad el dokumentumot.
 Ehhez a PWA backendjén is a legfrissebb `main` verziónak kell futnia;
 régi végpont vagy HTML-válasz esetén a Hub külön jelzi a szükséges frissítést.
+
+A Futár 360 → Pénzügy → **PWA – Elszámolás** külön, csak megtekintésre szolgáló
+menüpont. A PWA és a Hub kártyáit a közös `pwa/settlement-preview.js` jeleníti meg,
+a PWA saját stílusaival, ugyanabból a mentett pénzügyi bontásból. A lenyitható
+tételek, darabszámok, rendszámok és az aktuális elfogadási állapot is megjelenik;
+a késési és túramegfelelési naplisták a meglévő PWA-lekérdezést használják.
+A nézet nem fogad el összeget, nem indít reklamációt és nem publikál.
+A rejtett hónapot külön jelöli, a munkapéldány helyett a PWA mentett adatait mutatja.
+Ehhez a változathoz új SQL nem kell; a Hub és a PWA frontend/backend telepítése szükséges.

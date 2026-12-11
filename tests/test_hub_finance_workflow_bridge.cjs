@@ -32,4 +32,6 @@ test('Workflow proxy enforces auth, role, origin, signed context and signed invo
  c.fetch=async(url,options)=>{const envelope=JSON.parse(options.body);assert.equal(envelope.data.action,'tig_pdf');return new Response('%PDF-test',{headers:{'content-type':'application/pdf','content-disposition':'attachment; filename="same.pdf"'}});};
  const pdf=await worker.fetch(new Request('https://hub.test/api/courier360-tig.pdf?courierId=6909&month=2026-11&snapshotId=00000000-0000-0000-0000-000000000001'),env);
  assert.equal(pdf.status,200);assert.equal(await pdf.text(),'%PDF-test');assert.equal(pdf.headers.get('cache-control'),'private, no-store');assert.match(pdf.headers.get('content-disposition'),/same.pdf/);
+ c.fetch=async(url,options)=>{const envelope=JSON.parse(options.body);assert.equal(envelope.data.action,'settlement_quality');assert.equal(envelope.data.card,'delay_bonus');return new Response(JSON.stringify({groups:[]}),{headers:{'content-type':'application/json'}});};
+ assert.equal((await worker.fetch(new Request('https://hub.test/api/courier360-settlement-quality?courierId=6909&month=2026-11&card=delay_bonus'),env)).status,200);
 });
