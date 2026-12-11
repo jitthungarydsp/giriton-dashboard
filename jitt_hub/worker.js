@@ -1214,10 +1214,16 @@ async function forwardHubFinanceWorkflow(env,user,data,file=null){
   const signature=base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(payload))));
   let body=payload,headers={'content-type':'application/json','x-jitt-finance-signature':signature};
   if(file){body=new FormData();body.set('envelope',payload);body.set('invoice_file',file,file.name);headers={'x-jitt-finance-signature':signature};}
-  const response=await fetch(new URL('/api/internal/hub-finance-workflow',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu')),{method:'POST',redirect:'error',headers,body});
+  let endpoint;
+  try{endpoint=new URL('/api/internal/hub-finance-workflow',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));}catch{return jsonResponse({error:'Hibás PWA_API_URL beállítás a Hub Workerben.'},503);}
+  if(endpoint.protocol==='http:')endpoint.protocol='https:';
+  let response;
+  try{response=await fetch(endpoint,{method:'POST',redirect:'manual',headers,body});}
+  catch(error){console.error('Hub finance upstream request failed',error.name,error.message);return jsonResponse({error:'A Hub nem tud kapcsolódni a PWA backendhez. Ellenőrizd a Worker PWA_API_URL címét. Hibakód: '+(error.name||'FetchError')},503);}
+  if(response.status>=300&&response.status<400)return jsonResponse({error:'A PWA_API_URL átirányítást ad. A Workerben a PWA backend közvetlen HTTPS-címét kell beállítani.'},503);
   if(response.ok&&data.action==='tig_pdf'&&response.headers.get('content-type')?.includes('application/pdf'))return new Response(response.body,{headers:{'content-type':'application/pdf','content-disposition':response.headers.get('content-disposition')||'attachment; filename="tig.pdf"','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
   if([404,405].includes(response.status)||!response.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'A PWA-kiszolgáló pénzügyi végpontja még nincs frissítve. A PWA backendjén a legfrissebb main verziót kell telepíteni.'},503);
-  const value=await response.json();return response.ok?jsonResponse(value):jsonResponse({error:typeof value.detail==='string'?value.detail:'A pénzügyi művelet nem sikerült.'},response.status);
+  const value=await response.json().catch(()=>null);if(!value)return jsonResponse({error:'A PWA backend hibás JSON-választ adott.'},502);return response.ok?jsonResponse(value):jsonResponse({error:typeof value.detail==='string'?value.detail:'A pénzügyi művelet nem sikerült.'},response.status);
 }
 async function hubFinanceWorkbench(request,env,user){
   const url=new URL(request.url),body=request.method==='POST'?await request.json():null;
@@ -4268,7 +4274,7 @@ async function hubFetch(request, env, executionContext) {
       if(request.method!=='POST')return jsonResponse({error:'POST kérés szükséges.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
       if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
-      try{return await hubFinanceWorkflow(request,env,access.user);}catch{return jsonResponse({error:'A pénzügyi szolgáltatás nem érhető el. Frissítsd az adatokat és próbáld újra.'},503);}
+      try{return await hubFinanceWorkflow(request,env,access.user);}catch(error){console.error('Hub finance workflow failed',error.name,error.message);return jsonResponse({error:'A Hub pénzügyi kérése hibával leállt. Hibakód: '+(error.name||'UnknownError')+'. '+(/^[a-zA-Z0-9_ .:-]{1,160}$/.test(error.message||'')?error.message:'Ellenőrizd a Worker naplóját.')},503);}
     }
     if(url.pathname==='/api/hub-finance-workbench'){
       if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Nem támogatott művelet.'},405);

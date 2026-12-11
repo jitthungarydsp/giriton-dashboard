@@ -14,7 +14,7 @@ test('Workflow proxy enforces auth, role, origin, signed context and signed invo
  assert.equal((await worker.fetch(request(undefined,'https://evil.test'),env)).status,403);
  let calls=0;
  c.fetch=async(url,options)=>{
-  calls++;assert.equal(String(url),'https://pwa.test/api/internal/hub-finance-workflow');assert.equal(options.redirect,'error');
+  calls++;assert.equal(String(url),'https://pwa.test/api/internal/hub-finance-workflow');assert.equal(options.redirect,'manual');
   const raw=options.body instanceof FormData?options.body.get('envelope'):options.body;
   const envelope=JSON.parse(raw);assert.equal(envelope.actor,'Finance admin');assert.equal(envelope.role,'admin');assert.equal(envelope.data.courierId,'6909');assert.equal(envelope.data.month,'2026-11');
   assert.equal(options.headers['x-jitt-finance-signature'],createHmac('sha256','jitthub-finance-v1:test-secret').update(raw).digest('base64url'));
