@@ -10718,10 +10718,37 @@ def apply_api_base_rates_to_route_detail(
     rules = load_active_base_rate_rules(period_start, period_end, parameter_revision)
     if rules.empty:
         return route_detail
+    from resources.vehicle_rate_rules import vehicle_route_price
+    try:
+        vehicle_rules = (get_db().schema("settlement").table("cfg_jitt_vehicle_rates").select("*")
+                         .eq("is_active", True).is_("deleted_at", "null").execute().data or [])
+        vehicles = (get_db().schema("public").table("courier_hub_vehicle_raw")
+                    .select("registration_number,list_response_json,detail_response_json")
+                    .eq("dsp_id",8).execute().data or []) if vehicle_rules else []
+    except Exception as exc:
+        if not any(code in str(exc) for code in ("PGRST205","42P01")):
+            raise
+        vehicle_rules, vehicles = [], []
+    plate_key = lambda value: re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+    vehicle_lookup = {}
+    for vehicle in vehicles:
+        vehicle_lookup.setdefault(plate_key(vehicle["registration_number"]), vehicle)
     result = route_detail.copy()
     amounts: list[float] = []
     statuses: list[str] = []
     for _, item in result.iterrows():
+        vehicle = vehicle_lookup.get(plate_key(item.get("_vehicle_plate")), {})
+        configuration = vehicle.get("list_response_json") or {}
+        detail = (vehicle.get("detail_response_json") or {}).get("vehicle") or {}
+        fridge = str(configuration.get("fridgeType") or detail.get("fridgeType") or "")
+        fridge_type = "Aktív" if fridge.startswith("ACTIVE") or plate_key(item.get("_vehicle_plate")) == "AIIW117" else "Passzív" if fridge.startswith(("PASSIVE","EPS_BOX")) else None
+        price = vehicle_route_price(vehicle_rules, item.get("Excel dátum"), item.get("Túratípus"),
+            configuration.get("size") or detail.get("size"), item.get("_internal_vehicle"), fridge_type,
+            configuration.get("fridgeCapacityLiters") or detail.get("fridgeCapacityLiters"))
+        if price is not None:
+            amounts.append(price["net"])
+            statuses.append("Paraméterértékek 2.0")
+            continue
         warehouse_value = item.get("_warehouse_code") or warehouse_label
         rule = _base_rate_rule_for_route(
             rules,
@@ -11054,6 +11081,8 @@ def api_financial_routes_to_detail(
                 "Hét napja": weekday_names.get(int(parsed_date.dayofweek) + 1, "–") if pd.notna(parsed_date) else "–",
                 "Túratípus": route_type,
                 "Naptípus": day_type,
+                "_vehicle_plate": str(route.get("vehicleRegistrationNumber") or ""),
+                "_internal_vehicle": route.get("internalVehicle"),
                 "Rendelések": parse_huf_value(route.get("orderCount")),
                 "Alapdíj": _api_route_fee(route, "fixed_base"),
                 "Kapott összeg": _money_amount(route.get("totalAmount")),
@@ -11161,6 +11190,8 @@ def load_api_monthly_revenue_detail(period_start: date, warehouse_label: str | N
                 "Route ID": str(route.get("routeId") or "–"),
                 "Dátum": delivery_date,
                 "Túratípus": route_type,
+                "_vehicle_plate": str(route.get("vehicleRegistrationNumber") or ""),
+                "_internal_vehicle": route.get("internalVehicle"),
                 "Rendelések": parse_huf_value(route.get("orderCount")),
                 "Nyers beérkezett összeg": _money_amount(route.get("totalAmount")),
                 "Borravaló": _money_amount(route.get("customerTipsTotal")),

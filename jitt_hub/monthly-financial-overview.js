@@ -103,10 +103,32 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
   const ratingDialog = panel.querySelector('[data-rating-dialog]');
   const ratingForm = ratingDialog.querySelector('form');
   const ratingStatus = ratingDialog.querySelector('[role="status"]');
+  const closeParameters = createFinanceParameters(panel.querySelector('[data-finance-parameters]'), {api,esc,onSave:load});
+  const workbookRequests = new Map();
+  const matchingLabel = document.createElement('label');
+  matchingLabel.textContent = 'Futáregyeztetés azonos nevű futároknál (név=azonosító, soronként) ';
+  const matchingInput = document.createElement('textarea');
+  matchingInput.name = 'courier_matching';
+  matchingInput.placeholder = 'Pardi Ottó=5836';
+  matchingLabel.append(matchingInput);
+  ratingForm.insertBefore(matchingLabel, ratingForm.querySelector('[type="submit"]'));
+  matchingLabel.hidden = true;
+  panel.querySelector('[data-finance-excel-open]').onclick = () => {
+    uploadKind = 'finance';
+    matchingLabel.hidden = false;
+    ratingForm.reset();
+    ratingForm.elements.month.value = month.value;
+    ratingForm.elements.excel_file.accept = '.xlsx,.xls';
+    ratingDialog.querySelector('h2').textContent = 'Teljes elszámolási Excel feltöltése';
+    ratingStatus.textContent = 'A kiválasztott hónapra külön Hub-munkapéldány készül. A NO jelölésű munkalapok kimaradnak.';
+    ratingDialog.showModal();
+  };
   let uploadKind = 'rating';
   for (const button of panel.querySelectorAll('[data-monthly-upload]')) button.onclick = () => {
     uploadKind = button.dataset.monthlyUpload;
+    matchingLabel.hidden = true;
     ratingForm.reset();
+    ratingForm.elements.excel_file.accept = '.xlsx,.xls,.csv';
     ratingForm.elements.month.value = month.value;
     ratingStatus.textContent = 'Szükséges oszlopok: courier_id és összeg. Új feltöltés az érintett futárok havi összegét cseréli.';
     ratingDialog.querySelector('h2').textContent = button.textContent;
@@ -114,6 +136,8 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
   };
   panel.querySelector('[data-rating-open]').onclick = () => {
     uploadKind = 'rating';
+    matchingLabel.hidden = true;
+    ratingForm.elements.excel_file.accept = '.xlsx,.xls,.csv';
     ratingDialog.querySelector('h2').textContent = 'Ügyfélértékelés feltöltése';
     ratingForm.reset();
     ratingForm.elements.month.value = month.value;
@@ -129,11 +153,32 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     try {
       const payload = new FormData(ratingForm);
       payload.set('kind', uploadKind);
-      const result = await api(uploadKind === 'rating' ? '/api/hub/invoice/customer-rating/excel' : '/api/hub/invoice/monthly-items/excel',{
+      if(uploadKind === 'finance'){
+        const overrides = {};
+        for(const line of matchingInput.value.split(/\r?\n/).filter(line=>line.trim())){
+          const parts = line.split('=');
+          if(parts.length !== 2 || !/^\d+$/.test(parts[1].trim()))throw new Error('A futáregyeztetés formátuma név=azonosító.');
+          overrides[parts[0].trim()] = parts[1].trim();
+        }
+        payload.set('courier_overrides', JSON.stringify(overrides));
+        const file = payload.get('excel_file');
+        const identity = [payload.get('month'),file.name,file.size,file.lastModified,payload.get('courier_overrides')].join('/');
+        if(!workbookRequests.has(identity))workbookRequests.set(identity,crypto.randomUUID());
+        payload.set('request_id',workbookRequests.get(identity));
+      }
+      const path=uploadKind === 'finance'?'/api/hub/invoice/finance/excel':
+        uploadKind === 'rating'?'/api/hub/invoice/customer-rating/excel':'/api/hub/invoice/monthly-items/excel';
+      const result = await api(path,{
         method:'POST', headers:{accept:'application/json'}, body:payload,
       });
       ratingStatus.textContent = `${result.count} sor mentve (${result.month}).`;
-      if (view === 'couriers' && month.value === result.month) await load();
+      if(result.warnings?.length)ratingStatus.textContent += ' '+result.warnings.join(' · ');
+      if(uploadKind==='finance'){
+        sourceSelect.value='excel';
+        month.value=result.month;
+        rows=[];
+      }
+      if (month.value === result.month) await load();
     } catch (error) {
       ratingStatus.textContent = error.message;
     } finally {
@@ -231,6 +276,8 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
         row.bonusUpdatedAt && row.bonusUpdatedAt > latest ? row.bonusUpdatedAt : latest, '');
       if (bonusUpdatedAt) status.textContent += ' · Körbónusz/malusz módosítva ' +
         new Date(bonusUpdatedAt).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'});
+      if(result.excelSessionId)status.textContent += ' · Hub Excel session '+result.excelSessionId+' · '+result.excelFileName;
+      if(result.warnings?.length)status.textContent += ' · '+result.warnings.join(' · ');
     } catch (error) {
       if (id === request) {
         status.textContent = error.message;
@@ -334,6 +381,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     refresh.disabled = false;
     status.textContent = '';
     ratingDialog.close();
+    closeParameters();
     clearTimeout(refreshPoll);
     refreshJob = null;
     fullRefresh.disabled = false;

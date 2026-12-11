@@ -1044,3 +1044,43 @@
 .financial-courier-link:hover {
   text-decoration: underline;
 }
+
+.finance-parameters-dialog {
+  width: min(1100px, calc(100vw - 32px));
+}
+.finance-parameters-dialog > p,
+.finance-parameters-dialog > label,
+.finance-parameters-dialog > form,
+.finance-parameters-dialog > .table-wrap {
+  margin: 16px;
+}
+.finance-parameters-dialog [data-fields] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(210px,1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.finance-parameters-dialog input,
+.finance-parameters-dialog select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 6px;
+}
+.finance-parameters-dialog label {
+  display: block;
+}
+
+[data-rating-dialog] textarea {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 6px;
+  font: inherit;
+}

@@ -17,6 +17,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request,
 from fastapi.responses import JSONResponse
 import pandas as pd
 from pydantic import BaseModel, Field
+from postgrest.exceptions import APIError
 from starlette.concurrency import run_in_threadpool
 from supabase import create_client
 
@@ -25,10 +26,22 @@ from resources.pwa_invoice_phase2 import compare_workbooks, delete_sources, get_
 from resources.pwa_invoice_raw import MAX_FILE_BYTES, RawImportError, list_workbooks, save_workbook
 from resources.customer_rating_import import parse_customer_rating_excel_v2, save_customer_rating_upload
 from resources.customer_rating_import import _normalized_field_key, _courier_id_key, _courier_match_key, parse_huf_value
+from resources.hub_finance_workbook import normalize_finance_workbook
+from resources import settlement_parameters
+from resources.vehicle_rate_rules import validate_vehicle_rate
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 PREFIX = "/api/hub/invoice"
+PARAMETER_TABLES = {
+    "vehicle": ("cfg_jitt_vehicle_rates", "Járműkategóriás alapdíjak", None),
+    "base": ("cfg_jitt_base_rates", "Korábbi alapdíjak", settlement_parameters.validate_base_rate),
+    "delay": ("cfg_jitt_delay_bonus_rules", "Késési bónusz", settlement_parameters.validate_performance_rule),
+    "compliance": ("cfg_jitt_compliance_bonus_rules", "Túramegfelelési bónusz", settlement_parameters.validate_performance_rule),
+    "days": ("cfg_jitt_day_definitions", "Naptípusok", settlement_parameters.validate_day_definition),
+    "rating": ("cfg_jitt_customer_rating_rules", "Ügyfélértékelés", settlement_parameters.validate_customer_rating_rule),
+    "periodic": ("cfg_jitt_periodic_fees", "Időszakos díjak", settlement_parameters.validate_periodic_fee),
+}
 BUCKET = "hub-invoice-archive"
 TABLE_NAMES = {"PWA_INVOICE_RAW": "HUB_INVOICE_RAW", "PWA_INVOICE_WORK": "HUB_INVOICE_WORK"}
 FUNCTION_NAMES = {
@@ -102,6 +115,13 @@ async def invoice_error(_request, error):
     return JSONResponse({"detail":message}, status_code=error.status)
 
 
+@app.exception_handler(APIError)
+async def finance_database_error(_request, error):
+    if str(error.code) in {"PGRST205", "42P01", "42703"}:
+        return JSONResponse({"detail":"A Hub Excel-elszámolás adatbázisszerkezete még nincs telepítve. Szükséges migráció: sql/hub_finance_excel_parameters_v2.sql."}, status_code=503)
+    return JSONResponse({"detail":"Az adatbázis-művelet nem sikerült. Frissítsd a nézetet, és próbáld újra."}, status_code=502)
+
+
 class InvoiceCompare(BaseModel):
     month: str
     selected_ids: list[UUID] = Field(min_length=2, max_length=10)
@@ -128,6 +148,102 @@ class InvoiceDelete(BaseModel):
 @app.get("/api/health")
 def health():
     return {"status":"ok"}
+
+
+class ParameterEdit(BaseModel):
+    table: str
+    id: UUID
+    expected_updated_at: str
+    values: dict
+
+
+@app.get(PREFIX + "/parameters")
+def read_parameters(actor: str = Depends(hub_admin)):
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    return {"tables": [{"key": key, "label": label, "rows":
+        db.schema("settlement").table(table).select("*").is_("deleted_at", "null")
+        .order("valid_from", desc=True).order("priority").order("id").execute().data}
+        for key, (table, label, _) in PARAMETER_TABLES.items()]}
+
+
+@app.post(PREFIX + "/parameters")
+def update_parameter(payload: ParameterEdit, actor: str = Depends(hub_admin)):
+    if payload.table not in PARAMETER_TABLES:
+        raise HTTPException(422, "Ismeretlen paramétertábla.")
+    table, _, validator = PARAMETER_TABLES[payload.table]
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    query = db.schema("settlement").table(table)
+    rows = query.select("*").eq("id", str(payload.id)).is_("deleted_at", "null").execute().data
+    if not rows:
+        raise HTTPException(404, "A paraméter már nem található.")
+    current = rows[0]
+    editable = {"valid_from", "valid_to", "priority", "is_active", "note", "courier_amount_huf",
+                "company_amount_huf", "base_amount_huf", "vehicle_fee_huf",
+                "threshold_min", "threshold_max", "threshold_min_inclusive", "threshold_max_inclusive",
+                "rating_min_percent", "rating_max_percent"}
+    if set(payload.values) - editable:
+        raise HTTPException(422, "Nem szerkeszthető paramétermező.")
+    merged = {**current, **payload.values}
+    try:
+        if validator:
+            merged.update(duration_min=merged.get("duration_min_hours"), duration_max=merged.get("duration_max_hours"),
+                          rating_min=merged.get("rating_min_percent"), rating_max=merged.get("rating_max_percent"))
+            validator(merged)
+        if payload.table == "vehicle":
+            validate_vehicle_rate(merged)
+        start = date.fromisoformat(merged["valid_from"])
+        if merged.get("valid_to") and date.fromisoformat(merged["valid_to"]) < start:
+            raise ValueError("A záró dátum korábbi a kezdő dátumnál.")
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    saved = (query.update({**payload.values, "updated_by": actor, "updated_at": pd.Timestamp.now("UTC").isoformat()})
+             .eq("id", str(payload.id)).eq("updated_at", payload.expected_updated_at).is_("deleted_at", "null").execute().data)
+    if not saved:
+        raise HTTPException(409, "A paramétert közben módosították. Töltsd újra a listát.")
+    return {"ok": True}
+
+
+def save_finance_workbook(content, filename, month, request_id, actor, courier_overrides):
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    people = []
+    for offset in range(0, 10000, 500):
+        batch = db.table("courier_master").select("courier_id,courier_name").order("courier_id").range(offset, offset + 499).execute().data
+        people.extend(batch)
+        if len(batch) < 500:
+            break
+    else:
+        raise ValueError("A futártörzs túl nagy.")
+    normalized = normalize_finance_workbook(content, month, people, courier_overrides)
+    fingerprint = hashlib.sha256(json.dumps(normalized, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    existing = db.table("hub_finance_workbook").select("id,normalization_sha256").eq("id", str(request_id)).execute().data
+    if existing and existing[0]["normalization_sha256"] != fingerprint:
+        raise HTTPException(409, "Ehhez a kérésazonosítóhoz eltérő futáregyeztetés tartozik.")
+    archive = archive_workbook(content, filename, month, request_id, actor)
+    if not existing:
+        record = {"id": str(request_id), "settlement_month": month + "-01", "source_file_name": filename,
+                  "created_by": actor, "created_at": archive["created_at"], "session_id": archive["session_id"], "normalization_sha256": fingerprint, **normalized}
+        db.table("hub_finance_workbook").upsert(record, on_conflict="id", ignore_duplicates=True).execute()
+        confirmed = db.table("hub_finance_workbook").select("id,normalization_sha256").eq("id", str(request_id)).execute().data
+        if not confirmed or confirmed[0]["normalization_sha256"] != fingerprint:
+            raise HTTPException(409, "Az Excel-munkapéldány mentése nem igazolható. Frissítsd a feltöltést.")
+    return {"month": month, "count": len(normalized["routes"]), "warnings": normalized["warnings"], "id": str(request_id), "session_id": archive["session_id"]}
+
+
+@app.post(PREFIX + "/finance/excel")
+async def upload_finance_workbook(month: str = Form(...), request_id: UUID = Form(...),
+                                 excel_file: UploadFile = File(...), courier_overrides: str = Form("{}"), actor: str = Depends(hub_admin)):
+    if not (excel_file.filename or "").lower().endswith((".xlsx", ".xls")):
+        raise HTTPException(415, "XLSX vagy XLS fájl szükséges.")
+    content = await excel_file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, "A fájl legfeljebb 10 MB lehet.")
+    try:
+        overrides = json.loads(courier_overrides)
+        if not isinstance(overrides, dict) or len(overrides) > 100 or any(not isinstance(name,str) or not re.fullmatch(r"[0-9]{1,12}",str(value)) for name,value in overrides.items()):
+            raise ValueError("Érvénytelen futáregyeztetés.")
+        return await run_in_threadpool(save_finance_workbook, content, excel_file.filename, month, str(request_id), actor, overrides)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 def import_customer_rating(content, filename, month):

@@ -351,6 +351,8 @@ def recalculate_excel_base_rates(client: Any, session_id: str | None = None) -> 
             "recalculate_jitt_base_rates",
             {"p_session_id": current_session_id},
         ).execute()
+        from resources.vehicle_rate_rules import recalculate_vehicle_session
+        recalculate_vehicle_session(client, current_session_id)
         client.schema("settlement").rpc(
             "refresh_courier_settlement_summary",
             {"p_session_id": current_session_id},

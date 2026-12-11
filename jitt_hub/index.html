@@ -60,7 +60,7 @@
     .db-form input,.db-form select{width:100%;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:8px;font:inherit}
     #database-results td,#database-fields{overflow-wrap:anywhere}#database-status{margin:8px 0}#database-fields .c360-pair b{white-space:pre-wrap}
   </style>
-  <link rel="stylesheet" href="/courier360-dashboard.css?v=monthly-finance-4">
+  <link rel="stylesheet" href="/courier360-dashboard.css?v=monthly-finance-5">
   <link rel="stylesheet" href="/invoice-wizard.css">
   <link rel="stylesheet" href="/schedule.css?v=month-filters">
   <link rel="stylesheet" href="/jobs.css?v=4">
@@ -304,6 +304,8 @@
         <label>Sorok oldalanként <select name="financial-page-size"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option><option value="200">200</option><option value="all">Összes</option></select></label>
         <button type="button" class="c360-button" data-financial-refresh>Frissítés</button>
       </div>
+      <button type="button" class="c360-button" data-finance-parameters aria-label="Paraméterértékek 2.0">⚙ Paraméterértékek 2.0</button>
+      <button type="button" class="c360-button" data-finance-excel-open>Teljes elszámolási Excel feltöltése</button>
       <button type="button" class="c360-button" data-financial-full-refresh>Teljes forrásfrissítés</button>
       <button type="button" class="c360-button" data-monthly-upload="atm">ATM-hatás feltöltése</button>
       <button type="button" class="c360-button" data-monthly-upload="extra-bonus">Szerződésen kívüli bónusz feltöltése</button>
@@ -523,7 +525,8 @@
   <script src="/reki.js?v=google-note-confirmation"></script>
   <script src="/work-dock.js?v=monthly-absences"></script>
   <script src="/daily-tasks.js?v=written-complaints"></script>
-  <script src="/monthly-financial-overview.js?v=22"></script>
+  <script src="/finance-parameters.js?v=1"></script>
+  <script src="/monthly-financial-overview.js?v=23"></script>
   <script src="/schedule.js?v=live-hub-refresh"></script>
   <script src="/schedule-day-draft.js?v=standby-cards"></script>
   <script src="/schedule-booking.js?v=slot-availability"></script>

@@ -862,11 +862,43 @@ def _show_email_templates(client: Any) -> None:
         st.caption("A kiválasztott sablonban szereplő változók: " + ", ".join(f"{{{name}}}" for name in used_variables))
 
 
+def _show_vehicle_rates_v2(client: Any) -> None:
+    from resources.vehicle_rate_rules import TABLE, validate_vehicle_rate
+    try:
+        rows = client.schema("settlement").table(TABLE).select("*").is_("deleted_at", "null").order("valid_from", desc=True).execute().data or []
+    except Exception as exc:
+        if any(code in str(exc) for code in ("PGRST205", "42P01")):
+            st.info("A Paraméterértékek 2.0 telepítéséhez futtasd a sql/hub_finance_excel_parameters_v2.sql migrációt.")
+            return
+        raise
+    st.caption("A Hub API és Excel számításával közös, lojalitás nélküli járműkategóriás díjak.")
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    if not rows:
+        return
+    selected = st.selectbox("Járműdíjszabály", range(len(rows)),
+        format_func=lambda i: f"{rows[i]['vehicle_band']} · {rows[i]['route_type']} · {rows[i]['valid_from']}",
+        key="vehicle_rates_v2_selected")
+    row = rows[selected]
+    with st.form("vehicle_rates_v2_edit_" + str(row["id"])):
+        base = st.number_input("Bázis alapdíj lojalitás nélkül (Ft)", min_value=0, value=int(row["base_amount_huf"]))
+        fee = st.number_input("Autóhasználati díj (Ft)", min_value=0, value=int(row["vehicle_fee_huf"]))
+        valid_from = st.date_input("Érvényes ettől", value=date.fromisoformat(row["valid_from"]))
+        active = st.checkbox("Aktív", value=row["is_active"])
+        note = st.text_input("Megjegyzés", value=row.get("note") or "")
+        if st.form_submit_button("Közös paraméter mentése"):
+            payload = validate_vehicle_rate({**row, "base_amount_huf":base,"vehicle_fee_huf":fee,
+                "valid_from":valid_from.isoformat(),"is_active":active,"note":note})
+            save_item(client,TABLE,payload,_actor(),str(row["id"]))
+            _mark_parameters_changed(client)
+            st.success("A közös díjszabály mentve.")
+            st.rerun()
+
+
 def render_parameter_catalog(client: Any) -> None:
     st.subheader("Paraméterértékek")
     st.caption("Minden szabály külön menüpontban kezelhető. A dátum nélküli zárás folyamatos érvényességet jelent.")
     try:
-        tabs = st.tabs(["Kiemelt / Normál napok", "Alap díjak", "Delay bónusz", "Compliance bónusz", "Időszakos díjak", "Céltartalék / Biztosítás", "Lojalitási bónusz", "EFO", "Életbiztosítás", "Ügyfélértékelés", "E-mail sablonok"])
+        tabs = st.tabs(["Kiemelt / Normál napok", "Alap díjak", "Delay bónusz", "Compliance bónusz", "Időszakos díjak", "Céltartalék / Biztosítás", "Lojalitási bónusz", "EFO", "Életbiztosítás", "Ügyfélértékelés", "E-mail sablonok", "Paraméterértékek 2.0"])
         with tabs[0]: _show_days(client)
         with tabs[1]: _show_base_rates(client)
         with tabs[2]: _show_performance(client, DELAY_TABLE, "Delay bónusz", "delay")
@@ -878,6 +910,7 @@ def render_parameter_catalog(client: Any) -> None:
         with tabs[8]: _show_life_insurance(client)
         with tabs[9]: _show_customer_rating(client)
         with tabs[10]: _show_email_templates(client)
+        with tabs[11]: _show_vehicle_rates_v2(client)
     except ValueError as exc:
         st.error(f"A paraméter értéke hibás: {exc}")
     except Exception as exc:
