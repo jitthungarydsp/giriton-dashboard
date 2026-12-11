@@ -21,7 +21,7 @@ test('Hub isolated workbook upload and shared parameter editor',async()=>{
     const request=route.request(),url=new URL(request.url());
     const reply=json=>route.fulfill({json});
     if(url.pathname==='/api/me')return reply({user:{role:'admin',username:'admin'}});
-    if(url.pathname==='/api/monthly-financial-overview')return reply({rows:[],excelSessionId:uploaded?'HUB_2026_11_123456':null,excelFileName:'November.xlsx',warnings:[]});
+    if(url.pathname==='/api/monthly-financial-overview')return reply({rows:Array.from({length:29},(_,i)=>({courierId:String(5000+Math.floor(i/2)),courierName:'Teszt Futár '+i,source:i%2?'Excel':'API',completed:20,total:20,types:[],items:[],adjustments:[],baseFeeHuf:i===0?95001:95000,vehicleUsageFeeHuf:60000,netBaseFeeHuf:35000,delayBonusHuf:3000,complianceBonusHuf:3000,customerRatingBonusHuf:1000,tipHuf:6000,bonus:0,malus:0,finalAmountHuf:48000})),excelSessionId:uploaded?'HUB_2026_11_123456':null,excelFileName:'November.xlsx',warnings:[]});
     if(url.pathname==='/api/hub/invoice/finance/excel'){
      const form=request.postDataBuffer().toString();
      assert.match(request.headers()['content-type'],/^multipart\/form-data; boundary=/);
@@ -50,6 +50,26 @@ test('Hub isolated workbook upload and shared parameter editor',async()=>{
    await page.getByRole('button',{name:'Havi pénzügyi összesítő',exact:true}).click();
    await page.locator('[name="financial-month"]').fill('2026-11');
    await page.locator('[name="financial-month"]').dispatchEvent('change');
+   await page.locator('[data-financial-view="couriers"]').click();
+   await page.locator('[name="financial-source"]').selectOption('both');
+   await page.waitForFunction(()=>document.querySelectorAll('.financial-total-source').length>0);
+   const table=page.locator('table[aria-label="Havi futárösszesítők"]');
+   assert.equal(await table.locator('tr.financial-source-mismatch').count(),3);
+   assert.equal(await table.locator('td.financial-value-mismatch').count(),2);
+   assert.equal(await table.locator('tr.financial-source-mismatch').filter({has:page.locator('[data-financial-courier-id="5001"]')}).count(),0);
+   assert.match(await table.locator('tr.financial-source-mismatch').filter({has:page.locator('[data-financial-courier-id="5014"]')}).getAttribute('title'),/Hiányzó Excel/);
+   const baseHeader=table.locator('thead button').filter({hasText:'Összes alapdíj'});
+   await baseHeader.click();
+   await baseHeader.press('Alt+ArrowRight');
+   assert.equal(await table.locator('td.financial-value-mismatch').count(),2);
+   assert.match(await table.locator('td.financial-value-mismatch').first().textContent(),/95/);
+   assert(await table.locator('thead').evaluate(el=>el.offsetHeight<210));
+   assert(await table.evaluate(el=>el.parentElement.scrollHeight<=el.parentElement.clientHeight+1));
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await table.evaluate(el=>window.scrollTo(0,el.getBoundingClientRect().top+scrollY+180));
+   await page.waitForTimeout(100);
+   assert(await table.locator('thead').evaluate(el=>Math.abs(el.getBoundingClientRect().top)<3));
+   await page.evaluate(()=>window.scrollTo(0,0));
    await page.locator('[data-finance-excel-open]').click();
    const dialog=page.locator('[data-rating-dialog]');
    await dialog.locator('[name="month"]').fill('2026-11');
@@ -60,6 +80,7 @@ test('Hub isolated workbook upload and shared parameter editor',async()=>{
    assert(uploaded);
    assert.equal(await page.locator('[name="financial-source"]').inputValue(),'excel');
    await dialog.locator('[data-rating-close]').click();
+   assert.equal(await table.locator('tr.financial-source-mismatch').count(),0);
    await page.locator('[data-finance-parameters]').click();
    const settings=page.locator('.finance-parameters-dialog');
    await settings.getByRole('button',{name:'Szerkesztés',exact:true}).click();

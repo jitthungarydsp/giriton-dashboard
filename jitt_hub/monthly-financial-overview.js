@@ -186,12 +186,49 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     }
   };
 
-  function courierRow(row) {
+  function courierDifferences() {
+    const differences = new Map();
+    if (sourceSelect.value !== 'both') return differences;
+    const grouped = new Map();
+    for (const row of rows) {
+      const id = String(row.courierId);
+      if (!grouped.has(id)) grouped.set(id, new Map());
+      grouped.get(id).set(row.source, row);
+    }
+    const canonical = value => JSON.stringify(value);
+    const comparable = (row, column) => {
+      if (column === 1) return [Number(row.completed), Number(row.total)];
+      if (column === 2) return row.types.map(type =>
+        [String(type.label).trim().toLocaleLowerCase('hu'), Number(type.completed), Number(type.total)]
+      ).sort((a,b) => canonical(a).localeCompare(canonical(b)));
+      if (column === 17) return [row.items, row.adjustments].map(items => items.map(item =>
+        [item.type || item.label || '', item.day || '', Number(item.amount)]
+      ).sort((a,b) => canonical(a).localeCompare(canonical(b))));
+      const value = sortValues[column](row);
+      return value == null ? null : Number(value);
+    };
+    for (const [id, sources] of grouped) {
+      const apiRow = sources.get('API'), excelRow = sources.get('Excel');
+      if (!apiRow || !excelRow) {
+        differences.set(id, {columns:[], message:`Hiányzó ${apiRow ? 'Excel' : 'API'} elszámolás.`});
+        continue;
+      }
+      const columns = [];
+      for (let column = 1; column <= 17; column++) {
+        if (canonical(comparable(apiRow,column)) !== canonical(comparable(excelRow,column))) columns.push(column);
+      }
+      if (columns.length) differences.set(id, {columns,
+        message:'API / Excel eltérés: ' + columns.map(column => sortValues[column].label).join(', ')});
+    }
+    return differences;
+  }
+
+  function courierRow(row, difference) {
     const types = row.types.map(type => `<div>${esc(type.label)} · ${type.completed}/${type.total}</div>`).join('');
     const items = row.items.map(item => `<div class="c360-pair"><span>${esc(item.label)}</span><b>${amount(item.amount)}</b></div>`).join('');
     const adjustments = row.adjustments.map(item => `<div class="c360-pair"><span>${esc(adjustmentLabels.get(item.type)||item.type)} · ${esc(item.day)}${item.note ? `<small>${esc(item.note)}</small>` : ''}</span><b>${amount(item.amount)}</b></div>`).join('');
     const details = items || adjustments ? `<details><summary>Mentett tételek</summary>${items ? `<strong>Elszámolási tételek</strong>${items}` : ''}${adjustments ? `<strong>Korrekciók és bónuszok</strong>${adjustments}` : ''}</details>` : '—';
-    return `<tr><td><button type="button" class="financial-courier-link" data-financial-courier-id="${esc(row.courierId)}">${esc(row.courierName||row.courierId)}</button><small>#${esc(row.courierId)}</small></td>
+    return `<tr${difference ? ` class="financial-source-mismatch" title="${esc(difference.message)}"` : ''}><td><button type="button" class="financial-courier-link" data-financial-courier-id="${esc(row.courierId)}">${esc(row.courierName||row.courierId)}</button><small>#${esc(row.courierId)}</small>${difference ? `<small class="financial-mismatch-label">API / Excel eltérés</small>` : ''}</td>
       <td>${row.completed} / ${row.total}</td><td>${types||'—'}</td>
       <td>${amount(row.baseFeeHuf)}</td><td>${amount(row.vehicleUsageFeeHuf)}</td>
       <td>${amount(row.netBaseFeeHuf)}${row.unpricedCompleted ? `<small>${row.unpricedCompleted} kifutott túra ellenőrizendő</small>` : ''}</td>
@@ -203,7 +240,27 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       <td>${amount(row.deviceFeeHuf)}</td><td>${row.finalAmountHuf == null ? 'Ellenőrizendő' : amount(row.finalAmountHuf)}</td><td>${details}</td><td>${esc(row.source)}</td></tr>`;
   }
 
+  // Keep the real, sortable header visible while the document scrolls.
+  // Its horizontal position stays coupled to the table's single scroll area.
+  let headerFrame = 0;
+  function updateHeaderPosition() {
+    headerFrame = 0;
+    for (const table of [body.closest('table'), courierBody.closest('table')]) {
+      if (table.closest('.table-wrap').hidden) continue;
+      const rect = table.getBoundingClientRect();
+      const height = table.tHead.offsetHeight;
+      const offset = Math.max(0, Math.min(-rect.top, rect.height - height));
+      table.tHead.style.transform = `translateY(${offset}px)`;
+    }
+  }
+  function scheduleHeaderPosition() {
+    if (!headerFrame) headerFrame = requestAnimationFrame(updateHeaderPosition);
+  }
+  document.addEventListener('scroll', scheduleHeaderPosition, {passive:true, capture:true});
+  window.addEventListener('resize', scheduleHeaderPosition, {passive:true});
+
   function render() {
+    scheduleHeaderPosition();
     for (const button of panel.querySelectorAll('[data-monthly-upload], [data-financial-full-refresh]')) {
       button.hidden = sourceSelect.value === 'excel';
     }
@@ -218,13 +275,13 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       const total = known.reduce((sum, row) => sum + Number(getValue(row)), 0);
       const missing = visible.length - known.length;
       if (sourceSelect.value === 'both') {
-        cell.textContent = ['API','Excel'].map(source => {
+        cell.innerHTML = ['API','Excel'].map(source => {
           const selected = visible.filter(row => row.source === source);
           const priced = selected.filter(row => getValue(row) != null);
           const sum = priced.reduce((value, row) => value + Number(getValue(row)), 0);
-          return source + ' ' + (selected.length && !priced.length ? '—' : amount(sum)) +
-            (selected.length > priced.length ? ` · ${selected.length - priced.length} hiányos` : '');
-        }).join(' / ');
+          return `<span class="financial-total-source"><span>${source}</span><b>${esc(selected.length && !priced.length ? '—' : amount(sum))}</b></span>` +
+            (selected.length > priced.length ? `<span class="financial-total-missing">${source}: ${selected.length - priced.length} hiányos</span>` : '');
+        }).join('');
       } else cell.textContent = (visible.length && !known.length ? '—' : amount(total)) +
         (index === 8 ? ' bónusz' : '') + (missing ? ` · ${missing} hiányos` : '');
     });
@@ -238,9 +295,13 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     page = Math.min(page, Math.max(0, Math.ceil(visible.length/pageSize)-1));
     const pageRows = visible.slice(page*pageSize,(page+1)*pageSize);
     if (view === 'couriers') {
-      courierBody.innerHTML = pageRows.map(courierRow).join('');
-      for (const row of courierBody.rows) {
+      const differences = courierDifferences();
+      courierBody.innerHTML = pageRows.map(row => courierRow(row, differences.get(String(row.courierId)))).join('');
+      for (const [index, row] of [...courierBody.rows].entries()) {
         const cells = [...row.cells];
+        for (const column of differences.get(String(pageRows[index].courierId))?.columns || []) {
+          cells[column].classList.add('financial-value-mismatch');
+        }
         row.append(...columnOrder.map(index => cells[index]));
       }
     }
