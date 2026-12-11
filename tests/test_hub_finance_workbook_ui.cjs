@@ -14,7 +14,7 @@ test('Hub isolated workbook upload and shared parameter editor',async()=>{
    page.on('pageerror',error=>errors.push(error.message));
    page.setDefaultTimeout(7000);
    let uploaded=false,saved=false,rated=false;
-   const rate={id:'11111111-1111-4111-8111-111111111111',vehicle_band:'kifli',route_type:'normal',
+   const rate={id:'11111111-1111-4111-8111-111111111111',vehicle_plate:'ABC123',vehicle_band:'kifli',route_type:'normal',
     base_amount_huf:9500,vehicle_fee_huf:6000,valid_from:'2026-11-01',valid_to:null,is_active:true,
     priority:100,note:null,updated_at:'2026-12-11T00:00:00Z'};
    await page.route('https://hub.test/**',async route=>{
@@ -125,6 +125,12 @@ test('Hub isolated workbook upload and shared parameter editor',async()=>{
    assert.equal(await table.locator('tr.financial-source-mismatch').count(),0);
    await page.locator('[data-finance-parameters]').click();
    const settings=page.locator('.finance-parameters-dialog');
+   await settings.getByRole('button',{name:'Szerkesztés',exact:true}).waitFor();
+   assert.match(await settings.locator('tbody').textContent(),/ABC123/);
+   assert.match(await settings.locator('tbody').textContent(),/3500 Ft marad/);
+   await settings.locator('[data-plate-search]').fill('unknown');
+   assert.equal(await settings.getByRole('button',{name:'Szerkesztés',exact:true}).count(),0);
+   await settings.locator('[data-plate-search]').fill('abc-123');
    await settings.getByRole('button',{name:'Szerkesztés',exact:true}).click();
    await settings.locator('[name="base_amount_huf"]').fill('9800');
    await settings.getByRole('button',{name:'Mentés a közös paramétertáblába'}).click();

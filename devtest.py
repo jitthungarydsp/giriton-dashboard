@@ -10780,15 +10780,10 @@ def apply_api_base_rates_to_route_detail(
         return route_detail
     parameter_revision = int(parameter_revision or st.session_state.get("settlement_parameter_revision", 0))
     rules = load_active_base_rate_rules(period_start, period_end, parameter_revision)
-    if rules.empty:
-        return route_detail
-    from resources.vehicle_rate_rules import vehicle_route_price
+    from resources.vehicle_rate_rules import vehicle_route_price, load_vehicle_rate_catalog
     try:
-        vehicle_rules = (get_db().schema("settlement").table("cfg_jitt_vehicle_rates").select("*")
-                         .eq("is_active", True).is_("deleted_at", "null").execute().data or [])
-        vehicles = (get_db().schema("public").table("courier_hub_vehicle_raw")
-                    .select("registration_number,list_response_json,detail_response_json")
-                    .eq("dsp_id",8).execute().data or []) if vehicle_rules else []
+        vehicle_rules, vehicles_by_plate = load_vehicle_rate_catalog(get_db())
+        vehicles = list(vehicles_by_plate.values())
     except Exception as exc:
         if not any(code in str(exc) for code in ("PGRST205","42P01")):
             raise
@@ -10808,10 +10803,14 @@ def apply_api_base_rates_to_route_detail(
         fridge_type = "Aktív" if fridge.startswith("ACTIVE") or plate_key(item.get("_vehicle_plate")) == "AIIW117" else "Passzív" if fridge.startswith(("PASSIVE","EPS_BOX")) else None
         price = vehicle_route_price(vehicle_rules, item.get("Excel dátum"), item.get("Túratípus"),
             configuration.get("size") or detail.get("size"), item.get("_internal_vehicle"), fridge_type,
-            configuration.get("fridgeCapacityLiters") or detail.get("fridgeCapacityLiters"))
+            configuration.get("fridgeCapacityLiters") or detail.get("fridgeCapacityLiters"), vehicle_plate=item.get("_vehicle_plate"))
         if price is not None:
             amounts.append(price["net"])
             statuses.append("Paraméterértékek 2.0")
+            continue
+        if any(rule.get("vehicle_plate") for rule in vehicle_rules):
+            amounts.append(float("nan"))
+            statuses.append("Hiányzó rendszámonkénti díjszabály")
             continue
         warehouse_value = item.get("_warehouse_code") or warehouse_label
         rule = _base_rate_rule_for_route(

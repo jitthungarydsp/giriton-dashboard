@@ -863,7 +863,7 @@ def _show_email_templates(client: Any) -> None:
 
 
 def _show_vehicle_rates_v2(client: Any) -> None:
-    from resources.vehicle_rate_rules import TABLE, validate_vehicle_rate
+    from resources.vehicle_rate_rules import TABLE, validate_vehicle_rate, sync_vehicle_rates
     try:
         rows = client.schema("settlement").table(TABLE).select("*").is_("deleted_at", "null").order("valid_from", desc=True).execute().data or []
     except Exception as exc:
@@ -871,23 +871,38 @@ def _show_vehicle_rates_v2(client: Any) -> None:
             st.info("A Paraméterértékek 2.0 telepítéséhez futtasd a sql/hub_finance_excel_parameters_v2.sql migrációt.")
             return
         raise
-    st.caption("A Hub API és Excel számításával közös, lojalitás nélküli járműkategóriás díjak.")
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    if rows and "vehicle_plate" not in rows[0]:
+        st.warning("A rendszámonkénti díjazás telepítéséhez futtasd a sql/vehicle_plate_rates_v2.sql migrációt.")
+        return
+    st.caption("A Hub API, Hub Excel és DevTest közös, rendszámonkénti díjai, lojalitás nélkül. A futárnál maradó összeg az alapdíj és az autóhasználati díj különbsége.")
+    if st.button("Összes autó felvétele / autótörzs szinkronizálása", key="vehicle_rates_sync"):
+        added = sync_vehicle_rates(client,_actor())
+        st.success(f"{added} új rendszám / túratípus beállítás felvéve. A meglévő díjak változatlanok.")
+        st.rerun()
+    rows = [row for row in rows if row.get("vehicle_plate")]
+    search = st.text_input("Rendszám keresése", key="vehicle_rates_plate_search").strip().upper()
+    rows = [row for row in rows if not search or search in row["vehicle_plate"]]
+    for row in rows:
+        row["net_amount_huf"] = row["base_amount_huf"]-row["vehicle_fee_huf"] if row["base_amount_huf"] is not None and row["vehicle_fee_huf"] is not None else None
+    visible = pd.DataFrame(rows).reindex(columns=["vehicle_plate","route_type","base_amount_huf","vehicle_fee_huf","net_amount_huf","valid_from","valid_to","is_active"])
+    st.dataframe(visible.rename(columns={"vehicle_plate":"Rendszám","route_type":"Túratípus","base_amount_huf":"Alapdíj (Ft)","vehicle_fee_huf":"Autóhasználati díj (Ft)","net_amount_huf":"Futárnál marad (Ft)","valid_from":"Érvényes ettől","valid_to":"Érvényes eddig","is_active":"Aktív"}), use_container_width=True, hide_index=True)
     if not rows:
         return
     selected = st.selectbox("Járműdíjszabály", range(len(rows)),
-        format_func=lambda i: f"{rows[i]['vehicle_band']} · {rows[i]['route_type']} · {rows[i]['valid_from']}",
+        format_func=lambda i: f"{rows[i]['vehicle_plate']} · {rows[i]['route_type']} · {rows[i]['valid_from']}",
         key="vehicle_rates_v2_selected")
     row = rows[selected]
     with st.form("vehicle_rates_v2_edit_" + str(row["id"])):
-        base = st.number_input("Bázis alapdíj lojalitás nélkül (Ft)", min_value=0, value=int(row["base_amount_huf"]))
-        fee = st.number_input("Autóhasználati díj (Ft)", min_value=0, value=int(row["vehicle_fee_huf"]))
+        base = st.number_input("Bázis alapdíj lojalitás nélkül (Ft)", min_value=0, value=int(row["base_amount_huf"] or 0))
+        fee = st.number_input("Autóhasználati díj (Ft)", min_value=0, value=int(row["vehicle_fee_huf"] or 0))
+        st.caption(f"Futárnál marad lojalitás nélkül: {base-fee:,.0f} Ft")
         valid_from = st.date_input("Érvényes ettől", value=date.fromisoformat(row["valid_from"]))
+        valid_to = st.date_input("Érvényes eddig (üres: folyamatos)", value=date.fromisoformat(row["valid_to"]) if row.get("valid_to") else None)
         active = st.checkbox("Aktív", value=row["is_active"])
         note = st.text_input("Megjegyzés", value=row.get("note") or "")
         if st.form_submit_button("Közös paraméter mentése"):
             payload = validate_vehicle_rate({**row, "base_amount_huf":base,"vehicle_fee_huf":fee,
-                "valid_from":valid_from.isoformat(),"is_active":active,"note":note})
+                "valid_from":valid_from.isoformat(),"valid_to":valid_to.isoformat() if valid_to else None,"is_active":active,"note":note})
             save_item(client,TABLE,payload,_actor(),str(row["id"]))
             _mark_parameters_changed(client)
             st.success("A közös díjszabály mentve.")

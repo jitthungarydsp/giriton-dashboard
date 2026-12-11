@@ -121,6 +121,14 @@ class UsageFeeTests(unittest.TestCase):
             self.assertEqual(route['courier_base_rate_huf'], 10000)
             self.assertEqual(summary['other_expense_huf'], 5500)
             self.assertEqual(summary['payable_huf'], 5000)
+        # Once the plate tariff is configured, its fee replaces the workbook fee.
+        data['cfg_jitt_vehicle_rates'][0].update(vehicle_plate='AORX412',vehicle_fee_huf=4500)
+        recalculate_excel_base_rates(client, 'only-devtest-session')
+        self.assertEqual(summary['other_expense_huf'], 4800)
+        self.assertEqual(summary['payable_huf'], 5700)
+        data['cfg_jitt_vehicle_rates'][0].pop('vehicle_plate')
+        data['cfg_jitt_vehicle_rates'][0]['vehicle_fee_huf']=5000
+        recalculate_excel_base_rates(client, 'only-devtest-session')
         # A name without an ID must never attach one charge to both namesakes.
         from resources.settlement_usage_fees import load_session_usage_fees
         route['normalized_data']['Driver'] = 'Pardi Ottó'

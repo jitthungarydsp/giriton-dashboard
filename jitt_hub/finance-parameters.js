@@ -3,7 +3,7 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   dialog.className = 'c360-profile-dialog finance-parameters-dialog';
   dialog.innerHTML = `<header><h2>Paraméterértékek 2.0</h2><button type="button" class="c360-button" data-close>Bezárás</button></header>
     <p>A módosítások a közös adatbázistáblákba mentődnek. Az érvényességi dátum dönti el, mely elszámolásokra vonatkoznak.</p>
-    <label>Szabálycsoport <select data-table></select></label>
+    <button type="button" class="c360-button" data-sync-vehicles>Összes autó felvétele / autótörzs szinkronizálása</button><label>Rendszám keresése <input type="search" data-plate-search></label><label>Szabálycsoport <select data-table></select></label>
     <p role="status"></p><div class="table-wrap"><table class="attendance-table"><thead><tr><th>Szabály</th><th>Érvényesség</th><th>Összeg</th><th></th></tr></thead><tbody></tbody></table></div>
     <form hidden><h3>Szabály szerkesztése</h3><div data-fields></div><button class="c360-button" type="submit">Mentés a közös paramétertáblába</button></form>`;
   document.body.append(dialog);
@@ -24,13 +24,15 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   const names = {normal:'City',regional:'Régió',express:'Expressz',any:'Minden',highlighted:'Kiemelt nap',
     kifli:'Kiflis autó',l1_passive:'L1 passzív',l2_passive:'L2 passzív',
     l2_active_small:'Saját flottás aktív, 1000 l alatt',l2_active_large:'Saját flottás aktív, legalább 1000 l'};
+  const search=dialog.querySelector("[data-plate-search]");
   let tables = [], selected = null, saving = false;
   function render() {
     form.hidden = true;
     const table = tables.find(table => table.key === select.value);
     body.innerHTML = (table?.rows || []).map((row, index) => {
-      const description = [row.vehicle_band,row.route_type,row.day_type,row.level_code,row.fee_name].filter(Boolean).map(value=>names[value]||value).join(' · ');
-      const amount = row.base_amount_huf != null ? row.base_amount_huf + ' Ft / ' + row.vehicle_fee_huf + ' Ft autó' : (row.courier_amount_huf != null ? row.courier_amount_huf + ' Ft' : '—');
+      if(table.key==='vehicle'&&((table.rows.some(item=>item.vehicle_plate)&&!row.vehicle_plate)||search.value&&!String(row.vehicle_plate||'').includes(search.value.toUpperCase().replace(/[^A-Z0-9]/g,''))))return '';
+      const description = [row.vehicle_plate,row.vehicle_band,row.route_type,row.day_type,row.level_code,row.fee_name].filter(Boolean).map(value=>names[value]||value).join(' · ');
+      const amount = row.base_amount_huf != null ? row.base_amount_huf + ' Ft alap / ' + row.vehicle_fee_huf + ' Ft autó / ' + (row.base_amount_huf-row.vehicle_fee_huf) + ' Ft marad' : (row.courier_amount_huf != null ? row.courier_amount_huf + ' Ft' : '—');
       return `<tr><td>${esc(description)}${row.is_active?'':' · Inaktív'}</td><td>${esc(row.valid_from)} – ${esc(row.valid_to||'folyamatos')}</td><td>${esc(amount)}</td><td><button class="c360-button" type="button" data-edit="${index}">Szerkesztés</button></td></tr>`;
     }).join('');
   }
@@ -49,6 +51,11 @@ function createFinanceParameters(button, {api, esc, onSave}) {
     try { await load(); } catch(error) { status.textContent=error.message; }
   };
   select.onchange=render;
+  search.oninput=render;
+  dialog.querySelector('[data-sync-vehicles]').onclick=async event=>{
+    const button=event.currentTarget;button.disabled=true;
+    try{const result=await api('/api/hub/invoice/parameters/vehicles/sync',{method:'POST'});await load();status.textContent=result.added+' új autó / túratípus beállítás felvéve.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  };
   body.onclick=event=>{
     if(saving) return;
     const edit=event.target.closest('[data-edit]');

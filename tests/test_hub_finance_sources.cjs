@@ -113,5 +113,12 @@ vm.runInNewContext(source.slice(source.indexOf('function monthlyVehicleFleet'),s
   assert.equal(negativeClaim.correctionIncomeHuf,300);
   assert.equal(negativeClaim.correctionDeductionHuf,100);
   assert.equal(negativeClaim.finalAmountHuf,parity.finalAmountHuf-100);
+  workbook.routes[0].vehiclePlate='ABC-123';
+  workbook.routes[0].sourceVehicleUsageFeeHuf=99999;
+  rules.push({id:'plate-specific',vehicle_plate:'ABC123',route_type:'normal',base_amount_huf:12000,vehicle_fee_huf:4500,valid_from:'2026-11-01',is_active:true});
+  const plateResult=await context.monthlyFinancialOverview({},'2026-11',false,'both');
+  for(const row of plateResult.rows){assert.equal(row.baseFeeHuf,12000);assert.equal(row.vehicleUsageFeeHuf,4500);assert.equal(row.netBaseFeeHuf,7500);}
+  const plateSummary=(await context.monthlyFinancialOverview({},'2026-11',true,'excel')).rows[0];
+  assert.equal(plateSummary.usageDetails.vehicle[0].amount,-4500);
   console.log('Hub API/Excel shared calculation checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

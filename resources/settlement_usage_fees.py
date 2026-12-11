@@ -78,7 +78,7 @@ def usage_fee_drilldown(routes, column):
              'Összeg': sum(daily.values()) + undated, 'Számítás': calculation, 'Megjegyzés': note}]
 
 
-def aggregate_usage_fees(records, gross_price):
+def aggregate_usage_fees(records, gross_price, fee_values=None):
     """Deduplicate routes and sum positive deductions; base stays before vehicle fee."""
     totals = {}
     seen = set()
@@ -89,6 +89,8 @@ def aggregate_usage_fees(records, gross_price):
         if isinstance(payload, str):
             payload = json.loads(payload)
         values = usage_fee_values(payload)
+        if fee_values:
+            values = fee_values(record,payload,values)
         fields = {field_key(k): v for k, v in payload.items()}
         from resources.customer_rating_import import _courier_id_key, _courier_match_key
         name = str(fields.get('driver') or fields.get('drivername') or fields.get('futar') or '')
@@ -148,10 +150,17 @@ def load_session_usage_fees(client, session_id, period_start=None, period_end=No
         if warehouse and warehouse != 'Összes' and code != warehouse:
             continue
         selected.append({**record, 'route_date': day})
-    if not any(usage_fee_values(r.get('normalized_data') if isinstance(r.get('normalized_data'), dict) else json.loads(r.get('normalized_data') or '{}')) for r in selected):
-        return []
     from resources.vehicle_rate_rules import load_vehicle_rate_catalog, normalized_vehicle_price
     rules, vehicles = load_vehicle_rate_catalog(client)
+
+    plate_pricing = any(rule.get('vehicle_plate') for rule in rules)
+    def fee_values(record,payload,values):
+        if plate_pricing and record['route_date'] >= '2026-11-01':
+            price = normalized_vehicle_price(payload,record['route_date'],rules,vehicles)
+            if price is None:
+                raise ValueError(f"Hiányzó rendszámonkénti díjszabály a túrához: {record.get('route_unique_id')}")
+            return {**values,'vehicle_fee':price['fee']}
+        return values
 
     def gross_price(record, payload, values):
         base = float(record.get('courier_base_rate_huf') or 0)
@@ -162,7 +171,7 @@ def load_session_usage_fees(client, session_id, period_start=None, period_end=No
             raise ValueError(f"Hiányzó alapdíj-paraméter a túrához: {record.get('route_unique_id')}")
         return price['base']
 
-    result = aggregate_usage_fees(selected, gross_price)
+    result = aggregate_usage_fees(selected, gross_price, fee_values)
     unresolved = [row for row in result if not row['courier_id']]
     if unresolved:
         from resources.customer_rating_import import _courier_match_key

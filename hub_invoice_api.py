@@ -28,13 +28,13 @@ from resources.customer_rating_import import parse_customer_rating_excel_v2, sav
 from resources.customer_rating_import import _normalized_field_key, _courier_id_key, _courier_match_key, parse_huf_value
 from resources.hub_finance_workbook import normalize_finance_workbook
 from resources import settlement_parameters
-from resources.vehicle_rate_rules import validate_vehicle_rate
+from resources.vehicle_rate_rules import validate_vehicle_rate, sync_vehicle_rates
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 PREFIX = "/api/hub/invoice"
 PARAMETER_TABLES = {
-    "vehicle": ("cfg_jitt_vehicle_rates", "Járműkategóriás alapdíjak", None),
+    "vehicle": ("cfg_jitt_vehicle_rates", "Rendszámonkénti alapdíjak", None),
     "base": ("cfg_jitt_base_rates", "Korábbi alapdíjak", settlement_parameters.validate_base_rate),
     "delay": ("cfg_jitt_delay_bonus_rules", "Késési bónusz", settlement_parameters.validate_performance_rule),
     "compliance": ("cfg_jitt_compliance_bonus_rules", "Túramegfelelési bónusz", settlement_parameters.validate_performance_rule),
@@ -164,6 +164,12 @@ def read_parameters(actor: str = Depends(hub_admin)):
         db.schema("settlement").table(table).select("*").is_("deleted_at", "null")
         .order("valid_from", desc=True).order("priority").order("id").execute().data}
         for key, (table, label, _) in PARAMETER_TABLES.items()]}
+
+
+@app.post(PREFIX + "/parameters/vehicles/sync")
+def sync_parameter_vehicles(actor: str = Depends(hub_admin)):
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    return {"ok":True,"added":sync_vehicle_rates(db,actor)}
 
 
 @app.post(PREFIX + "/parameters")
