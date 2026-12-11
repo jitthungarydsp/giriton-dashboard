@@ -1226,7 +1226,7 @@ function monthlyRoutePrice(day, routeType, size, fleet, fridgeType, capacity, ru
 
 // Older Hub uploads already retain every source cell in their own raw archive.
 // Recover only the fee column, without touching or re-importing DevTest sessions.
-function monthlyWorkbookVehicleFees(raw) {
+function monthlyWorkbookUsageFees(raw) {
   const fees=new Map();
   const field=value=>String(value??'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const value=cell=>cell?.type==='f'?cell.cachedValue:cell?.value;
@@ -1242,14 +1242,44 @@ function monthlyWorkbookVehicleFees(raw) {
     for(const row of source.filter(row=>row.sourceRowNo>header.sourceRowNo)) {
       const cells=new Map(row.cells.map(cell=>[cell.column,value(cell)]));
       const id=String(cells.get(columns.get('routeuniqueid'))??'').trim();
-      const text=String(cells.get(columns.get('vehiclefee'))??'').replace(/\s|Ft/g,'').replace(',','.');
+      const amount=column=>{
+        const text=String(cells.get(column)??'').replace(/\s|Ft/gi,'').replace(',','.');
+        return text!==''&&Number.isFinite(Number(text))?Math.abs(Number(text)):null;
+      };
+      const phoneColumn=columns.get('mobliefee')??columns.get('mobilefee');
       if(!/^\d+$/.test(id))continue;
-      const fee=text!==''&&Number.isFinite(Number(text))?Math.abs(Number(text)):null;
+      const fee={vehicle:amount(columns.get('vehiclefee')),device:phoneColumn==null?0:amount(phoneColumn)};
       // A repeated source identity cannot be safely matched to an imported route.
       fees.set(id,fees.has(id)?null:fee);
     }
   }
   return fees;
+}
+
+function monthlyExcelUsageDetails(routes) {
+  const vehicles=new Map(),days=new Map();
+  let missingVehicle=0,missingDevice=0;
+  for(const route of routes) {
+    const fee=route.sourceVehicleUsageFeeHuf;
+    if(fee==null)missingVehicle++;
+    else {
+      const label=key(route.vehiclePlate)||'Ismeretlen rendszám';
+      const plate=label.toUpperCase().replace(/[^A-Z0-9]/g,'');
+      const item=vehicles.get(plate)||{label,amount:0,quantity:0,unit:'túra'};
+      item.amount-=Number(fee);item.quantity++;vehicles.set(plate,item);
+    }
+    if(route.sourceDeviceFeeHuf==null||!route.day)missingDevice++;
+    else days.set(route.day,(days.get(route.day)||0)-Number(route.sourceDeviceFeeHuf));
+  }
+  return {vehicle:[...vehicles.values()],device:days.size?[{label:'Mobiltelefon',quantity:days.size,
+    unit:'nap',amount:[...days.values()].reduce((sum,value)=>sum+value,0),
+    note:'Azonos napon több túra is egy munkanapnak számít.'}]:[],missingVehicle,missingDevice,
+    counts:{routes:routes.length,
+      orders:routes.every(route=>route.orderCount!=null)?routes.reduce((sum,route)=>sum+Number(route.orderCount),0):null,
+      normal:routes.every(route=>route.dayType)?routes.filter(route=>route.dayType==='normal').length:null,
+      highlighted:routes.every(route=>route.dayType)?routes.filter(route=>route.dayType==='highlighted').length:null,
+      expressNormal:routes.every(route=>route.dayType)?routes.filter(route=>route.pricingRouteType==='Expressz'&&route.dayType==='normal').length:null,
+      expressHighlighted:routes.every(route=>route.dayType)?routes.filter(route=>route.pricingRouteType==='Expressz'&&route.dayType==='highlighted').length:null}};
 }
 
 async function monthlyExcelRoutes(env, first) {
@@ -1260,12 +1290,14 @@ async function monthlyExcelRoutes(env, first) {
   });
   let routes=book?.routes||[];
   const warnings=[...(book?.warnings||[])];
-  if(book&&routes.some(route=>route.sourceVehicleUsageFeeHuf==null)) {
+  if(book&&routes.some(route=>route.sourceVehicleUsageFeeHuf==null||route.sourceDeviceFeeHuf==null)) {
     const [archive]=await supabaseFetch(env,PUBLIC_SCHEMA,'HUB_INVOICE_RAW',{
       id:'eq.'+book.id,deleted_at:'is.null',select:'raw_data',limit:1,
     });
-    const fees=monthlyWorkbookVehicleFees(archive?.raw_data);
-    routes=routes.map(route=>({...route,sourceVehicleUsageFeeHuf:route.sourceVehicleUsageFeeHuf??fees.get(String(route.routeId))??null}));
+    const fees=monthlyWorkbookUsageFees(archive?.raw_data);
+    routes=routes.map(route=>({...route,
+      sourceVehicleUsageFeeHuf:route.sourceVehicleUsageFeeHuf??fees.get(String(route.routeId))?.vehicle??null,
+      sourceDeviceFeeHuf:route.sourceDeviceFeeHuf??fees.get(String(route.routeId))?.device??null}));
   }
   if(routes.some(route=>route.sourceVehicleUsageFeeHuf==null))warnings.push('Hiányzó Excel Vehicle Fee: a járműhasználati díj ellenőrizendő.');
   return {rows:routes,adjustments:book?.adjustments||[],warnings,
@@ -1394,7 +1426,7 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
     const vehicleUsageFeeHuf=sourceFee!=null&&Number.isFinite(Number(sourceFee))?Math.abs(Number(sourceFee)):null;
     return {...route,source:'Excel',vehicleFleet,vehicleSize:vehicleSize||sameVehicle?.vehicleSize,
       vehicleModel:key(vehicle?.vehicle_type)||sameVehicle?.vehicleModel,fridgeType,fridgeCapacity,
-      pricingRouteType,routeType:pricingRouteType,completed:true,
+      pricingRouteType,routeType:pricingRouteType,dayType:days?.length?dayType:null,completed:true,
       ...price,vehicleUsageFeeHuf,
       netBaseFeeHuf:price.baseFeeHuf!=null&&vehicleUsageFeeHuf!=null?price.baseFeeHuf-vehicleUsageFeeHuf:null,
       delayBonusHuf:days&&monthlyRouteQualityBonus(route,['delay_performance','dataport_delay_performance'],delayRules,route.day,dayType,type,route.warehouse),
@@ -1410,13 +1442,40 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
 
 }
 
+// Match DevTest load_courier_adjustments + deduplicate_adjustments_for_calculation.
+// A source prefix does not turn a correction into a bonus or malus.
+function monthlyExcelAdjustments(entries, first, next) {
+  const date=value=>key(value).slice(0,10);
+  const applicable=entries.filter(entry=>{
+    const start=date(entry.valid_from)||date(entry.effective_date),end=date(entry.valid_to);
+    return /^\d{4}-\d{2}-\d{2}$/.test(start)&&start<next&&(!end||end>=first)&&
+      entry.is_active!==false&&!entry.deleted_at;
+  });
+  const created=entry=>{const time=Date.parse(entry.created_at);return Number.isFinite(time)?time:Infinity;};
+  applicable.sort((a,b)=>{const first=created(a),second=created(b);return first===second?0:first-second;});
+  const unique=new Map();
+  for(const entry of applicable) {
+    const type=key(entry.adjustment_type).toLowerCase();
+    const note=key(entry.note),transaction=note.match(/Tranzakci[oó]\s*:\s*([^|;\n]+)/i)?.[1]?.trim().toLowerCase();
+    const amount=Math.round(Number(entry.amount_huf)*100)/100;
+    const identity=JSON.stringify([key(entry.courier_id),type,transaction?['transaction',transaction]:
+      [amount,note.replace(/\s+/g,' ').toLowerCase()]]);
+    unique.set(identity,{...entry,adjustment_type:type});
+  }
+  return [...unique.values()];
+}
+
 async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',excelAdjustments=[]) {
   const excelMode=sourceMode==='excel';
   const read=(table,params)=>supabaseFetch(env,SETTLEMENT_SCHEMA,table,{order:'id.asc',limit:30000,...params});
   const [snapshots,adjustments,plans,requests,ratings,installments,ratingRules]=await Promise.all([
     loadLatestFinanceSnapshots(env,first),
-    read('courier_settlement_adjustment',{select:'courier_id,adjustment_type,amount_huf,effective_date,source_key,note,updated_at',
-      is_active:'eq.true',deleted_at:'is.null',and:`(effective_date.gte.${first},effective_date.lt.${next})`}),
+    read('courier_settlement_adjustment',{select:excelMode?
+      'id,courier_id,adjustment_type,amount_huf,effective_date,valid_from,valid_to,source_key,note,created_at,updated_at':
+      'courier_id,adjustment_type,amount_huf,effective_date,source_key,note,updated_at',
+      is_active:'eq.true',deleted_at:'is.null',and:excelMode?
+        `(or(valid_from.lt.${next},and(valid_from.is.null,effective_date.lt.${next})),or(valid_to.is.null,valid_to.gte.${first}))`:
+        `(effective_date.gte.${first},effective_date.lt.${next})`}),
     read('courier_salary_advance_plan',{select:'id,courier_id,courier_name',status:'eq.open'}),
     read('courier_salary_advance_request',{select:'courier_id,courier_name,requested_amount_huf',status:'in.(approved,paid)',plan_id:'is.null'}),
     supabaseFetch(env,PUBLIC_SCHEMA,'bill_jitt_invoice_customer_rating_bonus',{
@@ -1434,6 +1493,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,unpricedCompleted:0,
       delayBonusHuf:null,complianceBonusHuf:null,missingDelayBonus:0,missingComplianceBonus:0,
       atmEffectHuf:excelMode?null:0,extraBonusHuf:excelMode?null:0,deviceFeeHuf:excelMode?null:0,otherEffectHuf:0,
+      ...(excelMode?{correctionIncomeHuf:0,correctionDeductionHuf:0}:{}),
       tipHuf:null,missingTips:0,types:new Map(),activeAdvance:false,activeAdvanceHuf:0,bonus:0,malus:0,items:[],adjustments:[]});
     const row=couriers.get(keyId);
     if(!row.courierName&&name)row.courierName=key(name);
@@ -1486,12 +1546,30 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       .sort((a,b)=>Number(a.display_order)-Number(b.display_order))
       .map(item=>({key:item.item_key,label:key(item.item_label||item.item_key),amount:item.amount_value==null?null:money(item.amount_value)}));
   }
-  for(const entry of adjustments){
+  for(const entry of (excelMode?monthlyExcelAdjustments(adjustments,first,next):adjustments)){
     if(excelMode&&(entry.adjustment_type==='atm_deduction'||
       /^hub_monthly_upload:(atm|extra-bonus|device-fee):/.test(key(entry.source_key))))continue;
     const row=person(entry.courier_id);
     const amount=money(entry.amount_huf);
     const routeAdjustment=key(entry.source_key).startsWith('google_bonus_malus:');
+    if(excelMode) {
+      const type=entry.adjustment_type;
+      let category='other';
+      if(type==='bonus'){row.bonus+=Math.abs(amount);category='bonus';}
+      else if(type==='malus'){row.malus+=Math.abs(amount);category='malus';}
+      else if(['correction','manual_correction','correction_income'].includes(type)){
+        row.correctionIncomeHuf+=amount;row.otherEffectHuf+=amount;category='correction_income';
+      } else if(['correction_deduction','manual_correction_deduction','other_expense'].includes(type)){
+        row.correctionDeductionHuf+=Math.abs(amount);row.otherEffectHuf-=Math.abs(amount);category='correction_deduction';
+      } else if(type==='customer_rating'){
+        row.customerRatingBonusHuf=(row.customerRatingBonusHuf||0)+amount;category='customer_rating';
+      }
+      if(entry.updated_at&&(!row.bonusUpdatedAt||entry.updated_at>row.bonusUpdatedAt))row.bonusUpdatedAt=entry.updated_at;
+      row.adjustments.push({type,category,amount,day:entry.effective_date,validFrom:entry.valid_from||entry.effective_date,
+        validTo:entry.valid_to,note:entry.note,routeAdjustment});
+      continue;
+    }
+
     if(routeAdjustment&&['bonus','correction_income'].includes(entry.adjustment_type))row.bonus+=Math.abs(amount);
     if(routeAdjustment&&['malus','correction_deduction'].includes(entry.adjustment_type))row.malus+=Math.abs(amount);
     if(routeAdjustment&&entry.updated_at&&(!row.bonusUpdatedAt||entry.updated_at>row.bonusUpdatedAt))
@@ -1519,7 +1597,13 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
     row.extraBonusHuf=item.extraBonusHuf;
     row.deviceFeeHuf=item.deviceFeeHuf;
     row.otherEffectHuf+=item.excelCreditHuf||0;
-    if(item.excelCreditHuf)row.adjustments.push({type:'correction_income',amount:item.excelCreditHuf,day:first,note:'Claims of last month',routeAdjustment:false});
+    const credit=Number(item.excelCreditHuf)||0;
+    if(credit>=0)row.correctionIncomeHuf+=credit;
+    else row.correctionDeductionHuf+=Math.abs(credit);
+    if(credit){
+      const category=credit>0?'correction_income':'correction_deduction';
+      row.adjustments.push({type:category,category,amount:Math.abs(credit),day:first,validFrom:first,note:'Claims of last month',routeAdjustment:false});
+    }
   }
   const remainingByPlan=new Map();
   for(const installment of installments){
@@ -1553,7 +1637,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
     row.finalAmountHuf=incomplete?null:row.netBaseFeeHuf+(row.delayBonusHuf||0)+(row.complianceBonusHuf||0)+
       (row.customerRatingBonusHuf||0)+(row.tipHuf||0)+row.bonus-row.malus-row.activeAdvanceHuf+
       row.atmEffectHuf+row.extraBonusHuf+row.otherEffectHuf-row.deviceFeeHuf;
-    return {...row,types:[...row.types.values()].sort((a,b)=>a.label.localeCompare(b.label,'hu'))};
+    return {...row,...(excelMode?{usageDetails:monthlyExcelUsageDetails(routes.filter(route=>key(route.courierId)===row.courierId))}:{}),types:[...row.types.values()].sort((a,b)=>a.label.localeCompare(b.label,'hu'))};
   })
     .sort((a,b)=>a.courierName.localeCompare(b.courierName,'hu')||a.courierId.localeCompare(b.courierId));
 }

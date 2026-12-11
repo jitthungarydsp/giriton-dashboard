@@ -1162,3 +1162,23 @@
   margin-top: 4px;
   font-size: 11px;
 }
+
+.financial-excel-cards-button { display:block;margin-top:6px;border:1px solid var(--line);border-radius:6px;padding:4px 7px;background:var(--card);color:var(--ink);font:inherit;font-size:11px;cursor:pointer; }
+.hub-excel-finance-dialog { width:min(1100px,calc(100vw - 28px));max-width:calc(100vw - 28px);max-height:90dvh;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink); }
+.hub-excel-finance-dialog::backdrop { background:rgba(0,0,0,.65); }
+.hub-excel-finance-dialog > header { display:flex;align-items:start;justify-content:space-between;gap:12px; }
+.hub-excel-finance-dialog p,.hub-excel-finance-dialog small { color:var(--muted);font-size:12px;line-height:1.5; }
+.hub-excel-finance-total { display:grid;gap:8px;margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:10px; }
+.hub-excel-finance-total strong { font-size:26px; }
+.hub-excel-finance-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start; }
+.hub-excel-finance-grid details { min-width:0;border:1px solid var(--line);border-radius:10px; }
+.hub-excel-finance-grid summary { padding:14px;cursor:pointer;list-style-position:inside; }
+.hub-excel-finance-grid summary strong { display:block;margin-top:8px;font-size:20px;font-variant-numeric:tabular-nums; }
+.hub-excel-finance-grid details > div { padding:0 12px 12px; }
+.hub-excel-finance-grid table { width:100%;min-width:0;table-layout:fixed;font-size:12px; }
+.hub-excel-finance-grid th,.hub-excel-finance-grid td { min-width:0;max-width:none;padding:7px 4px;overflow-wrap:anywhere;white-space:normal;text-align:left; }
+.hub-excel-finance-grid td small { display:block; }
+.hub-excel-finance-grid th:last-child,.hub-excel-finance-grid td:last-child { white-space:normal;text-align:right; }
+.hub-excel-finance-warning { color:#ff9a9f!important; }
+@media(max-width:850px) { .hub-excel-finance-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:550px) { .hub-excel-finance-grid { grid-template-columns:1fr; } .hub-excel-finance-dialog { padding:12px; } }

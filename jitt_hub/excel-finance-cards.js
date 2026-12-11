@@ -1,0 +1,89 @@
+function createHubExcelFinanceCards(panel, {esc, huf}) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'hub-excel-finance-dialog';
+  dialog.setAttribute('aria-labelledby', 'hub-excel-finance-title');
+  panel.append(dialog);
+  let selected = null;
+  const amount = value => value == null ? 'Ellenőrizendő' : huf(value);
+  const negative = value => value == null ? null : -Math.abs(Number(value));
+
+  function table(items) {
+    if (!items.length) return '<p>Nincs mentett részletezés.</p>';
+    return `<table><thead><tr><th>Tétel</th><th>Mennyiség</th><th>Összeg</th></tr></thead><tbody>${items.map(item =>
+      `<tr><td>${esc(item.label)}${item.note ? `<small>${esc(item.note)}</small>` : ''}</td><td>${item.quantity == null ? '—' : `${esc(item.quantity)} ${esc(item.unit || '')}`}</td><td>${amount(item.amount)}</td></tr>`
+    ).join('')}</tbody></table>`;
+  }
+
+  function render(row, month) {
+    const usage = row.usageDetails || {};
+    const moneyItem = (label, value) => [{label, amount:value}];
+    const adjustmentItems = category => (row.adjustments || []).filter(item => item.category === category).map(item => ({
+      label:item.note || ({bonus:'JITT bónusz',malus:'JITT malus',correction_income:'Korrekció +',correction_deduction:'Korrekció -',customer_rating:'Ügyfélértékelés'})[category],
+      note:[item.day,item.validFrom && `Érvényes: ${item.validFrom} – ${item.validTo || 'folyamatos'}`].filter(Boolean).join(' · '),
+      amount:['malus','correction_deduction'].includes(category)?-Math.abs(item.amount):category==='bonus'?Math.abs(item.amount):item.amount,
+    }));
+    const otherItems = (row.items || []).filter(item => ['reserve','insurance_fee','reserve_payment_credit','reserve_deduction_credit','previous_excel_balance'].includes(item.key))
+      .map(item => ({label:item.label, amount:['reserve','insurance_fee'].includes(item.key) ? -Math.abs(item.amount) : item.amount}));
+    const otherAmount = Number(row.otherEffectHuf || 0) - Number(row.correctionIncomeHuf || 0) + Number(row.correctionDeductionHuf || 0);
+    const counts = usage.counts || {};
+    const countCard = (key,label,value) => [key,label,value,[],0,'count'];
+    const optionalCard = (key,label,value,kind='huf') => [key,label,value,[],0,value==null?'unavailable':kind];
+    const cards = [
+      countCard('orders','Rendelés',counts.orders),
+      countCard('routes','Kör',counts.routes ?? row.total),
+      countCard('normal_routes','Normál túra',counts.normal),
+      countCard('highlighted_routes','Kiemelt túra',counts.highlighted),
+      countCard('express_normal_routes','Express normál',counts.expressNormal),
+      countCard('express_highlighted_routes','Express kiemelt',counts.expressHighlighted),
+      ['base', 'Alapdíj', row.baseFeeHuf, moneyItem('Összes alapdíj, levonás előtt, lojalitás nélkül', row.baseFeeHuf)],
+      ['tip', 'Borravaló', row.tipHuf, moneyItem('Havi borravaló', row.tipHuf)],
+      ['delay_bonus', 'Késedelmi díj', row.delayBonusHuf, moneyItem('Késési bónusz', row.delayBonusHuf), row.missingDelayBonus],
+      ['compliance_bonus', 'Túramegfelelés', row.complianceBonusHuf, moneyItem('Túramegfelelési bónusz', row.complianceBonusHuf), row.missingComplianceBonus],
+      ['address_bonus_kifli', month >= '2026-11' ? 'Cím alapú bónusz' : 'Szerződésen kívüli bónusz', row.extraBonusHuf, moneyItem('Excelből feltöltött bónusz', row.extraBonusHuf)],
+      optionalCard('loyalty_bonus','Lojalitás',row.loyaltyBonusHuf),
+      ['customer_rating', 'Ügyfélértékelési bónusz', row.customerRatingBonusHuf, moneyItem('Ügyfélértékelési bónusz', row.customerRatingBonusHuf)],
+      ['payable','Fizetendő',row.finalAmountHuf,moneyItem('Hub Excel-elszámolás végösszege',row.finalAmountHuf)],
+      ['correction_income', 'Korrekció +', row.correctionIncomeHuf || 0, adjustmentItems('correction_income')],
+      ['correction_deduction', 'Korrekció -', negative(row.correctionDeductionHuf || 0), adjustmentItems('correction_deduction')],
+      optionalCard('kiflis_bonus_malus','Kiflis levonások / bónuszok',row.importedBonusMalusHuf),
+      ['bonus_malus', 'JITT bónusz / malus', Number(row.bonus || 0)-Number(row.malus || 0), [...adjustmentItems('bonus'),...adjustmentItems('malus')]],
+      ['atm_effect', 'ATM hatás', row.atmEffectHuf, moneyItem('Excel ATM-hatás', row.atmEffectHuf)],
+      ['vehicle_fee', 'Autóhasználati díj', negative(row.vehicleUsageFeeHuf), usage.vehicle || [], usage.missingVehicle],
+      ['device_fee', 'Eszközhasználati díj', negative(row.deviceFeeHuf), usage.device || [], usage.missingDevice],
+      ['salary_advance', 'Fizetés előleg', negative(row.activeAdvanceHuf), moneyItem('Fennmaradó fizetéselőleg', negative(row.activeAdvanceHuf))],
+      optionalCard('reserve','Céltartalék 10%',row.targetReserveHuf),
+      optionalCard('insurance_fee','Biztosítási díj',row.insuranceFeeHuf),
+      optionalCard('reserve_status','CT státusz',row.reserveStatus,'text'),
+      optionalCard('previous_excel_balance','Előző havi egyenleg',row.previousBalanceHuf),
+      ['bonus', 'Körbónusz', row.bonus, adjustmentItems('bonus')],
+      ['malus', 'Körmalusz', negative(row.malus), adjustmentItems('malus')],
+      ['other', 'Egyéb tételek', otherAmount, otherItems],
+    ];
+    dialog.innerHTML = `<header><div><h2 id="hub-excel-finance-title">${esc(row.courierName || row.courierId)}</h2><p>${esc(month)} · #${esc(row.courierId)} · Hub Excel-számítás</p></div><button type="button" class="c360-button" data-excel-cards-close>Bezárás</button></header>
+      <div class="hub-excel-finance-total"><span>Végösszeg</span><strong>${amount(row.finalAmountHuf)}</strong><small>Alapdíj − autóhasználat + bónuszok + borravaló + korrekciók + egyéb tételek − malusz − előleg + ATM-hatás − eszközhasználat. Lojalitás nélkül.</small></div>
+      <div class="hub-excel-finance-grid">${cards.map(([key,label,value,items,missing,kind='huf']) => {
+        const sum = items.reduce((total,item) => total + Number(item.amount || 0), 0);
+        const mismatch = kind==='huf' && items.length && value != null && Math.abs(sum-value) > .5;
+        const display = kind==='unavailable'||value==null&&kind!=='huf'?'Nincs feltöltött adat':kind==='count'?esc(value):kind==='text'?esc(value):amount(value);
+        const content = kind==='unavailable'||kind==='count'&&value==null?'<p>Ehhez a kártyához még nincs feltöltött Hub-adat.</p>':kind==='count'||kind==='text'?'':table(items);
+        return `<details data-excel-finance-card="${key}"><summary><span>${esc(label)}</span><strong>${display}</strong></summary><div>${content}${missing ? `<p class="hub-excel-finance-warning">${esc(missing)} tétel részlete hiányzik.</p>` : ''}${mismatch ? '<p class="hub-excel-finance-warning">A részletek összege eltér a kártya összegétől.</p>' : ''}</div></details>`;
+      }).join('')}</div>`;
+    dialog.querySelector('[data-excel-cards-close]').onclick = () => dialog.close();
+  }
+
+  return {
+    open(row, month) {
+      if (row?.source !== 'Excel') return;
+      selected = {id:String(row.courierId), month};
+      render(row, month);
+      if (!dialog.open) dialog.showModal();
+    },
+    refresh(rows, month) {
+      if (!dialog.open || !selected) return;
+      const row = rows.find(row => row.source === 'Excel' && String(row.courierId) === selected.id);
+      if (!row || month !== selected.month) dialog.close();
+      else render(row, month);
+    },
+    close() { dialog.close(); selected = null; },
+  };
+}

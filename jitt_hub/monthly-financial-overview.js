@@ -104,6 +104,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
   const ratingForm = ratingDialog.querySelector('form');
   const ratingStatus = ratingDialog.querySelector('[role="status"]');
   const closeParameters = createFinanceParameters(panel.querySelector('[data-finance-parameters]'), {api,esc,onSave:load});
+  const excelCards = createHubExcelFinanceCards(panel, {esc, huf});
   const workbookRequests = new Map();
   const matchingLabel = document.createElement('label');
   matchingLabel.textContent = 'Futáregyeztetés azonos nevű futároknál (név=azonosító, soronként) ';
@@ -238,7 +239,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     const items = row.items.map(item => `<div class="c360-pair"><span>${esc(item.label)}</span><b>${amount(item.amount)}</b></div>`).join('');
     const adjustments = row.adjustments.map(item => `<div class="c360-pair"><span>${esc(adjustmentLabels.get(item.type)||item.type)} · ${esc(item.day)}${item.note ? `<small>${esc(item.note)}</small>` : ''}</span><b>${amount(item.amount)}</b></div>`).join('');
     const details = items || adjustments ? `<details><summary>Mentett tételek</summary>${items ? `<strong>Elszámolási tételek</strong>${items}` : ''}${adjustments ? `<strong>Korrekciók és bónuszok</strong>${adjustments}` : ''}</details>` : '—';
-    return `<tr${difference ? ` class="financial-source-mismatch" title="${esc(difference.message)}"` : ''}><td><button type="button" class="financial-courier-link" data-financial-courier-id="${esc(row.courierId)}">${esc(row.courierName||row.courierId)}</button><small>#${esc(row.courierId)}</small>${difference ? `<small class="financial-mismatch-label">API / Excel eltérés</small>` : ''}</td>
+    return `<tr${difference ? ` class="financial-source-mismatch" title="${esc(difference.message)}"` : ''}><td><button type="button" class="financial-courier-link" data-financial-courier-id="${esc(row.courierId)}">${esc(row.courierName||row.courierId)}</button><small>#${esc(row.courierId)}</small>${row.source === 'Excel' && sourceSelect.value !== 'api' ? `<button type="button" class="financial-excel-cards-button" data-financial-excel-cards="${esc(row.courierId)}">Excel kártyák</button>` : ''}${difference ? `<small class="financial-mismatch-label">API / Excel eltérés</small>` : ''}</td>
       <td>${row.completed} / ${row.total}</td><td>${types||'—'}</td>
       <td>${amount(row.baseFeeHuf)}</td><td>${amount(row.vehicleUsageFeeHuf)}</td>
       <td>${amount(row.netBaseFeeHuf)}${row.unpricedCompleted ? `<small>${row.unpricedCompleted} kifutott túra ellenőrizendő</small>` : ''}</td>
@@ -328,6 +329,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     if (!month.value) return;
     const id = ++request;
     if (selectedMonth !== month.value) {
+      excelCards.close();
       selectedMonth = month.value;
       rows = [];
       page = 0;
@@ -340,6 +342,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       if (id !== request) return;
       rows = result.rows;
       render();
+      excelCards.refresh(rows, month.value);
       status.textContent = result.updatedAt
         ? 'Pénzügyi forrás frissítve '+new Date(result.updatedAt).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'})
         : (rows.length?'A kiválasztott hónap mentett tételei.':'Ehhez a hónaphoz még nincs mentett adat.');
@@ -360,6 +363,11 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
   }
 
   courierBody.addEventListener('click', event => {
+    const cardsButton = event.target.closest('[data-financial-excel-cards]');
+    if (cardsButton) {
+      excelCards.open(rows.find(row => row.source === 'Excel' && String(row.courierId) === cardsButton.dataset.financialExcelCards), month.value);
+      return;
+    }
     const button = event.target.closest('[data-financial-courier-id]');
     if (button) openCourier360(button.dataset.financialCourierId, {
       month:month.value, tab:'finance', backLabel:'Vissza a havi pénzügyi összesítőhöz',
@@ -375,7 +383,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
       (sortColumn === index ? (sortDirection === 1 ? ' ↑' : ' ↓') : '');
   }
   month.onchange = () => { updateSourceLabels(); load(); };
-  sourceSelect.onchange = () => { rows = []; page = 0; render(); load(); };
+  sourceSelect.onchange = () => { excelCards.close(); rows = []; page = 0; render(); load(); };
   refresh.onclick = load;
   let refreshJob = null;
   let refreshPoll = null;
@@ -420,6 +428,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
   next.onclick = () => { page++; render(); };
   for (const button of viewButtons) button.onclick = () => {
     if (view === button.dataset.financialView) return;
+    excelCards.close();
     view = button.dataset.financialView;
     page = 0;
     rows = [];
@@ -453,6 +462,7 @@ function createMonthlyFinancialOverview(panel, {api, esc, huf}) {
     status.textContent = '';
     ratingDialog.close();
     closeParameters();
+    excelCards.close();
     clearTimeout(refreshPoll);
     refreshJob = null;
     fullRefresh.disabled = false;

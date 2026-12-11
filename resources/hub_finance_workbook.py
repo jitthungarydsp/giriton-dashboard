@@ -79,7 +79,8 @@ def normalize_finance_workbook(content, month, people, courier_overrides=None):
                         raise ValueError(f"Hiányzó bónuszoszlop: {key}")
                     breakdown.append({"feeType": fee_type, "amount": {"amount": amount(row[columns[key]], key), "currency": "HUF"}})
                 ownership = str(row[columns["internexterncar"]]).strip().lower() if "internexterncar" in columns else ""
-                device = amount(row[columns["mobliefee"]], "Moblie fee") if "mobliefee" in columns else 0
+                device_column = columns.get("mobliefee") or columns.get("mobilefee")
+                device = amount(row[device_column], "Moblie fee / Mobile fee") if device_column else 0
                 adjustments[courier]["deviceFeeHuf"] += abs(device)
                 routes.append({
                     "day": work_date.date().isoformat(), "warehouse": warehouse,
@@ -88,6 +89,7 @@ def normalize_finance_workbook(content, month, people, courier_overrides=None):
                     "vehiclePlate": str(row[columns["licenseplate"]]).strip(),
                     "internalVehicle": True if ownership in {"intern", "internal"} else False if ownership in {"extern", "external"} else None,
                     "sourceVehicleUsageFeeHuf": vehicle_fee,
+                    "sourceDeviceFeeHuf": abs(device),
                     "tipHuf": amount(row[columns["tip"]], "Tip"),
                     "orderCount": amount(row[columns["orders"]], "Orders") if "orders" in columns else 0,
                     "ruleBreakdown": breakdown,

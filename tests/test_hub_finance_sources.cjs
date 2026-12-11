@@ -8,7 +8,7 @@ const rules = [{id:'rule',vehicle_band:'kifli',route_type:'normal',base_amount_h
 const rule = {id:'bonus',route_type:'normal',day_type:'any',company_amount_huf:3000,courier_amount_huf:3000,calculation_unit:'per_route',valid_from:'2026-11-01'};
 const tables = {
   hub_finance_workbook:[{id:'hub-only',session_id:'HUB_2026_11_123456',source_file_name:'November.xlsx',created_at:'2026-12-11',
-    routes:[{...route,day:'2026-11-02',warehouse:'BUD1',courierId:'1234',courierName:'Teszt Elek',routeId:'11',vehiclePlate:'ABC123',tipHuf:500,sourceVehicleUsageFeeHuf:6000}],
+    routes:[{...route,day:'2026-11-02',warehouse:'BUD1',courierId:'1234',courierName:'Teszt Elek',routeId:'11',vehiclePlate:'ABC123',tipHuf:500,sourceVehicleUsageFeeHuf:6000,sourceDeviceFeeHuf:300}],
     adjustments:[{courierId:'1234',atmEffectHuf:-100,extraBonusHuf:200,deviceFeeHuf:300,excelCreditHuf:50}],warnings:[]}],
   courier_financial_overview_raw_bud1:[{courier_id:1234,courier_name:'Teszt Elek',response_json:{routes:[route]}}],
   cfg_jitt_vehicle_rates:rules,
@@ -36,6 +36,22 @@ vm.runInNewContext(source.slice(source.indexOf('function monthlyVehicleFleet'),s
   assert.equal(summary.rows[0].deviceFeeHuf,300);
   assert.equal(summary.rows[0].customerRatingBonusHuf,500);
   assert.equal(summary.rows[0].finalAmountHuf,8350);
+  assert.equal(summary.rows[0].usageDetails.vehicle[0].quantity,1);
+  assert.equal(summary.rows[0].usageDetails.vehicle[0].amount,-6000);
+  assert.equal(summary.rows[0].usageDetails.device[0].quantity,1);
+  assert.equal(summary.rows[0].usageDetails.device[0].amount,-300);
+  const apiSummary=await context.monthlyFinancialOverview({},'2026-11',true,'api');
+  assert(!('usageDetails' in apiSummary.rows[0]));
+  const grouped=context.monthlyExcelUsageDetails([
+    {vehiclePlate:'ABC-123',day:'2026-11-02',sourceVehicleUsageFeeHuf:5200,sourceDeviceFeeHuf:300},
+    {vehiclePlate:'ABC123',day:'2026-11-02',sourceVehicleUsageFeeHuf:2500,sourceDeviceFeeHuf:300},
+    {vehiclePlate:'XYZ789',day:'2026-11-03',sourceVehicleUsageFeeHuf:5200,sourceDeviceFeeHuf:300},
+  ]);
+  assert.equal(grouped.vehicle.length,2);
+  assert.equal(grouped.vehicle[0].quantity,2);
+  assert.equal(grouped.vehicle[0].amount,-7700);
+  assert.equal(grouped.device[0].quantity,2);
+  assert.equal(grouped.device[0].amount,-900);
   tables.cfg_jitt_customer_rating_rules[0].courier_amount_huf=600;
   const rerated=await context.monthlyFinancialOverview({},'2026-11',true,'excel');
   assert.equal(rerated.rows[0].customerRatingBonusHuf,600);
@@ -50,17 +66,52 @@ vm.runInNewContext(source.slice(source.indexOf('function monthlyVehicleFleet'),s
   assert.equal(feeResult.rows[0].netBaseFeeHuf,4800);
   // Old normalized workbooks recover fees from their own retained source archive.
   delete workbook.routes[0].sourceVehicleUsageFeeHuf;
+  delete workbook.routes[0].sourceDeviceFeeHuf;
   tables.HUB_INVOICE_RAW=[{raw_data:{sheets:[{name:'All_JIT',rows:[
-    {sourceRowNo:1,cells:[{column:1,value:'Driver'},{column:2,value:'Route Unique ID'},{column:3,value:'Vehicle Fee'}]},
-    {sourceRowNo:2,cells:[{column:1,value:'Teszt Elek'},{column:2,value:11},{column:3,type:'f',cachedValue:-5200,value:'=5200*-1'}]},
+    {sourceRowNo:1,cells:[{column:1,value:'Driver'},{column:2,value:'Route Unique ID'},{column:3,value:'Vehicle Fee'},{column:4,value:'Moblie fee'}]},
+    {sourceRowNo:2,cells:[{column:1,value:'Teszt Elek'},{column:2,value:11},{column:3,type:'f',cachedValue:-5200,value:'=5200*-1'},{column:4,value:-300}]},
   ]}]}}];
   const recovered=await context.monthlyFinancialOverview({},'2026-11',false,'excel');
   assert.equal(recovered.rows[0].vehicleUsageFeeHuf,5200);
   assert.equal(recovered.rows[0].netBaseFeeHuf,4800);
+  assert.equal(recovered.rows[0].sourceDeviceFeeHuf,300);
   tables.HUB_INVOICE_RAW=[];
   const missingFee=await context.monthlyFinancialOverview({},'2026-11',true,'excel');
   assert.equal(missingFee.rows[0].vehicleUsageFeeHuf,null);
   assert.equal(missingFee.rows[0].finalAmountHuf,null);
   assert(missingFee.warnings.some(w=>w.includes('Vehicle Fee')));
+  workbook.routes[0].sourceVehicleUsageFeeHuf=5200;
+  workbook.routes[0].sourceDeviceFeeHuf=300;
+  const baseline=(await context.monthlyFinancialOverview({},'2026-11',true,'excel')).rows[0];
+  const adjustment=(id,type,amount,note,extra={})=>({id,courier_id:1234,adjustment_type:type,amount_huf:amount,
+    effective_date:'2026-11-02',valid_from:'2026-11-01',valid_to:'2026-11-30',
+    created_at:'2026-11-02T00:00:00Z',source_key:'google_bonus_malus:test',note,...extra});
+  tables.courier_settlement_adjustment=[
+    adjustment('old','bonus',900,'Tranzakció: same-id',{created_at:'2026-11-01T00:00:00Z'}),
+    adjustment('new','bonus',1000,'Tranzakció: same-id | javított'),
+    adjustment('malus','malus',200,'Késés'),
+    adjustment('malus-copy','malus',200,'  késés  ',{created_at:'2026-11-03T00:00:00Z'}),
+    adjustment('recurring','bonus',400,'Áthúzódó bónusz',{effective_date:'2026-10-01',valid_from:'2026-10-01',valid_to:'2026-12-31',source_key:'manual'}),
+    adjustment('credit','correction_income',300,'Korrekció a körökből'),
+    adjustment('deduction','correction_deduction',50,'Javítás'),
+    adjustment('rating','customer_rating',50,'Kézi értékelési bónusz'),
+    adjustment('expired','malus',9000,'Régi',{valid_from:'2026-10-01',valid_to:'2026-10-31'}),
+    adjustment('future','bonus',999,'Későbbi',{effective_date:'2026-12-01',valid_from:'2026-12-01',valid_to:null}),
+  ];
+  const parity=(await context.monthlyFinancialOverview({},'2026-11',true,'excel')).rows[0];
+  assert.equal(parity.bonus,1400);
+  assert.equal(parity.malus,200);
+  assert.equal(parity.correctionIncomeHuf,350); // Includes the workbook's Claims credit.
+  assert.equal(parity.correctionDeductionHuf,50);
+  assert.equal(parity.customerRatingBonusHuf,baseline.customerRatingBonusHuf+50);
+  assert.equal(parity.finalAmountHuf,baseline.finalAmountHuf+1400-200+300-50+50);
+  assert.equal(parity.adjustments.filter(item=>item.category==='bonus').length,2);
+  assert.equal(parity.adjustments.filter(item=>item.category==='malus').length,1);
+  assert(parity.adjustments.find(item=>item.note==='Korrekció a körökből').category==='correction_income');
+  workbook.adjustments[0].excelCreditHuf=-50;
+  const negativeClaim=(await context.monthlyFinancialOverview({},'2026-11',true,'excel')).rows[0];
+  assert.equal(negativeClaim.correctionIncomeHuf,300);
+  assert.equal(negativeClaim.correctionDeductionHuf,100);
+  assert.equal(negativeClaim.finalAmountHuf,parity.finalAmountHuf-100);
   console.log('Hub API/Excel shared calculation checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
