@@ -37,6 +37,8 @@ const fixture = {
       assert.equal(params.section,'eq.finance');
       assert.equal(params.amount_kind,'eq.huf');
     }
+    if(table==='rpc/hub_dashboard_finance_totals')throw Error('HTTP 404');
+    if(table==='rpc/pwa_dashboard_latest_finance_snapshots'){assert(!params.select.includes(',metadata,'),'Overview must not load full snapshot payload');return fixture.courier_finance_snapshot;}
     return fixture[table] || [];
   };
   const fixtureData = await (await context.settlementDashboard(new Request('https://hub.test/api/settlement-dashboard?month=2026-09'),{})).json();

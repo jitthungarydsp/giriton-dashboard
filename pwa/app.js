@@ -6019,6 +6019,7 @@ function financialDetailRows(items = []) {
     <div class="financial-detail-row">
       <div class="financial-detail-text">
         <strong>${escapeHtml(item.label)}</strong>
+        ${item.quantity!=null?`<small class="financial-calculation">${escapeHtml(String(item.quantity))} ${escapeHtml(item.unit||'db')}${item.unitAmountHuf!=null?' × '+escapeHtml(formatHuf(item.unitAmountHuf)):''}</small>`:''}
         <small>${escapeHtml(item.note || "")}</small>
       </div>
       <span>${formatFinancialValue(item)}</span>

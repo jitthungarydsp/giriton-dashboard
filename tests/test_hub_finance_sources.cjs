@@ -19,10 +19,10 @@ const tables = {
   courier_hub_route_statistics:[{warehouse_id:1,courier_id:1234,route_id:11,returned_at:'2026-11-02T18:00:00Z'}],
   courier_settlement_adjustment:[{courier_id:1234,adjustment_type:'atm_deduction',source_key:'hub_monthly_upload:atm:1234',amount_huf:9000}],
 };
-const readTables=[];
+const readTables=[],readCalls=[];
 const context = {key:value=>String(value||'').trim(),money:Number,PUBLIC_SCHEMA:'public',SETTLEMENT_SCHEMA:'settlement',
   courier360Json:value=>value,jsonResponse:value=>value,loadLatestFinanceSnapshots:async()=>[],
-  supabaseFetch:async(env,schema,table)=>{readTables.push(table);return tables[table]||[];}};
+  supabaseFetch:async(env,schema,table,params)=>{readTables.push(table);readCalls.push({table,params});return tables[table]||[];}};
 vm.runInNewContext(source.slice(source.indexOf('function monthlyVehicleFleet'),source.indexOf('async function courier360Statistics')),context);
 (async()=>{
   const result=await context.monthlyFinancialOverview({},'2026-11',false,'both');
@@ -120,5 +120,11 @@ vm.runInNewContext(source.slice(source.indexOf('function monthlyVehicleFleet'),s
   for(const row of plateResult.rows){assert.equal(row.baseFeeHuf,12000);assert.equal(row.vehicleUsageFeeHuf,4500);assert.equal(row.netBaseFeeHuf,7500);}
   const plateSummary=(await context.monthlyFinancialOverview({},'2026-11',true,'excel')).rows[0];
   assert.equal(plateSummary.usageDetails.vehicle[0].amount,-4500);
+  readCalls.length=0;
+  const one=await context.monthlyFinancialOverview({},'2026-11',true,'excel','1234');
+  assert(one.rows.every(row=>String(row.courierId)==='1234'));
+  for(const name of ['courier_financial_overview_raw_bud1','courier_financial_overview_compliance','courier_hub_route_statistics','courier_settlement_adjustment','bill_jitt_invoice_customer_rating_bonus']){
+    const call=readCalls.find(call=>call.table===name);assert.equal(call.params.courier_id,'eq.1234',name);
+  }
   console.log('Hub API/Excel shared calculation checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

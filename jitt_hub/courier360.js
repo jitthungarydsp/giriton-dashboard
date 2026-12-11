@@ -428,14 +428,14 @@ function c360HubExcelFinance(p){
   if(!p.hubExcelFinanceLoaded)return c360Missing('A Hub Excel elszámolás betöltése…');
   const data=p.hubExcelFinance;
   if(!data?.row)return c360Missing('Ehhez a hónaphoz nincs feltöltött Hub Excel elszámolás ennél a futárnál.');
-  return `<p class="c360-source">Hub Excel · ${esc(p.periodStart.slice(0,7))}${data.fileName?' · '+esc(data.fileName):''}</p>${renderHubExcelFinanceCards(data.row,p.periodStart.slice(0,7),{esc,huf},false)}`;
+  return `<p class="c360-source">Hub Excel · ${esc(p.periodStart.slice(0,7))}${data.fileName?' · '+esc(data.fileName):''}</p>${renderHubExcelFinanceCards(data.row,p.periodStart.slice(0,7),{esc,huf},false,true)}`;
 }
 async function c360LoadHubExcelFinance(p){
   if(courier360State.tab!=='finance'||p.hubExcelFinanceLoading||(p.hubExcelFinanceFetchedAt&&Date.now()-p.hubExcelFinanceFetchedAt<300000))return;
   p.hubExcelFinanceLoading=true;
   try{
-    const result=await api('/api/monthly-financial-overview?'+new URLSearchParams({month:p.periodStart.slice(0,7),view:'couriers',source:'excel'}));
-    p.hubExcelFinance={row:(result.rows||[]).find(row=>row.source==='Excel'&&String(row.courierId)===String(p.courier.id)),fileName:result.excelFileName};
+    const result=await api('/api/monthly-financial-overview?'+new URLSearchParams({month:p.periodStart.slice(0,7),view:'couriers',source:'excel',courier:p.courier.id}));
+    p.hubExcelFinance={row:result.workbookId||result.excelFileName?(result.rows||[]).find(row=>row.source==='Excel'&&String(row.courierId)===String(p.courier.id)):undefined,fileName:result.excelFileName};
     p.hubExcelFinanceLoaded=true;p.hubExcelFinanceError='';
   }catch(error){p.hubExcelFinanceError=error.message||'A Hub Excel elszámolás nem érhető el.';}
   finally{p.hubExcelFinanceLoading=false;p.hubExcelFinanceFetchedAt=Date.now();}
@@ -445,6 +445,7 @@ async function c360LoadHubExcelFinance(p){
   if(slot)slot.innerHTML=c360HubExcelFinance(p);
   const summary=content?.querySelector('.c360-finance-summary');
   if(summary){const template=document.createElement('template');template.innerHTML=c360Finance(p).trim();summary.replaceWith(template.content.firstElementChild);}
+  c360ObserveFinanceSticky();
 }
 
 function c360Finance(p){
@@ -466,8 +467,8 @@ function c360Finance(p){
   </div>
   <ol class="c360-finance-steps" aria-label="Elszámolás lépései">${steps.map(([key,label],i)=>`<li ${i===current?'aria-current="step"':''}>${paid||p.workflowStates?.[key]?.status==='done'?'✓ ':''}${label}</li>`).join('')}</ol>
   ${currentNote?`<p class="c360-source">${esc(currentNote)}</p>`:''}
-  <div class="c360-two"><article class="panel c360-hub-excel-finance"><h3>Havi összegek</h3><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>
-  <article class="panel"><h3>TIG és számlák</h3>
+  <div class="c360-two c360-finance-columns"><article class="panel c360-hub-excel-finance"><h3>Havi összegek</h3><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>
+  <article class="panel c360-finance-right"><section class="c360-finance-selected" data-c360-finance-selected aria-live="polite"><h3>Kártya részletei</h3><p class="c360-source">Válassz egy havi összeget a részletezéshez.</p></section><h3>TIG és számlák</h3>
     ${c360Pair('TIG elfogadása',p.workflowStates?.tig?.status==='done'?(latestTig?c360Date(latestTig.accepted_at):'Elfogadva'):'Elfogadásra vár')}
     ${[['Utalásos számla',payment?.transfer],['Készpénzes számla',payment?.cash]].map(([label,row])=>c360Pair(label,row?`${row.expectedHuf==null?'—':huf(row.expectedHuf)} · ${esc(compare[row.result]||'—')}${row.result==='mismatch'?' · '+huf(row.differenceHuf):''}`:'—')+(row?.document?file(row.document):'')).join('')}
     ${tigDocuments.length||tigRows.length?`<details class="c360-details"><summary>TIG részletei</summary>${tigDocuments.map(file).join(' ')}${tigRows.length?c360Table(['Tétel','Nettó','ÁFA','Bruttó'],tigRows.map(row=>[esc(row.label||row.key),...[row.netHuf,row.vatHuf,row.grossHuf].map(value=>value==null?'—':huf(value))])):''}</details>`:''}
@@ -492,6 +493,7 @@ async function c360LoadFinanceDetails(p){
       const template=document.createElement('template');template.innerHTML=c360Finance(p).trim();
       summary.replaceWith(template.content.firstElementChild);
     });
+    c360ObserveFinanceSticky();
     const dialog=$('#c360-finance-dialog');
     if(dialog?.open&&!dialog.querySelector('#c360-finance-correction'))c360OpenFinanceItem(dialog.dataset.item);
   }
@@ -1271,6 +1273,7 @@ function renderCourier360(){
   c360LoadFinanceDetails(p);
   c360LoadHubExcelFinance(p);
   c360LoadPortrait(root);
+  c360ObserveFinanceSticky();
   if (courier360State.tab === 'live') c360LoadCalendar();
 }
 let c360PerformanceRefreshPending=null;
@@ -1326,7 +1329,7 @@ async function openCourier360(id,{date,month,tab,backLabel='Vissza a futárlist�
     courier360State.date=date;
     courier360State.operationalMonth=date.slice(0,7);
   }
-  courier360State.month=month||c360OperationalMonth();
+  courier360State.month=month||'';
   courier360State.calendarMonth=courier360State.date.slice(0,7);
   if(tab)courier360State.tab=tab;
   courier360State.backLabel=backLabel;
@@ -1343,6 +1346,7 @@ async function loadCourier360({search=''}={}){
     const {id,date,month}=courier360State;
     const p=await api('/api/courier360?'+new URLSearchParams({courier:id,date,month,operationalMonth:c360OperationalMonth()}));
     if(sequence!==courier360State.sequence)return;
+    courier360State.month=p.periodStart.slice(0,7);
     courier360State.payload=p;renderCourier360();c360RefreshLive();
     if(search){
       const input=$('#c360-search-input');
@@ -1528,14 +1532,12 @@ document.addEventListener('change',event=>{
     loadCourier360();
   }else if(id==='c360-date'){
     courier360State.date=value;
-    if(c360OperationalMonth()!==value.slice(0,7))courier360State.month=value.slice(0,7);
     courier360State.operationalMonth=value.slice(0,7);
     courier360State.calendarMonth=courier360State.operationalMonth;
     loadCourier360();
   }else if(id==='c360-operational-month'){
     const search=$('#c360-search-input')?.value.trim();
     courier360State.operationalMonth=value;
-    courier360State.month=value;
     courier360State.calendarMonth=value;
     if(courier360State.date.slice(0,7)!==value)courier360State.date=c360DefaultDayForMonth(value);
     loadCourier360({search});
@@ -1554,4 +1556,28 @@ document.addEventListener('submit',async event=>{
   try{await api('/api/courier360-settlement-status',{method:'POST',body:JSON.stringify({courierId:String(p.courier.id),month:courier360State.month,target:form.elements.target.value,note:form.elements.note.value})});
     $('#c360-status-dialog').close();await loadCourier360();
   }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+});
+
+let c360FinanceStickyObserver;
+function c360ObserveFinanceSticky(){
+  c360FinanceStickyObserver?.disconnect();
+  const root=document.querySelector('#courier360-page');if(!root)return;
+  const header=root.querySelector('.c360-sticky-heading'),summary=root.querySelector('.c360-finance-summary'),steps=root.querySelector('.c360-finance-steps');
+  const measure=()=>{
+    root.style.setProperty('--c360-heading-height',`${header?.getBoundingClientRect().height||0}px`);
+    root.style.setProperty('--c360-summary-height',`${summary?.getBoundingClientRect().height||0}px`);
+    root.style.setProperty('--c360-steps-height',`${steps?.getBoundingClientRect().height||0}px`);
+  };
+  measure();if(typeof ResizeObserver==='undefined')return;
+  c360FinanceStickyObserver=new ResizeObserver(measure);[header,summary,steps].filter(Boolean).forEach(node=>c360FinanceStickyObserver.observe(node));
+}
+document.addEventListener('click',event=>{
+  const card=event.target.closest('#courier360-page [data-daily-finance-card]');if(!card)return;
+  const root=document.querySelector('#courier360-page'),target=root.querySelector('[data-c360-finance-selected]');
+  const template=[...root.querySelectorAll('template[data-daily-finance-template]')].find(item=>item.dataset.dailyFinanceTemplate===card.dataset.dailyFinanceCard);
+  if(!target||!template)return;
+  root.querySelectorAll('[data-daily-finance-card]').forEach(button=>button.setAttribute('aria-pressed',String(button===card)));
+  target.replaceChildren(template.content.cloneNode(true));target.classList.add('daily-finance-breakdown');
+  const title=target.querySelector('h4');if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
+  if(window.matchMedia('(max-width: 760px)').matches)target.scrollIntoView({behavior:'smooth',block:'nearest'});
 });

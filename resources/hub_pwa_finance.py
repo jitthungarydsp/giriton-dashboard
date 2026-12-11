@@ -21,10 +21,10 @@ def hub_financial_breakdown(result,month,courier_id):
     def item(key,label,value,note=''):
         return {'key':key,'label':label,'amountHuf':value,'note':note,'source':'settlement.courier_finance_snapshot','unavailable':value is None}
     def adjustment_items(category):
-        return [item(category+':'+str(i),r.get('note') or category,r.get('amount'),r.get('date') or '') for i,r in enumerate(adjustments) if r.get('category')==category]
+        return [item(category+':'+str(i),r.get('note') or category,(-abs(r.get('amount',0)) if category in {'malus','correction_deduction'} else abs(r.get('amount',0)) if category=='bonus' else r.get('amount')),' · '.join(filter(None,[r.get('day') or r.get('date') or '', ('Érvényes: '+r['validFrom']+' – '+(r.get('validTo') or 'folyamatos')) if r.get('validFrom') else '']))) for i,r in enumerate(adjustments) if r.get('category')==category]
     def usage_items(key,entries):
-        return [item(key+':'+str(i),r.get('label') or key,r.get('amount'),
-            ' · '.join(filter(None,[f"{r['quantity']} {r.get('unit','')}" if r.get('quantity') is not None else '',r.get('note') or '']))) for i,r in enumerate(entries)]
+        return [{**item(key+':'+str(i),r.get('label') or key,r.get('amount'),
+            ' · '.join(filter(None,[f"{r['quantity']} {r.get('unit','')}" if r.get('quantity') is not None else '',r.get('note') or '']))), 'quantity':r.get('quantity'),'unit':r.get('unit'),'unitAmountHuf':r.get('unitAmountHuf')} for i,r in enumerate(entries)]
     cards=[]
     def card(key,label,value,items=None,kind='huf',missing=0):
         cards.append({'key':key,'label':label,'amountHuf':value,'amountKind':kind,
@@ -37,7 +37,11 @@ def hub_financial_breakdown(result,month,courier_id):
         ('compliance_bonus','Túramegfelelés','complianceBonusHuf'),('address_bonus_kifli','Cím alapú bónusz' if month>='2026-11' else 'Szerződésen kívüli bónusz','extraBonusHuf'),
         ('loyalty_bonus','Lojalitás','loyaltyBonusHuf'),('customer_rating','Ügyfélértékelési bónusz','customerRatingBonusHuf'),('payable','Fizetendő','finalAmountHuf')]:
         detail=(usage.get("breakdowns") or {}).get(key)
-        card(key,label,row.get(field),usage_items(key,detail) if detail is not None else None)
+        if key=='customer_rating':
+            rating_note=' · '.join(filter(None,[('Átlagos ügyfélértékelés: '+str(row['customerRating'])) if row.get('customerRating') is not None else '',str(row.get('completed',row.get('total','')))+' teljesített túra']))
+            card(key,label,row.get(field),[item(key,label,row.get(field),rating_note)])
+        else:
+            card(key,label,row.get(field),usage_items(key,detail) if detail is not None else None)
     card('correction_income','Korrekció +',row.get('correctionIncomeHuf',0),adjustment_items('correction_income'))
     card('correction_deduction','Korrekció -',negative(row.get('correctionDeductionHuf',0)),adjustment_items('correction_deduction'))
     card('kiflis_bonus_malus','Kiflis levonások / bónuszok',row.get('importedBonusMalusHuf'))

@@ -31,6 +31,12 @@ test('PostgreSQL: atomic publish, unchanged deduplication, changed detail versio
  assert.equal((await db.query("select count(*)::int as count from settlement.hub_pwa_finance_courier where courier_id='7000'")).rows[0].count,1);
  assert.equal((await db.query("select count(*)::int as count from settlement.hub_pwa_finance_courier where courier_id='6909'")).rows[0].count,0);
  await assert.rejects(()=>db.query('select settlement.hub_publish_finance_snapshots($1,$2,$3,$4,$5::jsonb,$6,$7)',['2026-11-01','excel','original','test',JSON.stringify([own]),false,'8000']),/Eltérő futár/);
+ await db.exec(fs.readFileSync('sql/hub_dashboard_finance_totals.sql','utf8'));
+ const compact=await db.query("select * from settlement.hub_dashboard_finance_totals('2026-11-01')");
+ assert.equal(compact.rows.length,2);
+ const summary=compact.rows.find(row=>row.courier_id==='6909');assert.equal(summary.version,2);assert.equal(Number(summary.amounts.payable),1000);
+ assert(!('hub_row' in summary.metadata),'Full detail payload must stay in DB');
+
 
  }finally{await db.close();}
 });

@@ -96,9 +96,17 @@ Napi feladatok → elszámolási hónap → PWA havi elszámolás:
 
 
 Futár státuszok: a futár neve helyben nyitja le a vízszintes kártyarácsot.
-A kiválasztott kártya részletei a rács alatt jelennek meg. A sor Publikálás gombja
+A kiválasztott kártya részletei felugró ablakban jelennek meg. A sor Publikálás gombja
 külön futár–hónap beállítást ment a `hub_pwa_finance_courier` táblába;
 ez megelőzi a havi alapbeállítást, és más futár láthatóságát nem módosítja.
 Az egyéni forrásokat a háttérfrissítés is külön követi.
 A korábban futtatott `hub_pwa_finance_period.sql` migrációt futtasd újra az új
 futárszintű tábla felvételéhez, majd futtasd a `hub_publish_finance_snapshots.sql` fájlt.
+
+
+### Havi áttekintő erőforrásigénye
+
+A `sql/hub_dashboard_finance_totals.sql` migráció egy olvasási projekciót ad hozzá.
+A fő áttekintő ezen keresztül csak a legfrissebb snapshotok számszerű összegeit kapja meg,
+a teljes forrásadatok és történeti verziók betöltése nélkül. Régebbi adatbázison
+kompatibilis, kisebb mezőkészletű lekérdezést használ. Az összegek változatlanok.

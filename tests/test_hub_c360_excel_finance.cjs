@@ -9,7 +9,7 @@ test('Courier 360 finance loads only the selected courier Hub Excel row',async()
  const p={courier:{id:6909},periodStart:'2026-11-01',financeSnapshot:{items:[{amount_value:999999}]}};
  const urls=[];
  const context={courier360State:{tab:'finance',payload:p},Date,URLSearchParams,
-  esc:String,huf:value=>value+' Ft',c360Missing:text=>text,
+  c360ObserveFinanceSticky:()=>{},esc:String,huf:value=>value+' Ft',c360Missing:text=>text,
   renderHubExcelFinanceCards:row=>'Excel amount '+row.finalAmountHuf,
   $:()=>null,
   api:async url=>{urls.push(url);return {excelFileName:'Hub.xlsx',rows:[

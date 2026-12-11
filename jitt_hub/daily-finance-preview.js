@@ -51,12 +51,20 @@ document.addEventListener('click',async event=>{
     return;
   }
   const card=event.target.closest('[data-daily-finance-card]');if(!card)return;
-  const root=card.closest('[data-daily-finance-preview]'),detail=root.querySelector('[data-daily-finance-breakdown]');
+  const root=card.closest('[data-daily-finance-preview]');if(!root)return;
   const key=card.dataset.dailyFinanceCard,template=[...root.querySelectorAll('template[data-daily-finance-template]')].find(item=>item.dataset.dailyFinanceTemplate===key);
-  if(!template||!detail)return;
-  const close=card.getAttribute('aria-expanded')==='true';
-  root.querySelectorAll('[data-daily-finance-card]').forEach(button=>button.setAttribute('aria-expanded','false'));
-  detail.hidden=close;if(close)return;
-  card.setAttribute('aria-expanded','true');detail.replaceChildren(template.content.cloneNode(true));
-  detail.scrollIntoView({behavior:'smooth',block:'nearest'});
+  if(!template)return;
+  let dialog=document.querySelector('#daily-finance-detail-dialog');
+  if(!dialog){
+    dialog=document.createElement('dialog');dialog.id='daily-finance-detail-dialog';
+    dialog.className='c360-profile-dialog daily-finance-detail-dialog';dialog.setAttribute('aria-labelledby','daily-finance-detail-title');
+    dialog.innerHTML='<header><h2 id="daily-finance-detail-title"></h2><form method="dialog"><button type="submit" class="c360-button" autofocus>Bezárás</button></form></header><div class="daily-finance-breakdown" data-daily-finance-modal-body></div>';
+    document.body.append(dialog);
+    dialog.addEventListener('close',()=>{dialog.originCard?.focus({preventScroll:true});});
+  }
+  dialog.originCard=card;
+  dialog.querySelector('#daily-finance-detail-title').textContent=card.querySelector('span').textContent;
+  const body=dialog.querySelector('[data-daily-finance-modal-body]');body.replaceChildren(template.content.cloneNode(true));
+  body.querySelector('h4')?.remove();dialog.showModal();
+
 });

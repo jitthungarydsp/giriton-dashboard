@@ -60,9 +60,9 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
         const mismatch = kind==='huf' && items.length && value != null && Math.abs(sum-value) > .5;
         const display = kind==='unavailable'||value==null&&kind!=='huf'?'Nincs feltöltött adat':kind==='count'?esc(value):kind==='text'?esc(value):amount(value);
         const content = kind==='unavailable'||kind==='count'&&value==null?'<p>Ehhez a kártyához még nincs feltöltött Hub-adat.</p>':kind==='count'||kind==='text'?'':table(items);
-        if(separateDetails)return `<button type="button" class="daily-finance-card" data-daily-finance-card="${key}" aria-expanded="false"><span>${esc(label)}</span><strong>${value==null?'Nincs adat':display}</strong><small>Részletek megnyitása</small></button><template data-daily-finance-template="${key}"><h4>${esc(label)}</h4>${content}${missing?`<p>${esc(missing)} tétel ellenőrizendő.</p>`:''}</template>`;
+        if(separateDetails)return `<button type="button" class="daily-finance-card" data-daily-finance-card="${key}" aria-haspopup="dialog"><span>${esc(label)}</span><strong>${value==null?'Nincs adat':display}</strong><small>Részletek megnyitása</small></button><template data-daily-finance-template="${key}"><h4>${esc(label)}</h4>${content}${missing?`<p>${esc(missing)} tétel ellenőrizendő.</p>`:''}</template>`;
         return `<details data-excel-finance-card="${key}"><summary><span>${esc(label)}</span><strong>${display}</strong></summary><div>${content}${missing ? `<p class="hub-excel-finance-warning">${esc(missing)} tétel részlete hiányzik.</p>` : ''}${mismatch ? '<p class="hub-excel-finance-warning">A részletek összege eltér a kártya összegétől.</p>' : ''}</div></details>`;
-      }).join('')}</div>${separateDetails?'<section class="daily-finance-breakdown" data-daily-finance-breakdown hidden aria-live="polite"></section>':''}`;
+      }).join('')}</div>`;
 }
 
 function createHubExcelFinanceCards(panel, {esc, huf}) {

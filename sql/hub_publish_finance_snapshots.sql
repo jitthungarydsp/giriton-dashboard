@@ -51,6 +51,9 @@ begin
    from jsonb_to_recordset(v_row->'items') as x(section text,item_key text,item_label text,amount_value numeric,amount_kind text,display_order integer);
   insert into settlement.courier_finance_snapshot_source(snapshot_id,source_key,source_table,payload,row_count)
    values(v_id,'hub_finance_row','public.hub_finance_workbook',v_row#>'{metadata,hub_row}',1);
+  insert into settlement.courier_finance_snapshot_source(snapshot_id,source_key,source_table,payload,row_count)
+   values(v_id,'card_drilldowns','public.hub_finance_workbook',coalesce(v_row#>'{metadata,card_drilldowns}','{}'::jsonb),1);
+
   -- Same five-step reset as the existing DevTest snapshot logic, in the same transaction.
   foreach v_action in array array['settlement','tig','invoice_submit','invoice_check','invoice_payment'] loop
    insert into public.peopleforce_card_statuses(courier_id,courier_name,document_month,action_key,status,status_note,updated_by,updated_at)

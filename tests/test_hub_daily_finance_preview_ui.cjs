@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const runtime=path.join(require('node:os').homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-test('Inline courier cards, breakdown below grid and individual publication dialog',async()=>{
+test('Inline courier cards, modal breakdown and individual publication dialog',async()=>{
  const {chromium}=require(runtime),browser=await chromium.launch({channel:'chrome',headless:true});
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -18,9 +18,12 @@ test('Inline courier cards, breakdown below grid and individual publication dial
  const cards=page.locator('.daily-finance-card');assert(await cards.count()>10);
  const first=await cards.nth(0).boundingBox(),second=await cards.nth(1).boundingBox();assert.equal(Math.round(first.y),Math.round(second.y));
  await page.locator('[data-daily-finance-card="base"]').click();
- const detail=page.locator('[data-daily-finance-breakdown]');assert.match(await detail.textContent(),/ABC123 · City/);assert.match(await detail.textContent(),/10 000 Ft/);
- const below=await page.evaluate(()=>document.querySelector('[data-daily-finance-breakdown]').getBoundingClientRect().top>=document.querySelector('.hub-excel-finance-grid').getBoundingClientRect().bottom-1);assert(below);
+ const detail=page.locator('#daily-finance-detail-dialog [data-daily-finance-modal-body]');
+ assert.equal(await page.locator('#daily-finance-detail-dialog').evaluate(el=>el.open),true);assert.match(await detail.textContent(),/ABC123 · City/);assert.match(await detail.textContent(),/10 000 Ft/);
+ await page.locator('#daily-finance-detail-dialog').getByRole('button',{name:'Bezárás'}).click();
  await page.locator('[data-daily-finance-card="vehicle_fee"]').click();assert.match(await detail.textContent(),/2 túra/);
+ await page.keyboard.press('Escape');assert.equal(await page.locator('#daily-finance-detail-dialog').evaluate(el=>el.open),false);
+ assert.equal(await page.locator('[data-daily-finance-card="vehicle_fee"]').evaluate(el=>el===document.activeElement),true);
  await page.screenshot({path:path.join(require('node:os').tmpdir(),'hub-inline-finance-preview.png'),fullPage:true});
  await page.locator('[data-daily-publish]').click();const dialog=page.locator('.daily-publication-dialog');await dialog.locator('[type="submit"]').waitFor();
  await dialog.locator('[name="phase"]').selectOption('original');await dialog.locator('[type="submit"]').click();

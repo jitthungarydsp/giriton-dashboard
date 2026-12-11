@@ -15,6 +15,10 @@ class HubPwaFinance(unittest.TestCase):
   payload=self.payload();first=hub_financial_breakdown(payload,'2026-11','6909')
   cards={c['key']:c for c in first['cards']}
   self.assertEqual(cards['vehicle_fee']['amountHuf'],-5000)
+  self.assertEqual(cards['address_bonus_kifli']['label'],'Cím alapú bónusz')
+  self.assertEqual(cards['vehicle_fee']['items'][0]['label'],'ABC123')
+  self.assertEqual(cards['vehicle_fee']['items'][0]['quantity'],2)
+  self.assertEqual(cards['device_fee']['items'][0]['unit'],'nap')
   self.assertIn('2 túra',cards['vehicle_fee']['items'][0]['note'])
   self.assertIn('1 nap',cards['device_fee']['items'][0]['note'])
   self.assertTrue(cards['loyalty_bonus']['unavailable'])

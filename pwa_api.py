@@ -10807,6 +10807,9 @@ def workflow_month_allowed_for_user(user: dict[str, Any], month: date, *, previe
     if preview or can_view_financial_amounts(user) or is_unrestricted_legacy_settlement_month(month):
         return True
     month_key = month.strftime("%Y-%m")
+    own_config=read_hub_finance_config(courier_identity(user)[0],month)
+    if own_config and own_config.get("visibility_mode") not in {None,"hidden"}:
+        return True
     return month_key in visible_mobile_settlement_month_keys() or month_key in salary_advance_month_options(user)
 
 
@@ -11438,6 +11441,11 @@ def snapshot_signed_item(item: dict[str, Any], *, source: str = "settlement.cour
         source=source,
         note=str(item.get("note") or ""),
     )
+    labels={"base":"Alapdíj","vehicle_fee":"Autóhasználati díj","device_fee":"Eszközhasználati díj","tip":"Borravaló",
+        "delay_bonus":"Késési bónusz","compliance_bonus":"Túramegfelelési bónusz","address_bonus_kifli":"Cím alapú bónusz",
+        "customer_rating":"Ügyfélértékelési bónusz","salary_advance":"Fizetéselőleg"}
+    if result.get("label")==item.get("item_key"):
+        result["label"]=labels.get(item.get("item_key"),result["label"])
     result["amountKind"] = amount_kind
     return result
 
@@ -11622,6 +11630,8 @@ def snapshot_card_detail_items(snapshot: dict[str, Any], label: str, card_key: s
             if category_rows:
                 return compact_snapshot_detail_items(card_key, label, category_rows)
     candidates = [label]
+    if card_key == "address_bonus_kifli":
+        candidates.extend(["Cím alapú bónusz","Szerződésen kívüli bónusz"])
     mojibake_map = {
         "Kiflis levonások / bónuszok": "Kiflis levonĂˇsok / bĂłnuszok",
         "JITT bónusz / malus": "JITT bĂłnusz / malus",
@@ -11724,7 +11734,7 @@ def build_financial_breakdown_from_snapshot(
         "tip": "Borravaló",
         "delay_bonus": "Késedelmi díj",
         "compliance_bonus": "Túramegfelelés",
-        "address_bonus_kifli": "Szerződésen kívüli bónusz",
+        "address_bonus_kifli": ("Cím alapú bónusz" if month >= date(2026,11,1) else "Szerződésen kívüli bónusz"),
         "loyalty_bonus": "Lojalitás",
         "customer_rating": "Ügyfélértékelési bónusz",
         "kiflis_bonus_malus": "Kiflis levonások / bónuszok",
@@ -11775,7 +11785,7 @@ def build_financial_breakdown_from_snapshot(
         {"key": "tip", "label": "Borravaló", "amountHuf": amount("tip"), "tone": "income", "items": items(["tip"])},
         {"key": "delay_bonus", "label": "Késedelmi díj", "amountHuf": amount("delay_bonus"), "tone": "income", "items": detail_or_fallback("delay_bonus", ["delay_bonus"])},
         {"key": "compliance_bonus", "label": "Túramegfelelés", "amountHuf": amount("compliance_bonus"), "tone": "income", "items": detail_or_fallback("compliance_bonus", ["compliance_bonus"])},
-        {"key": "address_bonus_kifli", "label": "Szerződésen kívüli bónusz", "amountHuf": amount("address_bonus_kifli"), "tone": "income", "items": items(["address_bonus_kifli"])},
+        {"key": "address_bonus_kifli", "label": ("Cím alapú bónusz" if month >= date(2026,11,1) else "Szerződésen kívüli bónusz"), "amountHuf": amount("address_bonus_kifli"), "tone": "income", "items": items(["address_bonus_kifli"])},
         {
             "key": "loyalty_bonus",
             "label": "Lojalitási bónusz",
@@ -13584,7 +13594,7 @@ def build_financial_breakdown(
         signed_item("tip", "Borravaló", tip),
         signed_item("delay_bonus", "Késedelmi díj", delay),
         signed_item("compliance_bonus", "Túramegfelelés", compliance),
-        signed_item("address_bonus_kifli", "Szerződésen kívüli bónusz", address_bonus_kifli, note="Out_of_contract_Bonus Routes"),
+        signed_item("address_bonus_kifli", ("Cím alapú bónusz" if month >= date(2026,11,1) else "Szerződésen kívüli bónusz"), address_bonus_kifli, note="Out_of_contract_Bonus Routes"),
         signed_item("loyalty_bonus", "Lojalitási bónusz", loyalty),
         signed_item("customer_rating", "Ügyfélelégedettség", customer_rating),
         signed_item("monthly_bonus", "Bónuszok összesen", monthly_bonus),
@@ -13784,7 +13794,7 @@ def build_financial_breakdown(
         {"key": "base", "label": "Alapdíj", "amountHuf": base, "tone": "income", "items": [signed_item("base", "Alapdíj", base)]},
         {"key": "delay_bonus", "label": "Késedelmi díj", "amountHuf": delay, "tone": "income", "items": [signed_item("delay_bonus", "Késedelmi díj", delay)]},
         {"key": "compliance_bonus", "label": "Túramegfelelés", "amountHuf": compliance, "tone": "income", "items": [signed_item("compliance_bonus", "Túramegfelelés", compliance)]},
-        {"key": "address_bonus_kifli", "label": "Szerződésen kívüli bónusz", "amountHuf": address_bonus_kifli, "tone": "income", "items": [signed_item("address_bonus_kifli", "Szerződésen kívüli bónusz", address_bonus_kifli, note="Out_of_contract_Bonus Routes")]},
+        {"key": "address_bonus_kifli", "label": ("Cím alapú bónusz" if month >= date(2026,11,1) else "Szerződésen kívüli bónusz"), "amountHuf": address_bonus_kifli, "tone": "income", "items": [signed_item("address_bonus_kifli", ("Cím alapú bónusz" if month >= date(2026,11,1) else "Szerződésen kívüli bónusz"), address_bonus_kifli, note="Out_of_contract_Bonus Routes")]},
         {"key": "loyalty_bonus", "label": "Lojalitási bónusz", "amountHuf": loyalty, "tone": "income", "items": loyalty_items},
         {"key": "customer_rating", "label": "Ügyfélértékelés", "amountHuf": customer_rating, "tone": "income", "items": customer_rating_items},
         {"key": "kiflis_bonus_malus", "label": "Kiflis levonások / bónuszok", "amountHuf": kiflis_bonus_malus_total, "tone": "info", "items": kiflis_bonus_malus_items},
@@ -24701,7 +24711,11 @@ def workflow_months(
             rolling_month = (rolling_month - timedelta(days=1)).replace(day=1)
 
     months = [month_by_key[key] for key in sorted(month_by_key.keys(), reverse=True)]
-    if configured_month_keys:
+    hub_month_keys=[config["period_start"][:7] for config in own_hub_periods]
+    hub_month_keys.extend(config["period_start"][:7] for config in configs if config.get("source_note")=="Hub snapshot")
+    if hub_month_keys:
+        default_month=max(hub_month_keys)
+    elif configured_month_keys:
         default_month = sorted(configured_month_keys, reverse=True)[0]
     elif preview or privileged_viewer:
         previous_month = (datetime.now(LOCAL_TIMEZONE).date().replace(day=1) - timedelta(days=1)).replace(day=1)
