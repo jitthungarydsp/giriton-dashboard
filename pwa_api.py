@@ -10728,6 +10728,16 @@ def read_mobile_settlement_period_config(month: date) -> dict[str, Any]:
     config = dict(rows[0]) if rows else {}
     if config:
         config["visibility_mode"] = normalize_mobile_visibility_mode(config.get("visibility_mode"))
+    hub_rows=optional_supabase_rows("hub_pwa_finance_period",schema="settlement",
+        params={"period_start":"eq."+month.replace(day=1).isoformat(),"select":"*","limit":"1"},timeout=30)
+    if hub_rows:
+        hub=hub_rows[0]
+        if hub.get("visibility_mode") == "hidden":
+            config={**config,"visibility_mode":"hidden","calculation_mode":"","session_id":""}
+        else:
+            config={**config,"period_start":hub["period_start"],"visibility_mode":hub["visibility_mode"],"updated_at":hub["updated_at"]}
+            if hub["source_mode"] in {"excel","api"}:
+                config.update(calculation_mode="Excel" if hub["source_mode"]=="excel" else "API",session_id="",source_note="Hub snapshot")
     return config
 
 
@@ -10768,6 +10778,19 @@ def list_mobile_settlement_period_configs(limit: int = 24) -> list[dict[str, Any
         session_id = str(config.get("session_id") or "").strip()
         if config_mode in {"API", "Excel"} or session_id:
             result.append(config)
+    hub_rows=optional_supabase_rows("hub_pwa_finance_period",schema="settlement",
+        params={"select":"*","order":"period_start.desc","limit":str(limit)},timeout=30)
+    merged={row["period_start"]:row for row in result}
+    for hub in hub_rows:
+        period=hub["period_start"]
+        if hub["visibility_mode"] == "hidden":
+            merged.pop(period,None)
+        elif hub["source_mode"] in {"excel","api"}:
+            merged[period]={"period_start":period,"calculation_mode":"Excel" if hub["source_mode"]=="excel" else "API",
+                "session_id":"","warehouse_label":"Összes","source_note":"Hub snapshot","visibility_mode":hub["visibility_mode"],"updated_at":hub["updated_at"]}
+        elif period in merged:
+            merged[period]["visibility_mode"]=hub["visibility_mode"]
+    result=sorted(merged.values(),key=lambda row:row["period_start"],reverse=True)[:limit]
     return result
 
 
@@ -10957,6 +10980,17 @@ def mobile_override_amount(overrides: dict[str, dict[str, Any]], key: str) -> in
     return money_int((overrides.get(key) or {}).get("amount_value"))
 
 
+def read_hub_finance_config(courier_id: str, month: date) -> dict[str,Any]:
+    period=month.replace(day=1).isoformat()
+    individual=optional_supabase_rows("hub_pwa_finance_courier",schema="settlement",
+        params={"period_start":"eq."+period,"courier_id":"eq."+str(courier_id),"select":"source_mode,visibility_mode","limit":"1"},timeout=30)
+    if individual:
+        return individual[0]
+    rows=optional_supabase_rows("hub_pwa_finance_period",schema="settlement",
+        params={"period_start":"eq."+period,"select":"source_mode,visibility_mode","limit":"1"},timeout=30)
+    return rows[0] if rows else {}
+
+
 def read_latest_courier_finance_snapshot(
     courier_id: str,
     month: date,
@@ -10967,11 +11001,15 @@ def read_latest_courier_finance_snapshot(
     clean_courier_id = str(courier_id or "").strip()
     if not clean_courier_id:
         return {}
+    hub_config=read_hub_finance_config(clean_courier_id,month)
+    selected_source=hub_config.get("source_mode")
+    source_filter={"source":"eq.hub_finance","calculation_mode":"eq."+("Excel" if selected_source=="excel" else "API")} if selected_source in {"excel","api"} else {"source":"neq.hub_finance"} if selected_source=="devtest" else {}
     snapshots = optional_supabase_rows(
         "courier_finance_snapshot",
         schema="settlement",
         params={
             "select": "*",
+            **source_filter,
             "period_start": f"eq.{month.replace(day=1).isoformat()}",
             "courier_id": f"eq.{clean_courier_id}",
             "order": "version.desc",
@@ -11631,6 +11669,12 @@ def build_financial_breakdown_from_snapshot(
     *,
     include_quality_notes: bool = True,
 ) -> dict[str, Any] | None:
+    if snapshot.get("source") == "hub_finance":
+        from resources.hub_pwa_finance import hub_financial_breakdown
+        saved=snapshot.get("metadata") or {}
+        result=hub_financial_breakdown({"row":saved.get("hub_row"),"sessionId":snapshot.get("session_id"),"fileName":saved.get("file_name")},month.strftime("%Y-%m"),courier_identity(user)[0])
+        result.update(source="settlement.courier_finance_snapshot",snapshotId=snapshot.get("id"),snapshotVersion=snapshot.get("version"))
+        return result
     courier_id, _courier_name = courier_identity(user)
     finance_items = snapshot_item_map(snapshot, "finance")
     if not finance_items:
@@ -13399,16 +13443,12 @@ def build_financial_breakdown(
     snapshot_only: bool = False,
 ) -> dict[str, Any]:
     courier_id, _courier_name = courier_identity(user)
-    from resources.hub_pwa_finance import load_hub_finance, unavailable
-    try:
-        hub = load_hub_finance(load_setting("HUB_FINANCE_URL"),load_setting("SUPABASE_SERVICE_ROLE_KEY"),
-            month.strftime("%Y-%m"),courier_id,requests.get,
-            preview=bool(user.get("_previewedBy") or user.get("_hubFinancePreview") or can_view_financial_amounts(user)))
-    except (ValueError,requests.RequestException) as exc:
-        return unavailable(month.strftime("%Y-%m"),str(exc))
-    hub_phase = (hub or {}).get("hubPhase")
-    if hub is not None and not hub.get("useDevtest"):
-        return hub
+    from resources.hub_pwa_finance import unavailable
+    hub_config=read_hub_finance_config(courier_id,month)
+    hub_phase=hub_config.get("visibility_mode")
+    preview=bool(user.get("_previewedBy") or user.get("_hubFinancePreview") or can_view_financial_amounts(user))
+    if hub_phase == "hidden" and not preview:
+        return unavailable(month.strftime("%Y-%m"),"A havi elszámolás még nincs megnyitva.")
     allow_unpublished = allow_unpublished or is_unrestricted_legacy_settlement_month(month)
     snapshot = read_latest_courier_finance_snapshot(
         courier_id,
@@ -13431,6 +13471,8 @@ def build_financial_breakdown(
         if hub_phase:
             snapshot_breakdown["hubPhase"] = hub_phase
         return snapshot_breakdown
+    if hub_config.get("source_mode") in {"excel","api"}:
+        return unavailable(month.strftime("%Y-%m"),"Ehhez a hónaphoz még nincs publikált Hub snapshot.",hub_phase or "hidden")
     if snapshot_only:
         return {
             "available": False,
@@ -24623,6 +24665,11 @@ def workflow_months(
             "updatedAt": config.get("updated_at"),
         }
 
+    own_hub_periods=optional_supabase_rows("hub_pwa_finance_courier",schema="settlement",
+        params={"courier_id":"eq."+courier_identity(view_user)[0],"visibility_mode":"neq.hidden","select":"period_start,source_mode,visibility_mode,updated_at","order":"period_start.desc","limit":"120"},timeout=30)
+    for config in own_hub_periods:
+        key=config["period_start"][:7]
+        month_by_key[key]={"month":key,"calculationMode":config["source_mode"],"warehouseLabel":"Összes","sessionId":"","visibilityMode":config["visibility_mode"],"updatedAt":config["updated_at"]}
     for month_key in salary_advance_month_options(view_user):
         month_by_key.setdefault(
             month_key,

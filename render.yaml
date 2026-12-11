@@ -13,8 +13,6 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      - key: HUB_FINANCE_URL
-        sync: false
       - key: PWA_SESSION_SECRET
         generateValue: true
   - type: web

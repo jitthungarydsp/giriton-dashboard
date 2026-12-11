@@ -1,7 +1,7 @@
-function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true) {
-  if (row?.source !== 'Excel') return '';
+function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, separateDetails=false) {
+  if (!['Excel','API','DevTest'].includes(row?.source)) return '';
   const amount = value => value == null ? 'Ellenőrizendő' : huf(value);
-  const negative = value => value == null ? null : -Math.abs(Number(value));
+  const negative = value => value == null ? null : Number(value)===0?0:-Math.abs(Number(value));
 
   function table(items) {
     if (!items.length) return '<p>Nincs mentett részletezés.</p>';
@@ -30,10 +30,10 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true) {
       countCard('highlighted_routes','Kiemelt túra',counts.highlighted),
       countCard('express_normal_routes','Express normál',counts.expressNormal),
       countCard('express_highlighted_routes','Express kiemelt',counts.expressHighlighted),
-      ['base', 'Alapdíj', row.baseFeeHuf, moneyItem('Összes alapdíj, levonás előtt, lojalitás nélkül', row.baseFeeHuf)],
-      ['tip', 'Borravaló', row.tipHuf, moneyItem('Havi borravaló', row.tipHuf)],
-      ['delay_bonus', 'Késedelmi díj', row.delayBonusHuf, moneyItem('Késési bónusz', row.delayBonusHuf), row.missingDelayBonus],
-      ['compliance_bonus', 'Túramegfelelés', row.complianceBonusHuf, moneyItem('Túramegfelelési bónusz', row.complianceBonusHuf), row.missingComplianceBonus],
+      ['base', 'Alapdíj', row.baseFeeHuf, usage.breakdowns?.base || moneyItem('Összes alapdíj, levonás előtt, lojalitás nélkül', row.baseFeeHuf)],
+      ['tip', 'Borravaló', row.tipHuf, usage.breakdowns?.tip || moneyItem('Havi borravaló', row.tipHuf)],
+      ['delay_bonus', 'Késedelmi díj', row.delayBonusHuf, usage.breakdowns?.delay_bonus || moneyItem('Késési bónusz', row.delayBonusHuf), row.missingDelayBonus],
+      ['compliance_bonus', 'Túramegfelelés', row.complianceBonusHuf, usage.breakdowns?.compliance_bonus || moneyItem('Túramegfelelési bónusz', row.complianceBonusHuf), row.missingComplianceBonus],
       ['address_bonus_kifli', month >= '2026-11' ? 'Cím alapú bónusz' : 'Szerződésen kívüli bónusz', row.extraBonusHuf, moneyItem('Excelből feltöltött bónusz', row.extraBonusHuf)],
       optionalCard('loyalty_bonus','Lojalitás',row.loyaltyBonusHuf),
       ['customer_rating', 'Ügyfélértékelési bónusz', row.customerRatingBonusHuf, moneyItem('Ügyfélértékelési bónusz', row.customerRatingBonusHuf)],
@@ -60,8 +60,9 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true) {
         const mismatch = kind==='huf' && items.length && value != null && Math.abs(sum-value) > .5;
         const display = kind==='unavailable'||value==null&&kind!=='huf'?'Nincs feltöltött adat':kind==='count'?esc(value):kind==='text'?esc(value):amount(value);
         const content = kind==='unavailable'||kind==='count'&&value==null?'<p>Ehhez a kártyához még nincs feltöltött Hub-adat.</p>':kind==='count'||kind==='text'?'':table(items);
+        if(separateDetails)return `<button type="button" class="daily-finance-card" data-daily-finance-card="${key}" aria-expanded="false"><span>${esc(label)}</span><strong>${value==null?'Nincs adat':display}</strong><small>Részletek megnyitása</small></button><template data-daily-finance-template="${key}"><h4>${esc(label)}</h4>${content}${missing?`<p>${esc(missing)} tétel ellenőrizendő.</p>`:''}</template>`;
         return `<details data-excel-finance-card="${key}"><summary><span>${esc(label)}</span><strong>${display}</strong></summary><div>${content}${missing ? `<p class="hub-excel-finance-warning">${esc(missing)} tétel részlete hiányzik.</p>` : ''}${mismatch ? '<p class="hub-excel-finance-warning">A részletek összege eltér a kártya összegétől.</p>' : ''}</div></details>`;
-      }).join('')}</div>`;
+      }).join('')}</div>${separateDetails?'<section class="daily-finance-breakdown" data-daily-finance-breakdown hidden aria-live="polite"></section>':''}`;
 }
 
 function createHubExcelFinanceCards(panel, {esc, huf}) {

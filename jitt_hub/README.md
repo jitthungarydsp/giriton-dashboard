@@ -68,15 +68,37 @@ majd telepítsd a `render.yaml` fájlban definiált `jitt-hub-invoice` szolgált
   feltöltéseit, illetve havi munkapéldányait tartalmazzák.
 
 
-### Hub elszámolás a PWA-ban
+### Hub snapshot publikálás a PWA-ba
 
-1. Futtasd a `sql/hub_pwa_finance_period.sql` migrációt.
-2. A PWA szolgáltatáson állítsd be a `HUB_FINANCE_URL` változót a Hub HTTPS-címére.
-   Mindkét szolgáltatás ugyanazt a Supabase service role kulcsot használja; a kulcs a böngészőbe nem kerül.
-3. Napi feladatok → elszámolási hónap → PWA havi elszámolás: válaszd ki a havi forrást és fázist.
-   Alapértelmezés: novembertől Hub Excel, korábbi hónapokra DevTest; minden új Hub-fázis rejtett.
-4. Rejtett állapotban a futár nem kap pénzügyi értékeket. Admin előnézet működik.
-   A kapcsolat beállítása nélkül a PWA korábbi működése marad érvényben.
-5. A PWA a Hub tényleges számítását kéri le újra, nem másol import-sessiont és nem ír DevTest snapshotot.
-   Megnyitott elszámolási nézet kétpercenként, illetve az oldalra visszatéréskor frissít.
-   Az éles adatbázis, a forrásválasztás és a futárláthatóság telepítéskor nem változik automatikusan.
+A Hub ugyanabba a három `settlement.courier_finance_snapshot*` táblába ment verziókat,
+amelyeket a DevTest és a PWA már használt. A PWA csak adatbázist olvas; nincs közvetlen Hub-lekérés,
+nem szükséges `HUB_FINANCE_URL`, és a feltöltések nem keverednek a DevTest import-sessionökkel.
+
+Telepítés: futtasd a `sql/hub_pwa_finance_period.sql`, majd a
+`sql/hub_publish_finance_snapshots.sql` migrációt. A meglévő
+`sql/settlement_courier_finance_snapshot.sql` objektumok előfeltételek.
+A migráció önmagában nem publikál és nem küld értesítést.
+
+Napi feladatok → elszámolási hónap → PWA havi elszámolás:
+- Rejtett: csak a rejtést menti, futár nem lát összegeket.
+- Másik fázis: előbb elkészíti az összes futár teljes snapshotját; csak a sikeres,
+  egy tranzakcióban végzett mentés után állítja át a megjelenítést.
+- Hiányos számításnál a publikálás hibával leáll, nem nyitja meg a hónapot.
+- A snapshot tartalmazza az összegeket, darabszámokat, rendszám- és telefonnap-bontásokat,
+  korrekciókat és bónusz/malusz részleteket.
+- Változatlan pénzügyi adatok és részletek mellett nem készül új verzió.
+- Új verziónál az öt havi munkafolyamatlépés újra nyitott lesz, és az előző automatikus TIG
+  érvényét veszti, ahogy a DevTest snapshot-frissítésénél. Lezárt kifizetés nem íródik át.
+- Sikeres Hub-módosítás után háttérfrissítés fut; a Worker ötpercenkénti cronja
+  az adatbázisba más jobok által beírt változásokat is követi, megnyitott oldal nélkül.
+- A PWA a kiválasztott havi forráshoz tartozó legújabb mentett verziót olvassa.
+  Megnyitott oldalon kétpercenként, illetve visszatéréskor tölti újra.
+
+
+Futár státuszok: a futár neve helyben nyitja le a vízszintes kártyarácsot.
+A kiválasztott kártya részletei a rács alatt jelennek meg. A sor Publikálás gombja
+külön futár–hónap beállítást ment a `hub_pwa_finance_courier` táblába;
+ez megelőzi a havi alapbeállítást, és más futár láthatóságát nem módosítja.
+Az egyéni forrásokat a háttérfrissítés is külön követi.
+A korábban futtatott `hub_pwa_finance_period.sql` migrációt futtasd újra az új
+futárszintű tábla felvételéhez, majd futtasd a `hub_publish_finance_snapshots.sql` fájlt.

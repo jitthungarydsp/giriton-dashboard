@@ -1,38 +1,11 @@
-"""Read the Hub's calculation; do not recalculate it or touch DevTest sessions."""
-import base64
+"""Render persisted Hub snapshot rows; no Hub HTTP calls or recalculation."""
 import hashlib
-import hmac
 import json
-import time
-from urllib.parse import urlparse
-
-
-def load_hub_finance(url, secret, month, courier_id, get, *, preview=False):
-    if not url:
-        return None  # Deployment has not enabled the bridge.
-    if urlparse(url).scheme != 'https' or not secret:
-        raise ValueError('A Hub pénzügyi kapcsolat nincs megfelelően beállítva.')
-    expires=int(time.time())+60
-    payload=f'{month}:{courier_id}:{expires}'
-    signature=base64.urlsafe_b64encode(hmac.new(('jitthub-pwa-finance-v1:'+secret).encode(),payload.encode(),hashlib.sha256).digest()).decode().rstrip('=')
-    response=get(url.rstrip('/')+'/api/internal/pwa-finance',params={'month':month,'courier':courier_id},
-        headers={'x-jitt-finance-expires':str(expires),'x-jitt-finance-signature':signature},timeout=60,allow_redirects=False)
-    if response.status_code!=200:
-        raise ValueError('A Hub elszámolási adatai most nem tölthetők be.')
-    result=response.json()
-    phase=result.get('phase','hidden')
-    if phase=='hidden' and not preview:
-        return unavailable(month,'A havi elszámolás még nincs megnyitva.',phase)
-    if result.get('source')=='devtest':
-        return {'useDevtest':True,'hubPhase':phase}
-    breakdown=hub_financial_breakdown(result,month,courier_id)
-    breakdown['hubPhase']=phase
-    return breakdown
 
 
 def unavailable(month,message,phase='hidden'):
     return {'available':False,'month':month,'totalPayableHuf':None,'cards':[],'complaintOptions':[],
-        'source':'hub_live','hubPhase':phase,'message':message}
+        'source':'settlement.courier_finance_snapshot','hubPhase':phase,'message':message}
 
 
 def hub_financial_breakdown(result,month,courier_id):
@@ -46,7 +19,7 @@ def hub_financial_breakdown(result,month,courier_id):
     adjustments=row.get('adjustments') or []
     def negative(value):return -abs(value) if value is not None else None
     def item(key,label,value,note=''):
-        return {'key':key,'label':label,'amountHuf':value,'note':note,'source':'hub_live','unavailable':value is None}
+        return {'key':key,'label':label,'amountHuf':value,'note':note,'source':'settlement.courier_finance_snapshot','unavailable':value is None}
     def adjustment_items(category):
         return [item(category+':'+str(i),r.get('note') or category,r.get('amount'),r.get('date') or '') for i,r in enumerate(adjustments) if r.get('category')==category]
     def usage_items(key,entries):
@@ -63,7 +36,8 @@ def hub_financial_breakdown(result,month,courier_id):
     for key,label,field in [('base','Alapdíj','baseFeeHuf'),('tip','Borravaló','tipHuf'),('delay_bonus','Késedelmi díj','delayBonusHuf'),
         ('compliance_bonus','Túramegfelelés','complianceBonusHuf'),('address_bonus_kifli','Cím alapú bónusz' if month>='2026-11' else 'Szerződésen kívüli bónusz','extraBonusHuf'),
         ('loyalty_bonus','Lojalitás','loyaltyBonusHuf'),('customer_rating','Ügyfélértékelési bónusz','customerRatingBonusHuf'),('payable','Fizetendő','finalAmountHuf')]:
-        card(key,label,row.get(field))
+        detail=(usage.get("breakdowns") or {}).get(key)
+        card(key,label,row.get(field),usage_items(key,detail) if detail is not None else None)
     card('correction_income','Korrekció +',row.get('correctionIncomeHuf',0),adjustment_items('correction_income'))
     card('correction_deduction','Korrekció -',negative(row.get('correctionDeductionHuf',0)),adjustment_items('correction_deduction'))
     card('kiflis_bonus_malus','Kiflis levonások / bónuszok',row.get('importedBonusMalusHuf'))
@@ -78,7 +52,7 @@ def hub_financial_breakdown(result,month,courier_id):
     card('malus','Körmalusz',negative(row.get('malus')),adjustment_items('malus'))
     card('other','Egyéb tételek',(row.get('otherEffectHuf') or 0)-(row.get('correctionIncomeHuf') or 0)+(row.get('correctionDeductionHuf') or 0))
     complete=row.get('finalAmountHuf') is not None
-    return {'available':complete,'month':month,'source':'hub_live','sourceMode':row['source'],
+    return {'available':complete,'month':month,'source':'settlement.courier_finance_snapshot','sourceMode':row['source'],
         'sessionId':result.get('sessionId') or '', 'sourceSheet':result.get('fileName') or 'Hub API',
         'totalPayableHuf':row.get('finalAmountHuf'),'cards':cards,'complaintOptions':[r for c in cards if c['key']!='payable' for r in c['items'] if r['amountHuf'] is not None],
         'hubFingerprint':hashlib.sha256(json.dumps(row,sort_keys=True,ensure_ascii=False).encode()).hexdigest(),
