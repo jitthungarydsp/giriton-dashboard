@@ -4356,11 +4356,12 @@ async function hubFetch(request, env, executionContext) {
       if(courier&&!/^\d+$/.test(courier))return jsonResponse({error:'Érvénytelen futár.'},400);
       if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen hónap.'},400);
       try{
+        let publication=null;
         if(body){
           if(!['hidden','original','settlement_only','settlement_and_tig'].includes(body.phase)||!['excel','api','devtest'].includes(body.source))return jsonResponse({error:'Érvénytelen forrás.'},400);
-          await saveHubFinancePublication(env,month,body.source,body.phase,access.user.username,false,courier);
+          publication=await saveHubFinancePublication(env,month,body.source,body.phase,access.user.username,false,courier);
         }
-        return jsonResponse({month,...await hubPwaFinanceSource(env,month,courier)});
+        return jsonResponse({month,...await hubPwaFinanceSource(env,month,courier),...(publication?{publication}:{})});
       }catch(error){return jsonResponse({error:error.message||'A snapshotok publikálása nem sikerült.'},503);}
     }
 
