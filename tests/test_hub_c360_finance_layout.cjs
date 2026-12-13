@@ -33,6 +33,9 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  const expenseSubtotal=page.locator('[data-finance-subtotal="expense"] strong');
  assert.equal(await incomeSubtotal.innerText(),'20000 Ft');
  assert.equal(await expenseSubtotal.innerText(),'-10000 Ft');
+ const incomePosition=await incomeSubtotal.boundingBox(),expensePosition=await expenseSubtotal.boundingBox();
+ assert(incomePosition.x<expensePosition.x);
+ assert(Math.abs(incomePosition.y-expensePosition.y)<1);
  const detail=page.locator('#daily-finance-detail-dialog');
  await page.locator('[data-daily-finance-card="base"]').click();
  assert.match(await detail.textContent(),/Ford Transit/);
