@@ -1299,7 +1299,7 @@ async function hubFinanceWorkbench(request,env,user){
       if(context.source!==draft.source_mode)throw Error('Az adatforrás megváltozott. Vesd el a munkapéldányt, majd töltsd újra.');
       rows=hubFinanceSnapshotRows({...context,rows:[draft.preview_row]});
     }
-    await hubFinanceRpc(env,'hub_edit_finance_draft',{p_period:month+'-01',p_courier:courier,p_action:body.action,p_actor:user.username,p_revision:body.revision??null,p_base:base,p_source:source,p_item:body.item||null,p_rows:rows,p_phase:body.phase||'hidden'});
+    await hubFinanceRpc(env,'hub_edit_finance_draft',{p_period:month+'-01',p_courier:courier,p_action:body.action,p_actor:(body.action==='publish'?'hub-email:':'')+user.username,p_revision:body.revision??null,p_base:base,p_source:source,p_item:body.item||null,p_rows:rows,p_phase:body.phase||'hidden'});
     draft=await readDraft();
   }
   const defaultMonth=await latestHubExcelMonth(env)||month;
@@ -1342,7 +1342,7 @@ async function saveHubFinancePublication(env,month,source,phase,actor,refresh=fa
   const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/rpc/hub_publish_finance_snapshots',{
     method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,
       'Content-Profile':SETTLEMENT_SCHEMA,'content-type':'application/json'},
-    body:JSON.stringify({p_period:month+'-01',p_source:source,p_phase:phase,p_actor:actor,p_refresh:refresh,p_courier:courier,p_rows:hubFinanceSnapshotRows(result)})});
+    body:JSON.stringify({p_period:month+'-01',p_source:source,p_phase:phase,p_actor:(refresh?'':'hub-email:')+actor,p_refresh:refresh,p_courier:courier,p_rows:hubFinanceSnapshotRows(result)})});
   if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||'A snapshotok mentése sikertelen.');}
   return response.json();
 }
@@ -2340,7 +2340,7 @@ async function courier360ComplaintAction(request,env,user,executionContext) {
   }
   const update={status:({start:'in_progress',respond:'open',close:'closed',reopen:'open'})[action]};
   if(action==='reopen'){update.admin_response=null;update.responded_at=null;update.responded_by=null;}
-  if(action==='respond'||action==='close'){update.admin_response=(action==='close'?`Eredmény: ${{accepted:'Elfogadva',partial:'Részben elfogadva',rejected:'Elutasítva'}[body.decision]}.\n`:'')+responseText;update.responded_at=now;update.responded_by=user.username;}
+  if(action==='respond'||action==='close'){update.admin_response=(action==='close'?`Eredmény: ${{accepted:'Elfogadva',partial:'Részben elfogadva',rejected:'Elutasítva'}[body.decision]}.\n`:'')+responseText;update.responded_at=now;update.responded_by='hub-email:'+user.username;}
   const preparation=`${now} | Ügy ${id} | ${user.username} | Művelet előkészítve: ${action}${responseText?' | '+responseText:''}${row.admin_response?'\nKorábbi válasz megőrizve: '+row.admin_response:''}`;
   if(!await writeNote([oldNote?.note,preparation].filter(Boolean).join('\n\n')))return jsonResponse({error:'Az ügyintézési bejegyzés nem őrizhető meg. Frissítsd az ablakot; az ügy állapota nem változott.'},409);
   const url=new URL(`${supabaseUrl}/rest/v1/peopleforce_complaints`);
@@ -2473,7 +2473,7 @@ async function courier360ClosePayment(request,env,user) {
   // Reuse the existing transactional closure: no independent Hub financial writes.
   const result=await fetch(`${supabaseUrl}/rest/v1/rpc/pwa_close_monthly_payment`,{method:'POST',headers:{
     apikey:supabaseKey,authorization:`Bearer ${supabaseKey}`,'content-profile':SETTLEMENT_SCHEMA,'accept-profile':SETTLEMENT_SCHEMA,'content-type':'application/json',
-  },body:JSON.stringify({p_courier_id:body.courierId,p_period_start:body.month+'-01',p_snapshot_id:body.snapshotId,p_invoice_number:payment.invoiceNumber,p_note:note,p_actor:user.username})});
+  },body:JSON.stringify({p_courier_id:body.courierId,p_period_start:body.month+'-01',p_snapshot_id:body.snapshotId,p_invoice_number:payment.invoiceNumber,p_note:note,p_actor:'hub-email:'+user.username})});
   const payload=await result.json().catch(()=>null);
   if(!result.ok||!payload?.ok)return jsonResponse({error:result.status===409?'Az elszámolás időközben megváltozott. Frissítsd az ablakot.':'A kifizetés lezárása nem sikerült. A meglévő adminisztrátori kifizetési felületen ellenőrizd a feltételeket.'},409);
   return jsonResponse({ok:true,alreadyClosed:Boolean(payload.alreadyClosed)});
@@ -4458,6 +4458,50 @@ async function hubFetch(request, env, executionContext) {
       }
     }
 
+    if(url.pathname==='/api/hub-courier-email'){
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(key(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      if(request.method==='GET'){
+        const id=key(url.searchParams.get('courier'));if(!/^\d{1,12}$/.test(id))return jsonResponse({error:'Hibás futárazonosító.'},422);
+        try{const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+          const [rows,profiles]=await Promise.all([
+            supabaseFetch(source,SETTLEMENT_SCHEMA,'hub_courier_email_outbox',{courier_id:'eq.'+id,select:'id,template_key,state,created_at,finished_at,error_type',order:'created_at.desc',limit:20}),
+            supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+id,select:'email,billing_email',limit:1})]);
+          return jsonResponse({rows,recipient:key(profiles[0]?.email||profiles[0]?.billing_email)});
+        }catch{return jsonResponse({error:'Az e-mail napló nem tölthető be.'},503);}
+      }
+      if(request.method!=='POST'||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérés.'},403);
+      const d=await request.json().catch(()=>null),id=key(d?.courierId),subject=key(d?.subject),body=String(d?.body||'').trim();
+      if(!/^\d{1,12}$/.test(id)||! /^[0-9a-f-]{36}$/i.test(key(d?.batch))||!subject||subject.length>200||/[\r\n]/.test(subject)||!body||body.length>20000)return jsonResponse({error:'Érvényes futár, tárgy és szöveg szükséges.'},422);
+      try{
+        const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+        const [profile]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+id,select:'courier_id,courier_name,email,billing_email',limit:1});
+        if(!profile||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(key(profile.email||profile.billing_email)))return jsonResponse({error:'A futárhoz nincs érvényes e-mail-cím.'},422);
+        const queued=await hubFinanceRpc(env,'hub_enqueue_status_emails',{p_batch:d.batch,p_actor:access.user.username,p_template:'free_text',p_rows:[{courier_id:id,courier_name:key(profile.courier_name),variables:{custom_subject:subject,custom_body:body}}]});
+        return jsonResponse({ok:true,queued});
+      }catch(error){console.error('Hub courier email queue failed',error.name);return jsonResponse({error:'Az e-mail sorba állítása nem sikerült.'},503);}
+    }
+
+    if(url.pathname==='/api/hub-status-email'){
+      if(request.method!=='POST'||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérés.'},403);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(key(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const data=await request.json().catch(()=>null),month=key(data?.month),status=key(data?.status),ids=data?.courierIds;
+      const templates={'Elszámolásra vár':'status_settlement_missing','Elszámolás elfogadásra vár':'status_settlement_acceptance_waiting','Teljesítés-összesítőre vár':'status_tig_missing','Teljesítés-összesítő áttekintésre vár':'status_tig_acceptance_waiting','Számlafeltöltésre vár':'status_invoice_upload_waiting','Számlaellenőrzésre vár':'status_invoice_check_waiting','Reklamáció':'status_complaint_open','Bejelentések':'status_complaint_open','Kifizetésre vár':'status_payment_waiting','Kifizetve':'status_paid','Új fizetés előleg':'status_salary_advance_open','Kifizetésre vár (Fizetés előleg)':'status_payment_waiting','Kifizetve (Fizetés előleg)':'status_paid'};
+      if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||!templates[status]||!Array.isArray(ids)||ids.length<1||ids.length>500||!ids.every(id=>/^\d{1,12}$/.test(id))||new Set(ids).size!==ids.length||! /^[0-9a-f-]{36}$/i.test(key(data.batch)))return jsonResponse({error:'Érvénytelen státusz vagy címzettlista.'},422);
+      try{
+        const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+        const live=await supabaseFetch(source,SETTLEMENT_SCHEMA,'vw_admin_settlement_dashboard_fast',{period_start:'eq.'+month+'-01',courier_id:'in.('+ids.join(',')+')',select:'courier_id,courier_name,dashboard_status_label,payable_huf',limit:500});
+        if(live.length!==ids.length||live.some(row=>key(row.dashboard_status_label)!==status))return jsonResponse({error:'A címzettek státusza időközben változott. Frissítsd a listát.'},409);
+        const profiles=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'in.('+ids.join(',')+')',select:'courier_id,email,billing_email',limit:500});
+        const valid=new Set(profiles.filter(p=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(key(p.email||p.billing_email))).map(p=>key(p.courier_id)));
+        const rows=live.filter(row=>valid.has(key(row.courier_id))).map(row=>({courier_id:key(row.courier_id),courier_name:key(row.courier_name),variables:{month,amount_huf:row.payable_huf==null?'':new Intl.NumberFormat('hu-HU').format(row.payable_huf)+' Ft',status_note:status}}));
+        if(!rows.length)return jsonResponse({error:'A kiválasztott futárokhoz nincs érvényes e-mail-cím.'},422);
+        const queued=await hubFinanceRpc(env,'hub_enqueue_status_emails',{p_batch:data.batch,p_actor:access.user.username,p_template:templates[status],p_rows:rows});
+        return jsonResponse({ok:true,queued,missing:ids.length-rows.length});
+      }catch(error){console.error('Hub status email queue failed',error.name);return jsonResponse({error:'Az e-mailek sorba állítása nem sikerült.'},503);}
+    }
+
     if (url.pathname === '/api/daily-tasks') {
       if (request.method !== 'GET') return jsonResponse({error: 'Csak olvasási kérés támogatott.'}, 405);
       const access = await requireDashboardUser(request, env);
@@ -4901,10 +4945,24 @@ async function hubFetch(request, env, executionContext) {
 
     return env.ASSETS.fetch(request);
 }
+async function wakePendingCourierEmail(env){
+  const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+  const pending=await supabaseFetch(source,SETTLEMENT_SCHEMA,'hub_courier_email_outbox',{state:'eq.pending',select:'id',limit:1});
+  if(!pending.length)return;
+  const target=new URL('/api/health',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
+  if(target.protocol==='http:')target.protocol='https:';
+  await fetch(target,{headers:{accept:'application/json'},signal:AbortSignal.timeout(60000)});
+}
 export default {
-  async scheduled(event,env,ctx){ctx.waitUntil(refreshPublishedHubSnapshots(env));},
+  async scheduled(event,env,ctx){ctx.waitUntil(refreshPublishedHubSnapshots(env));ctx.waitUntil(wakePendingCourierEmail(env).catch(error=>console.error('Courier email wake failed',error.name)));},
   async fetch(request,env,ctx){
     const response=await hubFetch(request,env,ctx);
+    const path=new URL(request.url).pathname;
+    if(request.method==='POST'&&response.ok&&ctx?.waitUntil&&['/api/courier360-complaint','/api/courier360-payment-close','/api/hub-finance-workbench','/api/pwa-finance-source','/api/hub-status-email','/api/hub-courier-email'].includes(path)){
+      const wakeUrl=new URL('/api/health',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
+      if(wakeUrl.protocol==='http:')wakeUrl.protocol='https:';
+      ctx.waitUntil(fetch(wakeUrl,{headers:{accept:'application/json'},signal:AbortSignal.timeout(60000)}).catch(()=>{}));
+    }
     if(request.method!=='GET'&&response.ok&&ctx?.waitUntil&&new URL(request.url).pathname.startsWith('/api/')&&!['/api/hub-finance-workbench','/api/courier360-finance-workflow'].includes(new URL(request.url).pathname))
       ctx.waitUntil(refreshPublishedHubSnapshots(env).catch(error=>console.error('Hub snapshot background refresh',error.message)));
     return response;

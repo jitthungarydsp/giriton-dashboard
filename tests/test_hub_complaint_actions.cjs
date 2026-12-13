@@ -30,7 +30,7 @@ c.fetch=async(url,options)=>{
  assert.equal((await c.courier360ComplaintAction(request(body('close',{response:'OK',decision:'accepted',financeReviewed:true,snapshotId:'stale'})),env,user)).status,409);
  assert.equal((await c.courier360ComplaintAction(request(body('respond',{response:''})),env,user)).status,422);assert.equal(calls.length,0);
  let response=await c.courier360ComplaintAction(request(body('start')),env,user);assert.equal(response.status,200);assert.equal(row.status,'in_progress');assert.equal(row.responded_at,null,'Starting an investigation is not an answer');
- const stale=body('respond',{response:'old request'});await c.courier360ComplaintAction(request(body('respond',{response:'Új válasz'})),env,user);assert.equal(row.admin_response,'Új válasz');assert.equal(row.responded_by,'Admin');
+ const stale=body('respond',{response:'old request'});await c.courier360ComplaintAction(request(body('respond',{response:'Új válasz'})),env,user);assert.equal(row.admin_response,'Új válasz');assert.equal(row.responded_by,'hub-email:Admin');
  const count=calls.length;assert.equal((await c.courier360ComplaintAction(request(stale),env,user)).status,409);assert.equal(calls.length,count);
  response=await c.courier360ComplaintAction(request(body('close',{response:'Javítás külön ellenőrizve.',decision:'accepted',financeReviewed:true})),env,user);
  assert.equal(response.status,200);assert.equal(row.status,'closed');assert.match(row.admin_response,/Elfogadva/);assert.match(note.note,/Korábbi válasz megőrizve: Új válasz/);

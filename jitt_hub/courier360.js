@@ -489,6 +489,7 @@ function c360Finance(p){
     <button type="button" class="panel c360-advance-card" data-c360-advance aria-haspopup="dialog"><span>${advance&&(advance.activeCount||advance.pendingCount||advance.unlinkedCount||advance.remainingHuf>0)?'<i class="c360-advance-light" aria-label="Van nyitott előleg" role="img"></i> ':''}Nyitott fizetési előleg</span><strong>${advance?huf(advance.remainingHuf):esc(unavailable)}</strong>${advance?`<small>Fennmaradó törlesztés · ${advance.pendingCount} elbírálásra váró igény${advance.pendingCount?' · '+huf(advance.pendingHuf):''}${advance.unlinkedCount?' · ütemezés nélküli előleg is van':''}</small>`:''}</button>
     <article class="panel"><span>ÁFA-státusz</span><strong>${esc(details?.vatStatus||unavailable)}</strong></article>
   </div>
+  <p><button class="c360-button" type="button" data-c360-email-open>E-mail küldése</button></p>
   ${currentNote?`<p class="c360-source">${esc(currentNote)}</p>`:''}
   ${active!=='settlement'?`<button type="button" class="c360-button c360-finance-return" data-c360-finance-step="settlement">← Vissza az elszámoláshoz</button><div data-c360-workflow-panel>${c360FinanceWorkflowMarkup(p,active)}</div>`:`<article class="panel c360-hub-excel-finance"><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>`}`;
 }
@@ -1259,6 +1260,10 @@ function renderCourier360(){
       <div class="c360-content">${c360TabContent[courier360State.tab](p)}</div>
       <aside class="c360-profile" id="c360-profile-rail" aria-label="Futárprofil és teljesítés">${c360Profile(p)}</aside>
     </div>
+    <dialog id="c360-email-dialog" class="c360-profile-dialog" aria-labelledby="c360-email-title">
+      <header><h2 id="c360-email-title">E-mail küldése · ${esc(p.courier.name)}</h2><form method="dialog"><button class="c360-button">Bezárás</button></form></header>
+      <form data-c360-email-form><p>Címzett: <strong data-c360-email-recipient>Betöltés…</strong></p><label>Tárgy <input name="subject" maxlength="200" required></label><label>Üzenet <textarea name="body" maxlength="20000" required></textarea></label><p role="status" data-email-result></p><button class="c360-button" type="submit">E-mail sorba állítása</button></form><section><h3>E-mail napló</h3><div data-c360-email-log>Betöltés…</div></section>
+    </dialog>
     <dialog id="c360-status-dialog" class="c360-profile-dialog" aria-labelledby="c360-status-title">
       <header><h2 id="c360-status-title">Elszámolási státusz · ${esc(p.courier.name)}</h2><form method="dialog"><button class="c360-button">Bezárás</button></form></header>
       ${p.periodStart==='2026-11-01'?c360NovemberStatusDialog(p):`<form data-c360-status-form><p>${esc(courier360State.month)} · #${esc(p.courier.id)}</p>
@@ -1567,7 +1572,24 @@ document.addEventListener('change',event=>{
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){c360RefreshLive();c360RefreshPerformance()}});
 
 document.addEventListener('click',event=>{
+  if(event.target.closest('[data-c360-email-open]')){
+    const dialog=$('#c360-email-dialog'),form=dialog.querySelector('[data-c360-email-form]'),log=dialog.querySelector('[data-c360-email-log]');
+    form.reset();form.dataset.batch=crypto.randomUUID();form.querySelector('button').disabled=false;form.querySelector('[data-email-result]').textContent='';log.textContent='Betöltés…';dialog.showModal();
+    api('/api/hub-courier-email?courier='+encodeURIComponent(courier360State.payload.courier.id)).then(result=>{
+      dialog.querySelector('[data-c360-email-recipient]').textContent=result.recipient||'Nincs e-mail-cím';
+      const labels={pending:'Küldésre vár',sending:'Küldés folyamatban',sent:'Szolgáltatónak átadva',uncertain:'Küldés nem igazolt',skipped:'Kihagyva'};
+      log.innerHTML=(result.rows||[]).map(row=>`<p>${esc(c360Date(row.created_at))} · ${esc(row.template_key)} · <strong>${esc(labels[row.state]||row.state)}</strong></p>`).join('')||'<p>Még nincs naplózott Hub-levél.</p>';
+    }).catch(()=>{log.textContent='Az e-mail napló nem tölthető be.';});return;
+  }
   if(event.target.closest('[data-c360-settlement-status]'))$('#c360-status-dialog')?.showModal();
+});
+document.addEventListener('submit',async event=>{
+  if(!event.target.matches('[data-c360-email-form]'))return;
+  event.preventDefault();const form=event.target,p=courier360State.payload;if(!p||!form.reportValidity())return;
+  if(!confirm('A megadott e-mailt a futárnak küldjük. Folytatod?'))return;
+  const button=form.querySelector('button'),status=form.querySelector('[data-email-result]');button.disabled=true;status.textContent='Sorba állítás…';
+  try{const result=await api('/api/hub-courier-email',{method:'POST',body:JSON.stringify({courierId:String(p.courier.id),subject:form.elements.subject.value,body:form.elements.body.value,batch:form.dataset.batch})});status.textContent=result.queued?'Az e-mail sorba állítva.':'Ez a kérés már sorba került.';}
+  catch(error){status.textContent=error.message;button.disabled=false;}
 });
 document.addEventListener('submit',async event=>{
   if(!event.target.matches('[data-c360-november-reset]'))return;

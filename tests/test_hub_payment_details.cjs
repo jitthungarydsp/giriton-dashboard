@@ -37,7 +37,7 @@ const base={courierId:'1234',periodStart:'2026-10-01',profile:{courier_name:'Tes
  assert.equal((await worker.fetch(new Request('https://test/api/courier360-payment-close'),{})).status,405);
  const body={courierId:'1234',month:'2026-10',snapshotId,note:'Kifizetve: 1 277 772 Ft'};
  const request=(value=body,origin='https://test')=>new Request('https://test/api/courier360-payment-close',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(value)});
- let calls=0;c.fetch=async(url,options)=>{calls++;assert.match(url,/rpc\/pwa_close_monthly_payment$/);const value=JSON.parse(options.body);assert.equal(value.p_actor,'Admin');assert.equal(value.p_snapshot_id,snapshotId);assert.equal(value.p_invoice_number,'TESZT-24');return new Response(JSON.stringify({ok:true}));};
+ let calls=0;c.fetch=async(url,options)=>{calls++;assert.match(url,/rpc\/pwa_close_monthly_payment$/);const value=JSON.parse(options.body);assert.equal(value.p_actor,'hub-email:Admin');assert.equal(value.p_snapshot_id,snapshotId);assert.equal(value.p_invoice_number,'TESZT-24');return new Response(JSON.stringify({ok:true}));};
  const payment=c.courier360Payment(base);
  const createdAt='2026-11-18T09:00:00Z';
  c.courier360Data=async()=>new Response(JSON.stringify({payment,financeSnapshot:{createdAt}}));

@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from resources.complaint_assignment_notifications import start_assignment_notifier
 from resources.invoice_admin_notifications import start_invoice_admin_notifier
+from resources.hub_courier_email import start_hub_courier_email_notifier
 from resources.complaint_assignments import AssignmentError, load_profiles as load_complaint_profiles, list_cases as list_assigned_complaints, assign_case as assign_complaint_case, add_note as add_assigned_complaint_note, start_case as start_assigned_complaint
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -21480,6 +21481,7 @@ def disable_push_subscription(
 
 @asynccontextmanager
 async def pwa_lifespan(_app):
+    courier_email_stop = start_hub_courier_email_notifier(supabase_rest)
     assignment_stop = start_assignment_notifier(supabase_rest, legacy_users_provider=load_users)
     invoice_notification_stop, _app.state.invoice_notification_ready = start_invoice_admin_notifier(supabase_rest)
     try:
@@ -21487,6 +21489,7 @@ async def pwa_lifespan(_app):
     finally:
         invoice_notification_stop.set()
         assignment_stop.set()
+        courier_email_stop.set()
 
 
 app = FastAPI(title="Kifli Futár PWA", docs_url=None, redoc_url=None, lifespan=pwa_lifespan)
@@ -25503,7 +25506,7 @@ def admin_close_monthly_payment(
         "POST", "rpc/pwa_close_monthly_payment", schema="settlement",
         payload={"p_courier_id": courier_id, "p_period_start": month.isoformat(),
                  "p_snapshot_id": payload.snapshotId, "p_invoice_number": str(payload.invoiceNumber or "").strip(),
-                 "p_note": note, "p_actor": str(user.get("username") or "admin")},
+                 "p_note": note, "p_actor": "hub-email:" + str(user.get("username") or "admin")},
     )
     if not isinstance(result, dict) or not result.get("ok"):
         raise HTTPException(status_code=409, detail="A lezárás nem igazolható. Frissítsd a Kifizetés fület.")

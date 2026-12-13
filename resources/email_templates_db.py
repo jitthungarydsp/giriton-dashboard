@@ -254,6 +254,8 @@ def send_courier_template_email(
     recipient_email: str = "",
     sent_by: str = "system",
     raise_errors: bool = False,
+    subject_override: str | None = None,
+    body_override: str | None = None,
 ) -> dict[str, Any]:
     recipient = str(recipient_email or courier_email_from_profile(courier_id)).strip()
     subject = ""
@@ -267,6 +269,10 @@ def send_courier_template_email(
             extra=variables or {},
         )
         subject, body = render_template_text(template.get("subject"), template.get("body"), render_variables)
+        if subject_override is not None:
+            subject = summary_document_text(subject_override)
+        if body_override is not None:
+            body = summary_document_text(body_override)
         result = send_custom_email(recipient, subject, body)
         log_email_event(
             courier_id=courier_id,

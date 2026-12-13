@@ -3,7 +3,7 @@ const source=fs.readFileSync('jitt_hub/daily-tasks.js','utf8');
 test('Courier status view shows current status, absent settlement and month-specific finance links',()=>{
  let handler,opened;const filterUi={innerHTML:""},selectUi={innerHTML:""};
  const ctx={dailyStatusFilter:'',dailyTasksPayload:{settlementMonth:'2026-11',statuses:{rows:[{courier_id:9245,courier_name:'Noel',dashboard_status_label:'Elszámolás elfogadására vár'}]},roster:{rows:[{courier_id:9245,courier_name:'Noel'},{courier_id:6909,courier_name:'Ádám'}]}},
- esc:v=>String(v),rekiText:v=>v.toLowerCase(),c360Date:String,document:{addEventListener:(name,fn)=>{if(!handler)handler=fn;},querySelector:selector=>selector==='#daily-status-counts'?filterUi:selectUi},$:()=>({}),closeWorkPanel:()=>{},openCourier360:(id,args)=>opened={id,...args}};
+ esc:v=>String(v),rekiText:v=>v.toLowerCase(),c360Date:String,document:{addEventListener:(name,fn)=>{if(name==='click' && String(fn).includes('[data-daily-status-courier]'))handler=fn;},querySelector:selector=>selector==='#daily-status-counts'?filterUi:selectUi},$:()=>({}),closeWorkPanel:()=>{},openCourier360:(id,args)=>opened={id,...args}};
  vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('function renderDailyCourierStatuses')),ctx);
  const root={innerHTML:'',replaceChildren(){this.innerHTML='';}};
  ctx.renderDailyCourierStatuses(root,'',null);

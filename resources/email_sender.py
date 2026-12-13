@@ -207,6 +207,13 @@ def build_new_bill_message(recipient, username):
 
 
 DEFAULT_EMAIL_TEMPLATES = {
+    "finance_snapshot_updated": {
+        "name": "Elszámolás frissült",
+        "subject": "Elszámolás frissült – {month}",
+        "body": ("Tisztelt Partnerünk!\n\nTájékoztatjuk, hogy az elszámolása frissült és kérjük tekintse át azt, "
+                 "lehetséges, hogy az áttekintés után el kell fogadja azt, csak utána tud továbblépni "
+                 "az elszámolási folyamatban.\n\nKöszönettel:\nJitt Pénzügyi Team"),
+    },
     "new_settlement": {
         "name": "Új elszámolás érkezett",
         "subject": "Új elszámolásod érkezett",
