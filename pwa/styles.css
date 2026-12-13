@@ -1680,3 +1680,43 @@ textarea { min-height: 96px; resize: vertical; }
 .complaint-shift-entry + .complaint-shift-entry { margin-top: 1rem; border-top: 1px solid #dce3da; padding-top: .6rem; }
 .complaint-shift-details .stat-row { gap: .75rem; flex-wrap: wrap; }
 .complaint-shift-details .stat-row strong { overflow-wrap: anywhere; }
+#settlement-content [hidden] { display:none !important; }
+.workflow-step.november-step-done { background:#246039; color:#fff; border-color:#246039; }
+.workflow-step.november-step-done :is(strong,small) { color:#fff; }
+.november-reference { padding:8px 10px; background:var(--canvas); border-radius:8px; overflow-wrap:anywhere; }
+.november-reference strong { display:block; font-variant-numeric:tabular-nums; }
+.november-group { margin:12px 0; padding:0 10px; border:1px solid var(--line); border-radius:12px; }
+.november-group header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; }
+.november-group header h4 { margin:0; color:var(--green-dark); }
+.november-group:nth-of-type(2) header h4 { color:var(--danger); }
+.november-group header button { padding:6px 9px; }
+.november-group header [data-tone="pending"] { background:#a52e32; border-color:#a52e32; color:#fff; }
+.november-group header [data-tone="done"] { background:#e5f3e1; border-color:#8fb08c; color:#275d31; }
+.november-line { border-top:1px solid var(--line); }
+.november-line summary { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; min-height:44px; padding:8px 10px; list-style:none; cursor:pointer; }
+.november-line summary::-webkit-details-marker { display:none; }
+.november-line summary strong { white-space:nowrap; }
+.november-line[open] { display:flex; flex-direction:column; border-radius:8px; overflow:hidden; }
+.november-line[open] summary { background:#246039; color:#fff; order:1; }
+.november-line-details { padding:8px 10px; background:#fff8db; color:#292309; }
+.november-table + .november-table { margin-top:8px; }
+.november-table table { width:100%; border-collapse:collapse; font-size:13px; }
+.november-table th { background:#f5eac0; }
+.november-table :is(td,th) { padding:6px 4px; border-bottom:1px solid #e8dc9c; text-align:left; overflow-wrap:anywhere; }
+.november-table :is(td,th):last-child { text-align:right; padding-right:0; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.november-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:start; }
+.november-invoice-card { min-width:0; padding:8px; border:1px solid var(--line); border-radius:12px; overflow-wrap:anywhere; }
+.november-invoice-card h4 { margin:0 0 8px; }
+.november-guide { background:#edf4e5; border:1px solid #c7d9bb; border-radius:10px; padding:10px; margin:10px 0; }
+.november-guide summary { cursor:pointer; font-weight:750; }
+#november-invoice-status { padding:8px; border-radius:7px; background:var(--canvas); }
+#november-invoice-status[data-tone="retry"], #november-invoice-status[data-tone="pending"] { color:#84282a; background:#ffe7e6; }
+#november-invoice-status[data-tone="approved"] { color:#21522f; background:#dcefd5; }
+#november-invoice-status small { display:block; margin-top:6px; white-space:pre-wrap; }
+#invoice-submit-form.november-invoice-form { grid-template-columns:minmax(0,1fr); margin:0; }
+.november-invoice-form label { min-width:0; }
+.november-invoice-form input { width:100%; min-width:0; }
+#november-complaint fieldset { margin:0 0 9px; padding:8px; }
+#november-complaint .checkbox-line { display:flex; align-items:center; gap:8px; }
+#november-complaint input[type="checkbox"] { width:18px; flex:none; }
+#november-complaint button { margin:4px; padding:5px 9px; }

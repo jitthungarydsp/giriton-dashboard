@@ -25,9 +25,9 @@ from datetime import date, datetime, timedelta, timezone
 from datetime import time as datetime_time
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 from resources.gate_opening import GateOpeningService, GateOpeningError
 from resources.webshop import validate_webshop_product, validate_webshop_items
 from resources.schedule_bulk import normalize_batch, fingerprint as schedule_batch_fingerprint, read_record as read_schedule_batch, create_record as create_schedule_batch
@@ -184,6 +184,7 @@ class PasswordChangeRequest(BaseModel):
 class WorkflowActionRequest(BaseModel):
     month: str
     process: str = ""
+    snapshotId: str = ""
 
 
 class AdminWorkflowActionRequest(BaseModel):
@@ -328,6 +329,7 @@ class ComplaintRequest(BaseModel):
     action: str
     message: str
     process: str = ""
+    categories: list[str] = Field(default_factory=list, max_length=20)
 
 
 class WebshopVariantRequest(BaseModel):
@@ -11684,6 +11686,9 @@ def build_financial_breakdown_from_snapshot(
         saved=snapshot.get("metadata") or {}
         result=hub_financial_breakdown({"row":saved.get("hub_row"),"sessionId":snapshot.get("session_id"),"fileName":saved.get("file_name")},month.strftime("%Y-%m"),courier_identity(user)[0])
         result.update(source="settlement.courier_finance_snapshot",snapshotId=snapshot.get("id"),snapshotVersion=snapshot.get("version"))
+        if month == date(2026, 11, 1):
+            result["hubPublished"] = True
+            result["routeRows"] = ((saved.get("hub_row") or {}).get("usageDetails") or {}).get("routeRows") or []
         return result
     courier_id, _courier_name = courier_identity(user)
     finance_items = snapshot_item_map(snapshot, "finance")
@@ -11907,7 +11912,10 @@ def build_tig_breakdown_from_snapshot(
     seller_name = str(profile.get("company_name") or courier_name or "")
     seller_address = str(profile.get("company_address") or profile.get("address") or "")
     seller_tax = str(profile.get("tax_number") or profile.get("tax_id") or "")
-    document_reference = make_document_reference(courier_id, "tig", month)
+    document_reference = (
+        november_settlement_reference(courier_id, month) if financial_breakdown.get("hubPublished")
+        else make_document_reference(courier_id, "tig", month)
+    )
     return {
         "available": True,
         "month": month.strftime("%Y-%m"),
@@ -13354,7 +13362,10 @@ def build_workflow_tig_breakdown(
     tig["courierName"] = courier_name
     fallback_meta = tig_document_meta(month, courier_id)
     document_meta = {**fallback_meta, **(tig.get("documentMeta") or {})}
-    document_reference = make_document_reference(courier_id, "tig", month)
+    document_reference = (
+        november_settlement_reference(courier_id, month) if financial_breakdown.get("hubPublished")
+        else make_document_reference(courier_id, "tig", month)
+    )
     tig["documentReference"] = document_reference
     tig["buyer"] = {
         "label": "Vevő",
@@ -18891,6 +18902,65 @@ def send_acceptance_email(
         print("Acceptance email failed:", exc)
 
 
+def november_courier_settlement(month: date, process: str = "") -> bool:
+    return month == date(2026, 11, 1) and not process
+
+
+def november_invoice_approved(states: dict[str, dict]) -> bool:
+    note = str((states.get("invoice_check") or {}).get("status_note") or "").casefold()
+    return workflow_done(states, "invoice_check") and "automatikus ellenőrzése sikeres" not in note
+
+
+def november_settlement_reference(courier_id: str, month: date) -> str:
+    digest = hashlib.sha256(f"{courier_id}/{month:%Y%m}".encode()).hexdigest()
+    return f"JITT_{courier_id}_{month:%Y%m}_{int(digest, 16) % 1000000:06}"
+
+
+def november_expense_invoices(courier_id: str, month: date) -> list[dict]:
+    if not re.fullmatch(r"[0-9]{1,12}", courier_id):
+        return []
+    base = load_setting("SUPABASE_URL").rstrip("/")
+    prefix = f"hub-expense-invoices/{month:%Y-%m}/{courier_id}"
+    try:
+        response = requests.post(
+            f"{base}/storage/v1/object/list/hub-invoice-archive",
+            headers=supabase_headers(),
+            json={"prefix": prefix, "limit": 100, "sortBy": {"column": "created_at", "order": "desc"}},
+            timeout=8,
+        )
+        response.raise_for_status()
+        rows = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise HTTPException(502, "A Hub kiadási számlatára nem érhető el.") from exc
+    return [{"name": row["name"].split("--", 1)[1],
+             "downloadUrl": "/api/workflow/november-expense-invoice?" + urlencode({"file": row["name"]})}
+            for row in rows
+            if re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", str(row.get("name") or ""))]
+
+
+@app.get("/api/workflow/november-expense-invoice")
+def download_november_expense_invoice(file: str, giriton_pwa_session: str | None = Cookie(default=None)):
+    user = require_user(giriton_pwa_session)
+    courier_id, _ = courier_identity(user)
+    month = date(2026, 11, 1)
+    if not re.fullmatch(r"[0-9]{1,12}", courier_id) or not re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", file):
+        raise HTTPException(404, "A számla nem található.")
+    require_workflow_month_allowed(user, month)
+    if read_hub_finance_config(courier_id, month).get("visibility_mode") in {None, "hidden", "settlement_only"}:
+        raise HTTPException(404, "A számla még nem érhető el.")
+    base = load_setting("SUPABASE_URL").rstrip("/")
+    try:
+        response = requests.get(f"{base}/storage/v1/object/authenticated/hub-invoice-archive/hub-expense-invoices/2026-11/{courier_id}/{file}",
+                                headers=supabase_headers(), timeout=12)
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        raise HTTPException(404, "A számla nem érhető el.") from exc
+    return Response(content=response.content, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{file.split("--", 1)[1]}"',
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+    })
+
+
 def build_workflow(
     user: dict[str, Any],
     month: date,
@@ -19249,7 +19319,34 @@ def build_workflow(
             complaint["responded_by"] = matching_response.get("uploaded_by") or "admin"
             complaint["responded_at"] = matching_response.get("uploaded_at")
 
+    november_flow = None
+    if november_courier_settlement(month, process_id):
+        courier_id, _ = courier_identity(user)
+        available = bool(financial_breakdown.get("hubPublished") and financial_breakdown.get("available")
+                         and hub_phase not in {None, "hidden"})
+        accepted = settlement_done and tig_done
+        expenses, expense_error = [], ""
+        if available and accepted and hub_phase != "settlement_only":
+            try:
+                expenses = november_expense_invoices(courier_id, month)
+            except HTTPException as exc:
+                expense_error = str(exc.detail)
+        # One stable reference per courier and settlement month, shared across revisions.
+        reference = november_settlement_reference(courier_id, month)
+        check_note = str((states.get("invoice_check") or {}).get("status_note") or "")
+        invoice_approved = november_invoice_approved(states) or workflow_done(states, "invoice_payment")
+        invoice_state = "approved" if invoice_approved else (
+            "retry" if invoice_submit_open and check_note else "pending" if invoice_submit_done else "empty"
+        )
+        november_flow = {
+            "available": available, "reference": reference if available else "",
+            "canAccept": available and hub_phase != "settlement_only" and settlement_acceptance_enabled,
+            "accepted": accepted, "expenseInvoices": expenses, "expenseError": expense_error,
+            "invoiceState": invoice_state, "invoiceNote": check_note,
+            "paymentReady": accepted and bool(expenses) and (invoice_skip or invoice_approved),
+        }
     return {
+        "novemberSettlement": november_flow,
         "month": month.strftime("%Y-%m"),
         "process": process_id,
         "processLabel": workflow_process_label(process_id),
@@ -20651,8 +20748,8 @@ def generate_tig_after_settlement_accept(user: dict[str, Any], month: date, proc
     tip_card = next((card for card in breakdown.get("cards") or [] if card.get("key")=="tip"),None)
     tip_amount = money_int(tip_card.get("amountHuf") if tip_card is not None else (breakdown_items.get("tip") or {}).get("amountHuf"))
     cash_amount = workflow_cash_amount_from_financial_breakdown(breakdown)
-    reference = make_document_reference(courier_id, "tig", month)
     tig_breakdown = build_workflow_tig_breakdown(user, month, breakdown)
+    reference = tig_breakdown.get("documentReference") or make_document_reference(courier_id, "tig", month)
     pdf_bytes = build_tig_pdf(
         {
             "name": courier_name,
@@ -24968,7 +25065,11 @@ def build_admin_monthly_payment(courier_id: str, month: date) -> dict[str, Any]:
     if invoice_number.startswith("Számla "):
         invoice_number = invoice_number[len("Számla "):]
     bank_account = str(closure.get("bank_account_number") or profile.get("bank_account_number") or "")
-    approved = workflow_done(states, "invoice_check") or workflow_done(states, "manual_invoice_skip")
+    check_approved = (
+        november_invoice_approved(states) if november_courier_settlement(month)
+        else workflow_done(states, "invoice_check")
+    )
+    approved = check_approved or workflow_done(states, "manual_invoice_skip")
     blocking = ""
     if not closed:
         if not snapshot or not has_amount:
@@ -25281,6 +25382,10 @@ def recheck_monthly_invoice_for_admin(payload: DashboardInvoiceRecheckRequest,ad
         raise HTTPException(status_code=409, detail="Az ellenőrzéshez nincs elérhető havi Teljesítés-összesítő.")
     require_cash = bool(requirements.get("requiresCashInvoice"))
     selected = read_latest_monthly_invoices(courier_id, month, require_cash)
+    if november_courier_settlement(month):
+        _, status_rows, _ = read_workflow_rows(view_user, month)
+        if workflow_open(status_map(status_rows, ""), "invoice_submit"):
+            raise HTTPException(409, "A javított számla feltöltésre vár.")
     if "transfer" not in selected:
         raise HTTPException(status_code=404, detail="Ehhez a futárhoz és hónaphoz nincs feltöltött elszámolási számla.")
     profile = read_billing_profile(view_user)
@@ -25329,6 +25434,9 @@ def recheck_monthly_invoice_for_admin(payload: DashboardInvoiceRecheckRequest,ad
         note = ("A legújabb számla újraellenőrzése sikeres." if ok else f"Számlaellenőrzési hiba: {errors}")
         note += f" Admin: {actor}. Dokumentumok: {', '.join(item['id'] for item in checked_documents)}"
         upsert_workflow_status(view_user, month, "invoice_check", "done" if ok else "open", note[:1500], "")
+        if not ok and november_courier_settlement(month):
+            upsert_workflow_status(view_user, month, "invoice_submit", "open", "A javított számla feltöltésre vár.", "")
+
     return {"validation": validation, "documents": checked_documents, "workflowUpdated": not paid,
             "paymentClosed": paid, "checkedBy": actor, "checkedAt": datetime.now(timezone.utc).isoformat()}
 
@@ -25361,6 +25469,9 @@ def admin_close_monthly_payment(
         raise HTTPException(status_code=409, detail="A mentett elszámolás megváltozott. Frissítsd a Kifizetés fület.")
     if not payment["canClose"]:
         raise HTTPException(status_code=409, detail=payment["blockingReason"])
+    if november_courier_settlement(month) and not november_expense_invoices(courier_id, month):
+        raise HTTPException(409, "A kifizetés rögzítéséhez céges kiadási PDF szükséges.")
+
     note = str(payload.note or "").strip()
     amount_digits = str(abs(payment["amountHuf"]))
     if not note or amount_digits not in re.sub(r"\D", "", note):
@@ -26419,7 +26530,14 @@ def accept_workflow_document(
     has_tig_breakdown = action == "tig" and bool(tig_breakdown.get("available"))
     if not has_action_document and not has_financial_breakdown and not has_tig_breakdown:
         raise HTTPException(status_code=409, detail="Nincs elfogadható dokumentum ehhez a hónaphoz.")
-    if has_open_complaint(complaints, action) and not complaints_ignored_for_billing(states):
+    november = november_courier_settlement(month, process_id)
+    if november and payload.snapshotId and payload.snapshotId != str(financial_breakdown.get("snapshotId") or ""):
+        raise HTTPException(409, "Az elszámolás megváltozott. Frissítsd az adatokat.")
+    if november and (not financial_breakdown.get("hubPublished") or not financial_breakdown.get("available")):
+        raise HTTPException(409, "Ehhez a hónaphoz még nincs publikált Hub elszámolás.")
+    if (november and any(has_open_complaint(complaints, key) for key in ("settlement", "tig"))) or (
+        not november and has_open_complaint(complaints, action) and not complaints_ignored_for_billing(states)
+    ):
         raise HTTPException(
             status_code=409,
             detail="Nyitott reklamacio mellett nem fogadhato el a dokumentum.",
@@ -26511,6 +26629,22 @@ def accept_workflow_document(
             process_id,
         )
     return {"ok": True, "workflow": build_workflow(user, month, process_id)}
+
+
+@app.post("/api/workflow/november-summary-accept")
+def accept_november_summary(payload: WorkflowActionRequest, giriton_pwa_session: str | None = Cookie(default=None)):
+    if not november_courier_settlement(parse_month(payload.month), normalize_process_id(payload.process)):
+        raise HTTPException(404, "Ismeretlen elszámolási időszak.")
+    if not payload.snapshotId:
+        raise HTTPException(422, "Hiányzik az elszámolási verzió.")
+    user = require_user(giriton_pwa_session)
+    _, statuses, _ = read_workflow_rows(user, date(2026, 11, 1))
+    states = status_map(statuses, "")
+    if not workflow_done(states, "settlement"):
+        accept_workflow_document("settlement", payload, giriton_pwa_session)
+    if not workflow_done(states, "tig"):
+        return accept_workflow_document("tig", payload, giriton_pwa_session)
+    return {"ok": True, "workflow": build_workflow(user, date(2026, 11, 1), "")}
 
 
 @app.post("/api/admin/workflow/{action}/complete")
@@ -26740,7 +26874,19 @@ def create_workflow_complaint(
     courier_id, courier_name = courier_identity(user)
     _documents, _status_rows, complaints = read_workflow_rows(user, month)
     states = status_map(_status_rows, process_id)
-    if payload.action == "settlement" and workflow_done(states, "settlement"):
+    november = november_courier_settlement(month, process_id)
+    if november and payload.action in {"settlement", "tig"}:
+        breakdown = build_financial_breakdown(user, month)
+        if not breakdown.get("hubPublished") or not breakdown.get("available") or breakdown.get("hubPhase") in {None, "hidden", "settlement_only"}:
+            raise HTTPException(409, "Az elszámolás még nincs megnyitva reklamációra.")
+        if workflow_done(states, "settlement") and workflow_done(states, "tig"):
+            raise HTTPException(409, "A teljesítés-összesítőt már elfogadtad.")
+        categories = list(dict.fromkeys(clean_text(value, limit=120) for value in payload.categories))
+        if not categories or not all(categories):
+            raise HTTPException(422, "Válassz legalább egy kategóriát.")
+        topic = "Bevétel" if payload.action == "settlement" else "Kiadás"
+        message = f"{topic} · Érintett kategóriák: {', '.join(categories)}\n\n{message}"[:1800]
+    if not november and payload.action == "settlement" and workflow_done(states, "settlement"):
         raise HTTPException(
             status_code=409,
             detail="Az elszamolast mar elfogadtad, reklamaciot elotte lehet kuldeni.",
@@ -26749,29 +26895,49 @@ def create_workflow_complaint(
         row for row in complaints
         if process_id_from_action_key(str(row.get("document_type") or "")) == process_id
     ]
+    if november and payload.action in {"settlement", "tig"} and any(
+        base_action_key(str(row.get("document_type") or "")) == payload.action for row in complaints
+    ):
+        raise HTTPException(409, "Ehhez a kategóriához már érkezett reklamáció.")
     if has_open_complaint(complaints, payload.action):
         raise HTTPException(
             status_code=409,
             detail="Ehhez a lepeshez mar van nyitott reklamacio. Ujat akkor tudsz kuldeni, ha az admin lezarja az elozo rekordot.",
         )
     deleted_tig_count = 0
-    if payload.action == "settlement":
+    document_type = process_action_key(payload.action, process_id)
+    case_id = None
+    if november and payload.action in {"settlement", "tig"}:
+        previous = supabase_rest("GET", "peopleforce_complaints", params={
+            "courier_id": f"eq.{courier_id}", "document_month": f"eq.{month.isoformat()}",
+            "document_type": f"eq.{document_type}", "select": "id,status",
+            "order": "created_at.desc,id.desc", "limit": "1",
+        })
+        if previous and previous[0]["status"] != "deleted":
+            raise HTTPException(409, "Ehhez a kategóriához már érkezett reklamáció.")
+        predecessor = previous[0]["id"] if previous else ""
+        case_id = str(uuid5(NAMESPACE_URL, f"jitt/complaint/{courier_id}/{month}/{document_type}/{predecessor}"))
+    if payload.action == "settlement" and not november:
         deleted_tig_count = delete_workflow_tig_documents(user, month, process_id)
-    supabase_rest(
+    saved = supabase_rest(
         "POST",
         "peopleforce_complaints",
         payload={
+            **({"id": case_id} if case_id else {}),
             "courier_id": courier_id,
             "courier_name": courier_name,
-            "document_type": process_action_key(payload.action, process_id),
+            "document_type": document_type,
             "document_month": month.isoformat(),
             "message": message,
             "status": "new",
             "created_by": courier_name,
         },
-        prefer="return=representation",
+        prefer="resolution=ignore-duplicates,return=representation" if case_id else "return=representation",
     )
-    upsert_workflow_status(user, month, payload.action, "open", "Új reklamáció érkezett.", process_id)
+    if case_id and not saved:
+        raise HTTPException(409, "Ehhez a kategóriához már érkezett reklamáció.")
+    if not november or not workflow_done(states, payload.action):
+        upsert_workflow_status(user, month, payload.action, "open", "Új reklamáció érkezett.", process_id)
     return {
         "ok": True,
         "deletedTigCount": deleted_tig_count,
@@ -26790,7 +26956,7 @@ def withdraw_workflow_complaint(
         "GET",
         "peopleforce_complaints",
         params={
-            "select": "id,courier_id,document_type,document_month,status",
+            "select": "id,courier_id,document_type,document_month,status,admin_response,responded_at",
             "id": f"eq.{complaint_id}",
             "courier_id": f"eq.{courier_id}",
             "limit": "1",
@@ -26800,7 +26966,7 @@ def withdraw_workflow_complaint(
         raise HTTPException(status_code=404, detail="A reklamáció nem található.")
     row = rows[0]
     status = str(row.get("status") or "").strip().lower()
-    if status in {"deleted", "resolved", "closed"}:
+    if status in {"deleted", "resolved", "closed"} or row.get("admin_response") or row.get("responded_at"):
         raise HTTPException(status_code=409, detail="Ez a reklamáció már nem vonható vissza.")
     try:
         month = date.fromisoformat(str(row.get("document_month") or ""))
@@ -26823,16 +26989,21 @@ def withdraw_workflow_complaint(
     )
     if response_documents:
         raise HTTPException(status_code=409, detail="Erre a reklamációra már érkezett válasz, nem vonható vissza.")
-    supabase_rest(
+    updated = supabase_rest(
         "PATCH",
         "peopleforce_complaints",
         params={
             "id": f"eq.{complaint_id}",
             "courier_id": f"eq.{courier_id}",
+            "status": f"eq.{row['status']}",
+            "admin_response": "is.null" if row.get("admin_response") is None else "eq." + row["admin_response"],
+            "responded_at": "is.null",
         },
         payload={"status": "deleted"},
-        prefer="return=minimal",
+        prefer="return=representation",
     )
+    if not updated:
+        raise HTTPException(409, "A reklamáció időközben megváltozott.")
     return {"ok": True, "workflow": build_workflow(user, month, process_id)}
 
 
@@ -27009,6 +27180,7 @@ async def submit_invoice(
     month_value = parse_month(month)
     require_workflow_month_allowed(user, month_value)
     process_id = normalize_process_id(process)
+    november = november_courier_settlement(month_value, process_id)
     require_prerequisite(user, month_value, "invoice_submit", process_id)
     courier_id, courier_name = courier_identity(user)
     billing_profile = read_billing_profile(user)
@@ -27031,6 +27203,11 @@ async def submit_invoice(
     kp_only_invoice_process = is_kp_invoice_process(process_id)
     expected_amount = expected_tig_amount(user, month_value)
     financial_breakdown = build_financial_breakdown(user, month_value, allow_unpublished=kp_only_invoice_process)
+    if november and not workflow_done(states, "settlement"):
+        raise HTTPException(409, "Előbb fogadd el a teljesítés-összesítőt.")
+    if november and (not financial_breakdown.get("hubPublished") or not financial_breakdown.get("available")
+                     or financial_breakdown.get("hubPhase") in {None, "hidden", "settlement_only"}):
+        raise HTTPException(409, "Ehhez a hónaphoz még nincs publikált Hub elszámolás.")
     tig_breakdown = (
         build_kp_invoice_tig_breakdown(user, month_value)
         if kp_only_invoice_process
@@ -27124,6 +27301,10 @@ async def submit_invoice(
             expected_seller_address=billing_profile["company_address"],
         )
     result = apply_invoice_validation_override(result, override_enabled)
+    if november and not result["ok"]:
+        errors = " | ".join(f"{check.get('title')}: {check.get('detail')}" for check in result.get("checks", []) if check.get("status") == "error")
+        upsert_workflow_status(user, month_value, "invoice_check", "open", ("Sikertelen számlaellenőrzés: " + errors)[:1500], process_id)
+        return {"stored": False, "validation": result, "workflow": build_workflow(user, month_value, process_id)}
     main_gross_amount = money_int((main_result if cash_content else result).get("parsed", {}).get("grossTotal"))
     cash_gross_amount = money_int((cash_result if cash_content else {}).get("parsed", {}).get("grossTotal"))
     main_payment_type = "KP" if kp_only_invoice_process else "Átutalás"
@@ -27171,13 +27352,20 @@ async def submit_invoice(
         }
         for document in upload_documents
     ]
-    supabase_rest(
+    if november:
+        previous = next((str(row["id"]) for row in _documents
+                         if row.get("document_type") == "invoice" and document_belongs_to_process(row, "")), "")
+        for index, document in enumerate(document_payloads):
+            document["id"] = str(uuid5(NAMESPACE_URL, f"jitt/invoice/{courier_id}/{month_value}/{previous}/{index}"))
+    saved = supabase_rest(
         "POST",
         "peopleforce_documents",
         payload=document_payloads if len(document_payloads) > 1 else document_payloads[0],
-        prefer="return=representation",
+        prefer="resolution=ignore-duplicates,return=representation" if november else "return=representation",
         timeout=60,
     )
+    if november and not saved:
+        raise HTTPException(409, "Ehhez az elszámoláshoz már érkezett számla.")
     stored_count = len(document_payloads)
     stored_label = "A két számla" if stored_count == 2 else "A számla"
     upsert_workflow_status(user, month_value, "invoice_submit", "done", f"{stored_label} feltöltve és eltárolva.", process_id)
@@ -27194,7 +27382,8 @@ async def submit_invoice(
         sent_by="pwa",
     )
     if result["ok"]:
-        upsert_workflow_status(user, month_value, "invoice_check", "done", f"{stored_label} automatikus ellenőrzése sikeres.", process_id)
+        upsert_workflow_status(user, month_value, "invoice_check", "open" if november else "done",
+                               "A számla feltöltése sikeres. Jóváhagyás szükséges." if november else f"{stored_label} automatikus ellenőrzése sikeres.", process_id)
     else:
         error_details = [
             f"{check.get('title')}: {check.get('detail')}"

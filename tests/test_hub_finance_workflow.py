@@ -86,6 +86,20 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
   self.assertTrue(result['validation']['ok'])
   request,actor=self.api['recheck_monthly_invoice_for_admin'].call_args.args
   self.assertEqual((request.courierId,request.month),('6909','2026-11'));self.assertEqual(actor['username'],'Hub admin')
+ async def test_november_rejection_reopens_upload_and_records_reason(self):
+  self.api['workflow_done'].side_effect=lambda states,step: step=='invoice_submit'
+  save=Mock()
+  self.api['upsert_workflow_status']=save
+  with self.assertRaises(HTTPException) as exc:
+   await execute_workflow(self.envelope('reject_invoice',note=' '),None,self.api)
+  self.assertEqual(exc.exception.status_code,422)
+  save.assert_not_called()
+  result=await execute_workflow(self.envelope('reject_invoice',note=' Javítsd a számlaszámot. '),None,self.api)
+  self.assertTrue(result['ok'])
+  self.assertEqual([x.args[2:] for x in save.call_args_list],[
+   ('invoice_check','open','Javítás szükséges: Javítsd a számlaszámot.',''),
+   ('invoice_submit','open','A javított számla feltöltésre vár.',''),
+  ])
  async def test_pdf_reuses_courier_generator_without_mutations_and_rejects_stale_snapshot(self):
   self.closed=[{'courier_id':'6909'}]
   result=await execute_workflow(self.envelope('tig_pdf'),None,self.api)

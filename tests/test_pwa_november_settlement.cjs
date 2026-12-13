@@ -1,0 +1,85 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const runtime = process.env.HUB_PLAYWRIGHT_RUNTIME || path.join(require('node:os').homedir(),
+  '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+
+test('November PWA sends multi-category complaints and unlocks payment after both invoices', async () => {
+  const {chromium} = require(runtime);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  try {
+    const page = await browser.newPage({viewport:{width:320,height:820}});
+    const html = fs.readFileSync('pwa/index.html','utf8');
+    const start = html.indexOf('<ol id="workflow-steps"');
+    const end = html.indexOf('<p id="workflow-updated-at"',start);
+    await page.setContent('<div id="settlement-content">' + html.slice(start,end) + '</div>');
+    await page.addStyleTag({path:'pwa/styles.css'});
+    await page.addScriptTag({content:`
+      const $ = sel => document.querySelector(sel);
+      const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"','&quot;');
+      const formatHuf = value => value + ' Ft';
+      const renderTigBreakdown = () => '<p>Számlázási adatok</p>';
+      const renderInvoiceRequirements = () => {};
+      const showWorkflowMessage = () => {};
+      const state = {workflow: {
+        month:'2026-11',
+        novemberSettlement:{available:true,reference:'JITT_42_202611_123456',canAccept:true,accepted:false,invoiceState:'empty'},
+        financialBreakdown:{snapshotId:'s1',cards:[
+          {key:'base',label:'Alapdíj',amountHuf:9500,items:[{label:'City',amountHuf:9500}]},
+          {key:'tip',label:'Borravaló',amountHuf:200,items:[]},
+          {key:'vehicle_fee',label:'Autóhasználat',amountHuf:-300,items:[]}
+        ]}, complaints:{settlement:[],tig:[]}
+      }};
+      window.requests = [];
+      const renderWorkflow = () => renderNovemberSettlement(state.workflow);
+      async function api(url, opts) {
+        const payload = opts.body ? JSON.parse(opts.body) : null;
+        requests.push({url,payload});
+        const workflow = structuredClone(state.workflow);
+        if (url.endsWith('withdraw')) workflow.complaints.settlement = [];
+        else if (url.endsWith('november-summary-accept')) workflow.novemberSettlement.accepted = true;
+        else workflow.complaints.settlement = [{id:'case-1',message:payload.message,status:'new'}];
+        return {workflow};
+      }`});
+    await page.addScriptTag({path:'pwa/november-settlement.js'});
+    await page.evaluate(() => renderWorkflow());
+    await page.getByText('JITT_42_202611_123456').waitFor();
+    await page.locator('.november-line summary').first().click();
+    const card = page.locator('.november-line[open]').first();
+    assert((await card.locator('table').boundingBox()).y < (await card.locator('summary').boundingBox()).y);
+    await page.locator('[data-november-case="settlement"]').click();
+    const complaint = page.locator('#november-complaint');
+    await complaint.getByRole('checkbox').nth(0).check();
+    await complaint.getByRole('checkbox').nth(1).check();
+    await complaint.locator('textarea').fill('Ellenőrzést kérek.');
+    await complaint.locator('[type="submit"]').click();
+    await page.locator('[data-november-case][data-tone="pending"]').waitFor();
+    assert(await page.locator('[data-november-accept]').isDisabled());
+    assert.equal((await page.evaluate(() => requests[0].payload.categories)).length, 2);
+    await page.locator('[data-november-case="settlement"]').click();
+    await complaint.locator('[data-november-withdraw]').click();
+    await page.locator('[data-november-accept]').click();
+    await page.locator('#november-invoices').waitFor();
+    assert.equal(await page.locator('.november-step-done').count(), 1);
+    assert.equal((await page.evaluate(() => requests.at(-1).payload.snapshotId)), 's1');
+    assert(await page.locator('#invoice-submit-form').isVisible());
+    await page.evaluate(() => {
+      Object.assign(state.workflow.novemberSettlement,{invoiceState:'approved',paymentReady:false});
+      renderWorkflow();
+    });
+    assert(await page.locator('#invoice-submit-form').isHidden());
+    assert(await page.locator('#november-payment').isHidden());
+    await page.evaluate(() => {
+      Object.assign(state.workflow.novemberSettlement, {paymentReady:true,expenseInvoices:[{name:'kiadas.pdf',downloadUrl:'/api/workflow/file'}]});
+      renderWorkflow();
+    });
+    await page.locator('#november-payment').waitFor();
+    assert(await page.getByRole('link',{name:'kiadas.pdf'}).isVisible());
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.evaluate(() => resetNovemberSettlement());
+    assert(await page.locator('#invoice-submit-panel #invoice-submit-form').count() === 1);
+  } finally {
+    await browser.close();
+  }
+});

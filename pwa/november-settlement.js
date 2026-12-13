@@ -1,0 +1,216 @@
+const novemberExpenseKeys = new Set(["vehicle_fee", "device_fee", "malus", "salary_advance", "reserve", "insurance_fee", "correction_deduction", "atm_effect"]);
+const novemberDuplicateKeys = new Set(["payable", "bonus_malus", "reserve_status", "previous_excel_balance"]);
+const novemberRouteFields = {base: "baseFeeHuf", tip: "tipHuf", delay_bonus: "delayBonusHuf", compliance_bonus: "complianceBonusHuf"};
+
+function resetNovemberSettlement() {
+  for (const id of ["#november-summary", "#november-invoices", "#november-payment"]) $(id).hidden = true;
+  const form = $("#invoice-submit-form");
+  if (form.parentElement.id === "november-invoice-form-slot") {
+    $("#legacy-invoice-form-slot").after(form);
+    form.classList.remove("november-invoice-form");
+    form.hidden = false;
+    $("#tig-reference").value = "";
+    $("#tig-reference").readOnly = false;
+  }
+}
+
+function novemberCards(workflow, expense) {
+  return (workflow.financialBreakdown?.cards || []).filter(card => {
+    if (novemberDuplicateKeys.has(card.key) || card.amountKind === "count") return false;
+    if (["kiflis_bonus_malus", "other", "atm_effect"].includes(card.key)) {
+      if (!Number(card.amountHuf)) return false;
+      return (Number(card.amountHuf) < 0) === expense;
+    }
+    return novemberExpenseKeys.has(card.key) === expense;
+  });
+}
+
+function novemberCase(workflow, action) {
+  return (workflow.complaints?.[action] || []).find(item => item.status !== "deleted");
+}
+
+function novemberCaseAnswered(item) {
+  return Boolean(item?.admin_response || item?.responded_at || ["resolved", "closed"].includes(item?.status));
+}
+
+function novemberTable(headers, rows) {
+  return `<div class="november-table"><table><thead><tr>${headers.map(label => `<th scope="col">${escapeHtml(label)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(row => `<tr>${row.map(value => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+function novemberCard(card, routeRows) {
+  const title = card.key === "base" ? "Túraalap" : card.label;
+  const value = card.amountHuf == null ? "Nincs adat" : formatHuf(card.amountHuf);
+  const field = novemberRouteFields[card.key];
+  const routeDetails = field ? routeRows.filter(row => row[field] != null) : [];
+  const table = routeDetails.length ? novemberTable(["Nap", "Túra és jármű", "Összeg"], routeDetails.map(row => [
+    row.day, [row.routeId, row.warehouse, row.routeType, row.vehiclePlate].filter(Boolean).join(" · "), formatHuf(row[field]),
+  ])) : "";
+  const manual = (card.items || []).filter(item => item.amountHuf != null);
+  const detail = manual.length ? novemberTable(["Tétel", "Összeg"], manual.map(item => [
+    [item.label, item.note].filter(Boolean).join(" · "), formatHuf(item.amountHuf),
+  ])) : "";
+  return `<details class="november-line"><summary><span>${escapeHtml(title)}</span><strong>${escapeHtml(value)}</strong></summary>
+    <div class="november-line-details">${table}${detail || (!table ? "<p>Nincs külön tételes bontás.</p>" : "")}</div></details>`;
+}
+
+function novemberGroup(workflow, expense) {
+  const action = expense ? "tig" : "settlement";
+  const item = novemberCase(workflow, action);
+  const heading = expense ? "Kiadás" : "Bevétel";
+  const answered = novemberCaseAnswered(item);
+  const label = answered ? "Megválaszolva" : item ? "Reklamálva" : "Reklamáció";
+  const cards = novemberCards(workflow, expense);
+  return `<section class="november-group"><header><h4>${heading}</h4>
+    ${item || (workflow.novemberSettlement.canAccept && !workflow.viewerReadOnly) ? `<button type="button" class="secondary" data-november-case="${action}"
+      data-tone="${answered ? "done" : item ? "pending" : ""}" aria-label="${label} · ${heading}">${label}</button>` : ""}</header>
+    ${cards.map(card => novemberCard(card, workflow.financialBreakdown.routeRows || [])).join("") || "<p>Nincs megjeleníthető tétel.</p>"}</section>`;
+}
+
+function renderNovemberSettlement(workflow) {
+  const config = workflow.novemberSettlement;
+  const ready = config.available && config.accepted;
+  const paid = workflow.states?.invoice_payment?.status === "done";
+  const payment = paid || config.paymentReady;
+  const skip = workflow.efoInvoiceSkip || workflow.manualInvoiceSkip;
+  const steps = [
+    ["Teljesítés-összesítő", ready, !ready && config.available],
+    ["Számlakezelés", ready && payment, ready && !payment],
+    ["Kifizetés", paid, ready && payment && !paid],
+  ];
+  $("#workflow-steps").innerHTML = steps.map(([title, done, active], index) =>
+    `<li class="workflow-step ${done ? "november-step-done" : ""}" ${active ? 'aria-current="step"' : ""}><span class="workflow-step-index">${done ? "✓" : index+1}</span><div><strong>${title}</strong><small>${done ? "Kész" : active ? "Aktív" : "Zárolva"}</small></div></li>`).join("");
+
+  for (const id of ["#settlement-panel", "#tig-panel", "#invoice-submit-panel", "#invoice-check-panel", "#invoice-payment-panel", "#workflow-admin-actions"]) {
+    $(id).classList.add("hidden");
+  }
+  const summary = $("#november-summary");
+  summary.hidden = ready;
+  const blocked = ["settlement","tig"].some(action => {
+    const item = novemberCase(workflow, action);
+    return item && !novemberCaseAnswered(item);
+  });
+  summary.innerHTML = `<h3>Teljesítés-összesítő</h3>${config.available ? `
+    <p class="november-reference">Elszámolás azonosítója <strong>${escapeHtml(config.reference)}</strong></p>
+    ${novemberGroup(workflow, false)}${novemberGroup(workflow, true)}
+    ${config.canAccept && !workflow.viewerReadOnly ? `<button type="button" class="primary full-width" data-november-accept ${blocked ? "disabled" : ""}>Elfogadom a teljesítés-összesítőt</button>` : ""}
+    ${blocked ? "<p class='notice'>Az elfogadáshoz várd meg a reklamáció megválaszolását, vagy vond vissza.</p>" : ""}
+  ` : `<p class="notice">${escapeHtml(workflow.financialBreakdown?.message || "A novemberi elszámolás még nincs publikálva.")}</p>`}`;
+
+  $("#november-invoices").hidden = !ready;
+  $("#november-payment").hidden = !ready || !payment;
+  $("#november-payment").innerHTML = `<h3>Kifizetés</h3><p role="status">${paid ? "A kifizetés lezárult." : "Kifizetésre vár."}</p>`;
+
+  const guide = $("#november-invoice-guide");
+  guide.innerHTML = workflow.tigBreakdown?.available ? renderTigBreakdown(workflow.tigBreakdown) :
+    "<p>A számlázási adatok még nem érhetők el.</p>";
+  const form = $("#invoice-submit-form");
+  if (form.parentElement.id !== "november-invoice-form-slot") $("#november-invoice-form-slot").append(form);
+  form.classList.add("november-invoice-form");
+  form.hidden = !ready || skip || workflow.viewerReadOnly || !config.canAccept || !["empty", "retry"].includes(config.invoiceState);
+  for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden;
+  renderInvoiceRequirements(form.hidden);
+  $("#invoice-submit-file-label").textContent = "Számlafájl feltöltése";
+  $("#tig-reference").value = config.reference;
+  $("#tig-reference").readOnly = true;
+  const status = $("#november-invoice-status");
+  status.dataset.tone = config.invoiceState;
+  const labels = {empty:"Feltöltésre vár", retry:"Javítás szükséges", pending:"A számla feltöltése sikeres. Jóváhagyás szükséges.", approved:"Sikeres számlaellenőrzés"};
+  status.textContent = skip ? "A futár számlája nem szükséges." : labels[config.invoiceState] || labels.empty;
+  if (config.invoiceState === "retry" && config.invoiceNote) {
+    const note = document.createElement("small");
+    note.textContent = config.invoiceNote;
+    status.append(note);
+  }
+  const docs = config.expenseInvoices || [];
+  $("#november-expense-invoice").innerHTML = docs.length ? docs.map(doc =>
+    `<a class="download-link" href="${escapeHtml(doc.downloadUrl)}">${escapeHtml(doc.name)}</a>`).join("") :
+    `<p>${escapeHtml(config.expenseError || "Céges feltöltésre vár a Hubból.")}</p>`;
+}
+
+function openNovemberCase(action) {
+  const workflow = state.workflow;
+  const dialog = $("#november-complaint");
+  const body = $("#november-complaint-body");
+  const item = novemberCase(workflow, action);
+  const expense = action === "tig";
+  const title = expense ? "Kiadás" : "Bevétel";
+  $("#november-complaint-title").textContent = title + " · Reklamáció";
+  $("#november-complaint-status").textContent = "";
+  const close = '<button type="button" class="secondary" data-november-close>Bezárás</button>';
+  const readonly = workflow.viewerReadOnly || workflow.novemberSettlement.accepted;
+  if (item) {
+    body.innerHTML = `<p class="complaint-text">${escapeHtml(item.message)}</p>
+      ${novemberCaseAnswered(item) ? `<h4>Válasz</h4><p class="complaint-text">${escapeHtml(item.admin_response || "Megválaszolva")}</p>` :
+        (!readonly ? '<button type="button" class="secondary" data-november-withdraw>Visszavonás</button>' : "")}${close}`;
+  } else {
+    const categories = [...new Set(novemberCards(workflow, expense).map(card => card.label).concat("Egyéb észrevétel"))];
+    body.innerHTML = `<form data-november-send><fieldset><legend>Érintett kategóriák</legend>${categories.map(label =>
+      `<label class="checkbox-line"><input type="checkbox" name="category" value="${escapeHtml(label)}">${escapeHtml(label)}</label>`).join("")}</fieldset>
+      <label>Mi a probléma?<textarea name="message" rows="4" maxlength="1200" required></textarea></label>
+      <button class="primary" type="submit">Reklamáció elküldése</button>${close}</form>`;
+    body.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      const values = new FormData(event.currentTarget);
+      const categories = values.getAll("category");
+      const message = values.get("message").trim();
+      if (!categories.length || !message) {
+        $("#november-complaint-status").textContent = "Válassz kategóriát, és írd le a problémát.";
+        return;
+      }
+      runNovemberComplaint(dialog, workflow, "/api/workflow/complaints", {month:workflow.month, action, categories, message});
+    };
+  }
+  body.querySelector("[data-november-close]").onclick = () => dialog.close();
+  const withdraw = body.querySelector("[data-november-withdraw]");
+  if (withdraw) withdraw.onclick = () => runNovemberComplaint(dialog, workflow, `/api/workflow/complaints/${encodeURIComponent(item.id)}/withdraw`);
+  if (!dialog.open) dialog.showModal();
+}
+
+async function runNovemberComplaint(dialog, workflow, path, body) {
+  if (dialog.dataset.busy) return;
+  dialog.dataset.busy = "1";
+  for (const button of dialog.querySelectorAll("button")) button.disabled = true;
+  const status = $("#november-complaint-status");
+  status.textContent = body ? "Küldés folyamatban. Várunk a beérkezés visszaigazolására." : "Visszavonás folyamatban…";
+  try {
+    const result = await api(path,{method:"POST",body:body ? JSON.stringify(body) : undefined,silentLoading:true});
+    if (state.workflow === workflow) {
+      state.workflow = result.workflow;
+      renderWorkflow();
+      showWorkflowMessage(body ? "A reklamáció beérkezett a Hubba." : "A reklamációt visszavontad.");
+    }
+    dialog.close();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    delete dialog.dataset.busy;
+    for (const button of dialog.querySelectorAll("button")) button.disabled = false;
+  }
+}
+
+document.addEventListener("cancel", event => {
+  if (event.target.id === "november-complaint" && event.target.dataset.busy) event.preventDefault();
+}, true);
+document.addEventListener("click", async event => {
+  const complaint = event.target.closest("[data-november-case]");
+  if (complaint) {
+    openNovemberCase(complaint.dataset.novemberCase);
+    return;
+  }
+  const accept = event.target.closest("[data-november-accept]");
+  if (!accept || accept.disabled) return;
+  const workflow = state.workflow;
+  accept.disabled = true;
+  try {
+    const result = await api("/api/workflow/november-summary-accept", {method:"POST",body:JSON.stringify({month:workflow.month,snapshotId:workflow.financialBreakdown.snapshotId})});
+    if (state.workflow === workflow) {
+      state.workflow = result.workflow;
+      showWorkflowMessage("");
+      renderWorkflow();
+    }
+  } catch (error) {
+    showWorkflowMessage(error.message, true);
+    accept.disabled = false;
+  }
+});

@@ -1257,7 +1257,7 @@ async function hubFinanceWorkflow(request,env,user){
     if(!file||typeof file.arrayBuffer!=='function'||file.size===0||file.size>10*1024*1024)return jsonResponse({error:'Legfeljebb 10 MB méretű számlát válassz.'},422);
     const bytes=await file.arrayBuffer();data.fileName=file.name;data.fileSha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
   }else data=await request.json();
-  if(!['overview','generate_tig','upload_invoice','recheck_invoice','settlement_preview'].includes(data.action)||!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||''))return jsonResponse({error:'Érvénytelen pénzügyi művelet.'},422);
+  if(!['overview','generate_tig','upload_invoice','recheck_invoice','reject_invoice','settlement_preview'].includes(data.action)||!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||''))return jsonResponse({error:'Érvénytelen pénzügyi művelet.'},422);
   return forwardHubFinanceWorkflow(env,user,data,file);
 }
 async function forwardHubFinanceWorkflow(env,user,data,file=null){
@@ -1303,10 +1303,17 @@ async function hubFinanceWorkbench(request,env,user){
     draft=await readDraft();
   }
   const defaultMonth=await latestHubExcelMonth(env)||month;
-  if(draft)return jsonResponse({row:draft.preview_row,state:'draft',hasChanges:true,revision:draft.revision,source:draft.source_mode,defaultMonth,month,courier});
+  let reference;
+  if(month==='2026-11'){
+    const digits=month.replace('-','');
+    const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(courier+'/'+digits)));
+    const suffix=digest.reduce((value,byte)=>(value*256+byte)%1000000,0);
+    reference=`JITT_${courier}_${digits}_${String(suffix).padStart(6,'0')}`;
+  }
+  if(draft)return jsonResponse({row:draft.preview_row,state:'draft',hasChanges:true,revision:draft.revision,source:draft.source_mode,defaultMonth,month,courier,reference});
   const [snapshot]=await loadLatestFinanceSnapshots(sourceEnv,month+'-01',courier);
-  if(snapshot?.metadata?.hub_row)return jsonResponse({row:snapshot.metadata.hub_row,state:'snapshot',hasChanges:false,revision:null,snapshotId:snapshot.id,defaultMonth,month,courier});
-  const base=await readBase();return jsonResponse({row:base.row,state:'calculation',hasChanges:false,revision:null,defaultMonth,month,courier});
+  if(snapshot?.metadata?.hub_row)return jsonResponse({row:snapshot.metadata.hub_row,state:'snapshot',hasChanges:false,revision:null,snapshotId:snapshot.id,defaultMonth,month,courier,reference});
+  const base=await readBase();return jsonResponse({row:base.row,state:'calculation',hasChanges:false,revision:null,defaultMonth,month,courier,reference});
 }
 
 async function saveHubFinancePublication(env,month,source,phase,actor,refresh=false,courier=null){
@@ -2402,7 +2409,8 @@ function courier360Payment({courierId,periodStart,profile={},snapshot,paymentSou
   if(!snapshot||amount===null)blocking.push('Hiányzik a mentett havi kifizetendő összeg.');
   if(!bankAccount)blocking.push('Hiányzik a kedvezményezett bankszámlaszáma.');
   if(!recipientName)blocking.push('Hiányzik a kedvezményezett neve.');
-  if(check.status!=='done'&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('A számla még nincs jóváhagyva.');
+  const legacyAutoCheck=periodStart==='2026-11-01'&&key(check.status_note).toLowerCase().includes('automatikus ellenőrzése sikeres');
+  if((check.status!=='done'||legacyAutoCheck)&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('A számla még nincs jóváhagyva.');
   if(check.status==='open')blocking.push('A számlaellenőrzés nyitott.');
   if([transfer,cash].some(item=>item.document&&(!item.check||item.check.status!=='done'))&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('Az aktuális számlák jóváhagyása még nincs rögzítve.');
   if(!invoiceNumber)blocking.push('Hiányzik az átutalásos számla sorszáma.');
@@ -2444,6 +2452,13 @@ async function courier360ClosePayment(request,env,user) {
   const drafts=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_finance_draft',{courier_id:'eq.'+body.courierId,period_start:'eq.'+body.month+'-01',select:'id',limit:1});
   if(drafts.length)return jsonResponse({error:'Előbb publikáld vagy vesd el a munkapéldány módosításait.'},409);
   if(!payment.canClose)return jsonResponse({error:payment.blockingReasons.join(' ')},409);
+  if(body.month==='2026-11'){
+    const expenseUrl=new URL('/api/courier360-expense-invoices',request.url);
+    expenseUrl.search=new URLSearchParams({courier:body.courierId,month:body.month});
+    const expenses=await hubExpenseInvoices(new Request(expenseUrl),env);
+    if(!expenses.ok||!(await expenses.json()).files?.length)
+      return jsonResponse({error:'A kifizetés rögzítéséhez céges kiadási PDF szükséges.'},409);
+  }
   const note=key(body.note);
   if(note.length>2000||!note||!note.replace(/\D/g,'').includes(String(Math.abs(payment.amountHuf))))return jsonResponse({error:'A megjegyzés kötelező, és tartalmaznia kell a kifizetendő összeget.'},422);
   const financeEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};

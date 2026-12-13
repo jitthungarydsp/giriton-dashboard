@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v323";
+const APP_VERSION = "v324";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -6521,6 +6521,13 @@ function showOnlyWorkflowPanel(panelId) {
 }
 
 function renderWorkflow() {
+  if (state.workflow?.novemberSettlement) {
+    renderNovemberSettlement(state.workflow);
+    renderDocumentsSection();
+    $("#workflow-updated-at").textContent = `Frissítve: ${new Date(state.workflow.updatedAt).toLocaleString("hu-HU")} · ${APP_VERSION}`;
+    return;
+  }
+  resetNovemberSettlement();
   applyInvoiceValidationOverride();
   renderWorkflowSteps();
   renderAdminWorkflowActions();
@@ -9869,9 +9876,19 @@ $("#invoice-submit-form").addEventListener("submit", async (event) => {
       : "A számla végső ellenőrzése és tárolása folyamatban…"
   );
   try {
-    const payload = await api("/api/invoices/submit", { method: "POST", body: form });
+    const payload = await api("/api/invoices/submit", { method: "POST", body: form, loadingMessage: "A számla feltöltése és ellenőrzése folyamatban…" });
     state.workflow = payload.workflow;
     renderWorkflow();
+    if (state.workflow?.novemberSettlement) {
+      if (payload.stored) {
+        $("#invoice-submit-form").reset();
+        state.checkedInvoiceFile = null;
+        state.checkedInvoiceMonth = null;
+        renderNovemberSettlement(state.workflow);
+      }
+      showWorkflowMessage("");
+      return;
+    }
     renderValidation($("#invoice-submit-result"), payload.validation, payload.stored);
     showWorkflowMessage(
       payload.manualReview

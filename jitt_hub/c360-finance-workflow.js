@@ -26,7 +26,7 @@ function c360FinanceWorkflowMarkup(p,step){
     const validation=courier360State.financeValidation;
     const checks=validation?.context===c360FinanceContext(p)&&validation.snapshotId===data.snapshotId?validation.result?.validation:null;
     const compare=(item={},expected)=>{const actual=item.actualHuf,difference=actual!=null&&expected!=null?actual-expected:null;return {...item,expectedHuf:expected,differenceHuf:difference,result:!item.document?(expected===0?'not_required':'missing'):difference==null?'unknown':Math.abs(difference)<=1?'match':'mismatch'};};
-    return `<article class="panel">${intro}<div class="c360-two">${paymentInvoiceCard(p,'Átutalásos számla',compare(payment.transfer,requirements.transferGrossHuf))}${paymentInvoiceCard(p,'KP-s számla',compare(payment.cash,requirements.requiresCashInvoice?requirements.cashGrossHuf:0))}</div><button type="button" class="c360-button" data-c360-workflow-action="recheck_invoice" ${!ready||!payment.transfer?.document?'disabled':''}>Legújabb számlák ellenőrzése</button>${checks?`<h4>${checks.ok?'Az ellenőrzés sikeres':'Javítandó számlaadatok'}</h4>${c360Table(['Ellenőrzés','Eredmény','Részletek'],(checks.checks||[]).map(r=>[esc(r.title),esc(r.status),esc(r.detail||'')]))}`:''}${status}</article>`;
+    return `<article class="panel">${intro}<div class="c360-two">${paymentInvoiceCard(p,'Átutalásos számla',compare(payment.transfer,requirements.transferGrossHuf))}${paymentInvoiceCard(p,'KP-s számla',compare(payment.cash,requirements.requiresCashInvoice?requirements.cashGrossHuf:0))}</div><button type="button" class="c360-button" data-c360-workflow-action="recheck_invoice" ${!ready||!payment.transfer?.document?'disabled':''}>${p.periodStart==='2026-11-01'?'Ellenőrzés és jóváhagyás':'Legújabb számlák ellenőrzése'}</button>${p.periodStart==='2026-11-01' ? `<form data-c360-invoice-reject><label>Javítás indoka<textarea name="note" required maxlength="1000"></textarea></label><button type="submit" class="c360-button" ${!ready||!payment.transfer?.document?'disabled':''}>Javítást kérek</button>${status}</form>` : ''}${checks?`<h4>${checks.ok?'Az ellenőrzés sikeres':'Javítandó számlaadatok'}</h4>${c360Table(['Ellenőrzés','Eredmény','Részletek'],(checks.checks||[]).map(r=>[esc(r.title),esc(r.status),esc(r.detail||'')]))}`:''}${status}</article>`;
   }
   return `<article class="panel">${intro}<dl class="payment-values">${[['Kifizetendő',payment.amountHuf==null?'—':huf(payment.amountHuf)],['Kedvezményezett',payment.recipientName],['Bankszámlaszám',payment.bankAccount],['Számlaszám',payment.invoiceNumber],['Közlemény',payment.paymentNote],['Rögzítve',payment.closedAt?c360Date(payment.closedAt):'Nincs rögzítve']].map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value||'Nincs megadva')}</dd></div>`).join('')}</dl>${(payment.blockingReasons||[]).length?`<ul>${payment.blockingReasons.map(reason=>`<li>${esc(reason)}</li>`).join('')}</ul>`:''}<form data-c360-payment-record><label>Rögzítés megjegyzése (tartalmazza a kifizetendő összeget)<textarea name="note" required maxlength="2000" ${!ready||!payment.canClose?'disabled':''}></textarea></label><p>A gomb az elvégzett kifizetést rögzíti az elszámolási folyamatban.</p><button type="submit" class="c360-button" ${!ready||!payment.canClose?'disabled':''}>Kifizetés rögzítése</button>${status}</form>${paymentHistory(payment)}</article>`;
 }
@@ -82,7 +82,10 @@ async function c360RunWorkflowAction(action,form,button){
       const file=form.elements.invoice_file.files[0];if(!file||file.size>10*1024*1024)throw Error('Legfeljebb 10 MB méretű számlát válassz.');
       Object.assign(payload,{invoiceMode:form.elements.invoiceMode.value,invoiceNumber:form.elements.invoiceNumber.value,grossAmount:form.elements.grossAmount.value,note:form.elements.note.value});
       const body=new FormData();body.set('payload',JSON.stringify(payload));body.set('invoice_file',file);options={method:'POST',body};
-    }else options={method:'POST',body:JSON.stringify(payload)};
+    }else{
+      if(action==='reject_invoice')payload.note=form.elements.note.value;
+      options={method:'POST',body:JSON.stringify(payload)};
+    }
     const result=action==='record_payment'?await api('/api/courier360-payment-close',{method:'POST',body:JSON.stringify({courierId:payload.courierId,month:payload.month,snapshotId:p.payment.snapshotId,note:form.elements.note.value})}):await api('/api/courier360-finance-workflow',options);
     if(result.validation)courier360State.financeValidation={context:c360FinanceContext(p),snapshotId:payload.snapshotId,result};
     if(courier360State.payload!==p)return;
@@ -162,8 +165,8 @@ document.addEventListener('click',event=>{
   c360RunWorkflowAction(button.dataset.c360WorkflowAction,null,button);
 });
 document.addEventListener('submit',event=>{
-  const form=event.target.closest('[data-c360-invoice-upload],[data-c360-payment-record]');if(!form)return;event.preventDefault();
-  c360RunWorkflowAction(form.matches('[data-c360-invoice-upload]')?'upload_invoice':'record_payment',form,form.querySelector('[type="submit"]'));
+  const form=event.target.closest('[data-c360-invoice-upload],[data-c360-payment-record],[data-c360-invoice-reject]');if(!form)return;event.preventDefault();
+  c360RunWorkflowAction(form.matches('[data-c360-invoice-upload]')?'upload_invoice':form.matches('[data-c360-invoice-reject]')?'reject_invoice':'record_payment',form,form.querySelector('[type="submit"]'));
 });
 window.addEventListener('message',event=>{
   const frame=[...document.querySelectorAll('[data-c360-tig-preview],[data-c360-settlement-preview]')].find(item=>event.source===item.contentWindow);

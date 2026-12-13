@@ -8,7 +8,7 @@
     <link rel="manifest" href="/manifest.webmanifest?v=244" />
     <link rel="icon" href="/icon.svg?v=244" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon.svg?v=244" />
-    <link rel="stylesheet" href="/styles.css?v=310" />
+    <link rel="stylesheet" href="/styles.css?v=324" />
     <link rel="stylesheet" href="/webshop.css?v=277" />
     <link rel="stylesheet" href="/complaint_assignments.css?v=1" />
     <title>Jitt</title>
@@ -138,6 +138,22 @@
 
         <section id="workflow-message" aria-live="polite"></section>
         <ol id="workflow-steps" class="workflow-steps"></ol>
+        <section id="november-summary" class="process-card" hidden></section>
+        <section id="november-invoices" class="process-card" hidden>
+          <h3>Számlakezelés</h3>
+          <details class="november-guide"><summary>Hogyan állítsd ki a számlát?</summary><div id="november-invoice-guide"></div></details>
+          <div class="november-columns">
+            <section id="november-income-invoice" class="november-invoice-card"><h4>Bevételi számla</h4>
+              <p id="november-invoice-status" role="status"></p><div id="november-invoice-form-slot"></div>
+            </section>
+            <section class="november-invoice-card"><h4>Kiadási számla</h4><div id="november-expense-invoice"></div></section>
+          </div>
+        </section>
+        <section id="november-payment" class="process-card" hidden></section>
+        <dialog id="november-complaint" class="quality-inbox-dialog" aria-labelledby="november-complaint-title">
+          <h3 id="november-complaint-title"></h3><div id="november-complaint-body"></div>
+          <p id="november-complaint-status" role="status"></p>
+        </dialog>
         <section id="workflow-admin-actions" class="process-card hidden"></section>
 
         <section id="settlement-panel" class="process-card"></section>
@@ -145,6 +161,7 @@
 
         <section id="invoice-submit-panel" class="process-card">
           <div class="process-title"><span class="step-code">5</span><div><h3>Számlafeltöltés</h3><p>A Teljesítés-összesítő áttekintése után válik aktívvá. A dokumentum mindenképpen beérkezik hozzánk.</p></div></div>
+          <span id="legacy-invoice-form-slot" hidden></span>
           <form id="invoice-submit-form" class="process-form two-column">
             <label>Számla sorszáma<input id="invoice-number" name="invoice_number" placeholder="Pl. BG-2026-16" aria-describedby="invoice-number-help" autocomplete="off" required /><small id="invoice-number-help">A számlán szereplő sorszámot add meg, ne a bankszámlaszámot.</small></label>
             <label><span id="gross-amount-label">Átutalásos számla bruttó összege (Ft)</span><input id="gross-amount" name="gross_amount" type="number" min="1" step="1" required /></label>
@@ -970,6 +987,7 @@
     <script src="/complaint_assignments.js?v=1" defer></script>
     <script src="/settlement-preview.js?v=1" defer></script>
     <script src="/tig-preview.js?v=1" defer></script>
-    <script src="/app.js?v=323" defer></script>
+    <script src="/november-settlement.js?v=1" defer></script>
+    <script src="/app.js?v=324" defer></script>
   </body>
 </html>

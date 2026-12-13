@@ -32,7 +32,7 @@ async def execute_workflow(envelope,invoice_file,api):
     if not re.fullmatch(r'\d{1,12}',courier) or not re.fullmatch(r'20\d{2}-(0[1-9]|1[0-2])',str(data.get('month') or '')):
         raise HTTPException(422,'Hibás futár vagy hónap.')
     action=data.get('action')
-    if action not in {'overview','generate_tig','upload_invoice','recheck_invoice','tig_pdf','settlement_preview','settlement_quality'}:
+    if action not in {'overview','generate_tig','upload_invoice','recheck_invoice','reject_invoice','tig_pdf','settlement_preview','settlement_quality'}:
         raise HTTPException(422,'Ismeretlen pénzügyi művelet.')
     if action in {'overview','settlement_preview','settlement_quality'}:
         return await run_in_threadpool(read_workflow,envelope,api)
@@ -66,6 +66,15 @@ async def execute_workflow(envelope,invoice_file,api):
         if not created and not api['workflow_tig_document_exists'](view,month,''):
             raise HTTPException(409,'A TIG még nem generálható. Ellenőrizd az elszámolást és az elfogadást.')
         return {'ok':True,'message':'TIG elkészült.' if created else 'A TIG már rendelkezésre áll.'}
+    if action=='reject_invoice':
+        if month.isoformat() != "2026-11-01" or not api['workflow_done'](states,'invoice_submit'):
+            raise HTTPException(409,'Nincs javításra visszaküldhető novemberi számla.')
+        reason = str(data.get('note') or '').strip()
+        if not reason or len(reason) > 1000:
+            raise HTTPException(422,'Add meg a javítás indokát.')
+        api['upsert_workflow_status'](view,month,'invoice_check','open','Javítás szükséges: '+reason,'')
+        api['upsert_workflow_status'](view,month,'invoice_submit','open','A javított számla feltöltésre vár.','')
+        return {'ok':True,'message':'Javítás kérve. A futár újra feltöltheti a számláját.'}
     if action=='recheck_invoice':
         return api['recheck_monthly_invoice_for_admin'](api['DashboardInvoiceRecheckRequest'](courierId=courier,month=data['month']),admin)
     api['require_prerequisite'](view,month,'invoice_submit','')

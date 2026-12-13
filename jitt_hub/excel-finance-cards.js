@@ -106,9 +106,11 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
       const upload = kind === 'income'
         ? '<button type="button" class="c360-button" data-c360-finance-step="invoice_submit">Számla feltöltése</button>'
         : '<button type="button" class="c360-button" data-c360-expense-invoices aria-haspopup="dialog">Számla feltöltése</button>';
+      const review = kind === 'income' && month === '2026-11'
+        ? '<button type="button" class="c360-button" data-c360-finance-step="invoice_check">Számla jóváhagyása</button>' : '';
       return {
         body: `<section class="hub-finance-group" data-finance-group="${kind}">
-          <header><h4>${title}</h4>${upload}</header>${entries.map(renderCard).join('')}
+          <header><h4>${title}</h4>${upload}${review}</header>${entries.map(renderCard).join('')}
         </section>`,
         subtotal: `<div class="hub-finance-subtotal" data-finance-subtotal="${kind}">
           <span>${title} összesen</span><strong>${subtotal == null ? 'Nincs adat' : esc(amount(subtotal))}</strong>
