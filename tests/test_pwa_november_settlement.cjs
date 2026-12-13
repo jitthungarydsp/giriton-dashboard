@@ -74,6 +74,13 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     assert.match(await page.locator('#november-summary').innerText(), /Túraalap/);
     assert.equal(await summaryToggle.getAttribute('aria-expanded'), 'true');
     assert(await page.locator('#november-invoices').isVisible());
+    await page.locator('.november-guide > summary').click();
+    const invoiceGuide = page.locator('#november-invoice-guide');
+    assert.match(await invoiceGuide.innerText(), /Bevételi tételek részletezése/);
+    assert.match(await invoiceGuide.innerText(), /Túraalap/);
+    assert.match(await invoiceGuide.innerText(), /Borravaló/);
+    await invoiceGuide.locator('.november-line summary').first().click();
+    assert.match(await invoiceGuide.innerText(), /2026-11-13/);
     await summaryToggle.click();
     assert(await page.locator('#november-summary').isHidden());
     assert.equal((await page.evaluate(() => requests.at(-1).payload.snapshotId)), 's1');
@@ -121,3 +128,4 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     await browser.close();
   }
 });
+

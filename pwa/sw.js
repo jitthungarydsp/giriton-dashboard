@@ -1,5 +1,5 @@
-const CACHE = "jitt-pwa-v329";
-const APP_SHELL = ["/november-settlement.js?v=6", "/settlement-preview.js?v=1", "/tig-preview.js?v=1", "/quality_workspace.js?v=319", "/quality_form_test.js?v=3", "/account_setup.js?v=277", "/complaint_assignments.js?v=1", "/complaint_assignments.css?v=1", "/", "/styles.css?v=326", "/app.js?v=327", "/gate.js?v=277", "/invoice_raw.js?v=277", "/webshop.js?v=277", "/webshop.css?v=277", "/sw.js?v=323", "/manifest.webmanifest?v=277", "/icon.svg?v=277"];
+const CACHE = "jitt-pwa-v330";
+const APP_SHELL = ["/november-settlement.js?v=7", "/settlement-preview.js?v=1", "/tig-preview.js?v=1", "/quality_workspace.js?v=319", "/quality_form_test.js?v=3", "/account_setup.js?v=277", "/complaint_assignments.js?v=1", "/complaint_assignments.css?v=1", "/", "/styles.css?v=327", "/app.js?v=327", "/gate.js?v=277", "/invoice_raw.js?v=277", "/webshop.js?v=277", "/webshop.css?v=277", "/sw.js?v=323", "/manifest.webmanifest?v=277", "/icon.svg?v=277"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)));

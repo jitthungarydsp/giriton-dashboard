@@ -1723,3 +1723,6 @@ textarea { min-height: 96px; resize: vertical; }
 
 .november-summary-toggle { width:100%; text-align:left; font:inherit; cursor:pointer; }
 .november-summary-toggle:focus-visible { outline:3px solid #91bd74; outline-offset:2px; }
+
+.november-invoice-details { margin-top: 20px; }
+.november-invoice-details h4 { margin-bottom: 6px; }
