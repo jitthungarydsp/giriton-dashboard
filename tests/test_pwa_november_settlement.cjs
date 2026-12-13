@@ -26,8 +26,8 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
       const state = {workflow: {
         month:'2026-11',
         novemberSettlement:{available:true,reference:'JITT_42_202611_123456',canAccept:true,accepted:false,invoiceState:'empty'},
-        financialBreakdown:{snapshotId:'s1',cards:[
-          {key:'base',label:'Alapdíj',amountHuf:9500,items:[{label:'City',amountHuf:9500}]},
+        financialBreakdown:{snapshotId:'s1',routeRows:[{day:'2026-11-13',routeId:'1605207',warehouse:'BUD2',routeType:'City',vehiclePlate:'AIGH124',baseFeeHuf:9500}],cards:[
+          {key:'base',label:'Alapdíj',amountHuf:9500,items:[{label:'City összesítés',amountHuf:9500},{label:'Kézi módosítás',amountHuf:500,isManual:true}]},
           {key:'tip',label:'Borravaló',amountHuf:200,items:[]},
           {key:'vehicle_fee',label:'Autóhasználat',amountHuf:-300,items:[]}
         ]}, complaints:{settlement:[],tig:[]}
@@ -49,6 +49,10 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     await page.locator('.november-line summary').first().click();
     const card = page.locator('.november-line[open]').first();
     assert((await card.locator('table').boundingBox()).y < (await card.locator('summary').boundingBox()).y);
+    assert.match(await card.innerText(), /2026-11-13/);
+    assert.match(await card.innerText(), /Kézi módosítás/);
+    assert.doesNotMatch(await card.innerText(), /City összesítés/);
+    assert.match(await page.evaluate(() => novemberCard({key:'base',label:'Alapdíj',amountHuf:9500,items:[{label:'Mentett tétel',amountHuf:9500}]}, [])), /Mentett tétel/);
     await page.locator('[data-november-case="settlement"]').click();
     const complaint = page.locator('#november-complaint');
     await complaint.getByRole('checkbox').nth(0).check();

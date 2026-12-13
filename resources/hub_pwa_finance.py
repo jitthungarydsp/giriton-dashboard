@@ -37,7 +37,7 @@ def hub_financial_breakdown(result,month,courier_id):
                 items=[{**items[0],'amountHuf':value-delta if value is not None else None}]
             elif not items and kind=='huf' and value is not None and value!=delta:
                 items=[item(key,label,value-delta)]
-            items=items+[{**item(str(r.get('id',key)),r['label'],r.get('amount'),r.get('note','')),'quantity':r.get('quantity'),'unit':r.get('unit','')} for r in manual]
+            items=items+[{**item(str(r.get('id',key)),r['label'],r.get('amount'),r.get('note','')),'quantity':r.get('quantity'),'unit':r.get('unit',''),'isManual':True} for r in manual]
         cards.append({'key':key,'label':label,'amountHuf':value,'amountKind':kind,
             'unavailable':value is None,'tone':'total' if key=='payable' else 'info' if kind=='count' else 'income' if (value or 0)>=0 else 'deduction',
             'items':items if items is not None else [item(key,label,value)],'missingCount':missing})

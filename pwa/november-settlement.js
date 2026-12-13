@@ -43,10 +43,12 @@ function novemberCard(card, routeRows) {
   const value = card.amountHuf == null ? "Nincs adat" : formatHuf(card.amountHuf);
   const field = novemberRouteFields[card.key];
   const routeDetails = field ? routeRows.filter(row => row[field] != null) : [];
-  const table = routeDetails.length ? novemberTable(["Nap", "Túra és jármű", "Összeg"], routeDetails.map(row => [
-    row.day, [row.routeId, row.warehouse, row.routeType, row.vehiclePlate].filter(Boolean).join(" · "), formatHuf(row[field]),
-  ])) : "";
-  const manual = (card.items || []).filter(item => item.amountHuf != null);
+  const items = (card.items || []).filter(item => item.amountHuf != null);
+  const table = routeDetails.length ? novemberTable(["Nap", "Túra és jármű", "Összeg"], [
+    ...routeDetails.map(row => [row.day, [row.routeId, row.warehouse, row.routeType, row.vehiclePlate].filter(Boolean).join(" · "), formatHuf(row[field])]),
+    ...items.filter(item => item.isManual).map(item => ["—", ["Kézi tétel", item.label, item.note].filter(Boolean).join(" · "), formatHuf(item.amountHuf)]),
+  ]) : "";
+  const manual = table ? [] : items;
   const detail = manual.length ? novemberTable(["Tétel", "Összeg"], manual.map(item => [
     [item.label, item.note].filter(Boolean).join(" · "), formatHuf(item.amountHuf),
   ])) : "";
