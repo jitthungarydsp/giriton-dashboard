@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const runtime=path.join(require('node:os').homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-test('Courier finance pins summary and submenu and shows selected breakdown in right rail',async()=>{
+const runtime=process.env.HUB_PLAYWRIGHT_RUNTIME||path.join(require('node:os').homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+test('Courier finance pins summary and submenu and opens Excel route details and edits the shared draft in a modal',async()=>{
  const {chromium}=require(runtime),browser=await chromium.launch({channel:'chrome',headless:true});
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -18,13 +18,17 @@ test('Courier finance pins summary and submenu and shows selected breakdown in r
  await page.addScriptTag({content:src.slice(src.indexOf('function c360Finance(p)'),src.indexOf('async function c360LoadFinanceDetails'))});
  await page.addScriptTag({content:src.slice(src.indexOf('let c360FinanceStickyObserver;'))});
  await page.evaluate(()=>{
-  const p={courier:{id:'6909',name:'Teszt Elek'},financeSnapshot:{id:'s1'},payment:{snapshotId:'s1',canClose:true,amountHuf:10000,blockingReasons:[],events:[],recipientName:'Teszt Elek',bankAccount:'12345678-12345678',invoiceNumber:'INV-1',transfer:{document:{id:'inv1',file_name:'szamla.pdf'},expectedHuf:10000,actualHuf:10000,result:'match'}},documents:[],periodStart:'2026-11-01',workflowStates:{settlement:{status:'done'},tig:{status:'done'}},finance:{status:'Elszámolás elfogadására vár'},hubExcelFinanceLoaded:true,hubExcelFinance:{month:'2026-11',courier:'6909',defaultMonth:'2026-11',state:'snapshot',hasChanges:false,revision:null,row:{source:'Excel',courierId:'6909',baseFeeHuf:20000,finalAmountHuf:10000,vehicleUsageFeeHuf:10000,usageDetails:{vehicle:[{label:'ABC123',quantity:2,unit:'túra',amount:-10000}]}}}};
+  const p={courier:{id:'6909',name:'Teszt Elek'},financeSnapshot:{id:'s1'},payment:{snapshotId:'s1',canClose:true,amountHuf:10000,blockingReasons:[],events:[],recipientName:'Teszt Elek',bankAccount:'12345678-12345678',invoiceNumber:'INV-1',transfer:{document:{id:'inv1',file_name:'szamla.pdf'},expectedHuf:10000,actualHuf:10000,result:'match'}},documents:[],periodStart:'2026-11-01',workflowStates:{settlement:{status:'done'},tig:{status:'done'}},finance:{status:'Elszámolás elfogadására vár'},hubExcelFinanceLoaded:true,hubExcelFinance:{month:'2026-11',courier:'6909',defaultMonth:'2026-11',state:'snapshot',hasChanges:false,revision:null,row:{source:'Excel',courierId:'6909',baseFeeHuf:20000,finalAmountHuf:10000,vehicleUsageFeeHuf:10000,usageDetails:{routeRows:[{day:'2026-11-02',warehouse:'BUD1',vehicleFleet:'Saját flottás',vehicleModel:'Ford Transit',vehiclePlate:'ABC123',routeType:'City',routeId:'1620100',baseFeeHuf:20000,tipHuf:400}],vehicle:[{label:'ABC123',quantity:2,unit:'túra',amount:-10000}]}}}};
   courier360State.payload=p;savedRow=structuredClone(p.hubExcelFinance);
   document.querySelector('.c360-content').innerHTML=c360Finance(p);c360ObserveFinanceSticky();
  });
- await page.locator('[data-daily-finance-card="vehicle_fee"]').click();
- assert.match(await page.locator('[data-c360-finance-selected]').textContent(),/ABC123/);
- assert.equal(await page.locator('dialog[open]').count(),0);
+ const detail=page.locator('#daily-finance-detail-dialog');
+ await page.locator('[data-daily-finance-card="base"]').click();
+ assert.match(await detail.textContent(),/Ford Transit/);
+ assert.match(await detail.textContent(),/1620100/);
+ assert.equal(await detail.getByRole('columnheader',{name:'Borravaló'}).count(),1);
+ await page.keyboard.press('Escape');
+ await detail.waitFor({state:'hidden'});
  const left=await page.locator('.c360-hub-excel-finance').boundingBox(),right=await page.locator('.c360-finance-right').boundingBox();assert(right.x>=left.x+left.width);
  await page.evaluate(()=>scrollTo(0,600));await page.waitForTimeout(100);
  const header=await page.locator('.c360-sticky-heading').boundingBox(),summary=await page.locator('.c360-finance-summary').boundingBox(),steps=await page.locator('.c360-finance-steps').boundingBox();
@@ -42,7 +46,11 @@ test('Courier finance pins summary and submenu and shows selected breakdown in r
   if(payload.action==='recheck_invoice')return {validation:{ok:true,checks:[{title:'Összeg',status:'ok',detail:'Egyezik'}]}};
   return {ok:true,message:'Mentve'};
  }async function loadCourier360(){const p=courier360State.payload;delete p.financeWorkflow;document.querySelector('.c360-content').innerHTML=c360Finance(p);await c360LoadFinanceWorkflow(p);}`});
- await page.locator('[data-c360-finance-selected] [name="amount"]').fill('500');await page.locator('[data-c360-finance-selected] [name="note"]').fill('Autó korrekció');await page.locator('[data-c360-finance-selected]').getByRole('button',{name:'Mentés',exact:true}).click();
+ await page.locator('[data-daily-finance-card="vehicle_fee"]').click();
+ assert.match(await detail.textContent(),/ABC123/);
+ await detail.locator('[name="amount"]').fill('500');await detail.locator('[name="note"]').fill('Autó korrekció');await detail.getByRole('button',{name:'Mentés',exact:true}).click();
+ await detail.waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(()=>calls.filter(c=>c.action==='publish').length),0);
  await page.locator('[data-workbench-action="discard"]').waitFor();assert.match(await page.locator('.c360-finance-total').textContent(),/10500/);
  await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));assert.match(await page.locator('.c360-finance-total').textContent(),/10000/);
  await page.locator('[data-workbench-action="recalculate"]').click();await page.locator('[data-workbench-action="discard"]').waitFor();await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));

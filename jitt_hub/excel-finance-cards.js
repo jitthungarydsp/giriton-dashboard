@@ -3,6 +3,25 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
   const amount = value => value == null ? 'Ellenőrizendő' : huf(value);
   const negative = value => value == null ? null : Number(value)===0?0:-Math.abs(Number(value));
 
+  function routeTable(key, routes) {
+    const fields = {base: 'baseFeeHuf', tip: 'tipHuf', delay_bonus: 'delayBonusHuf', compliance_bonus: 'complianceBonusHuf'};
+    if (!fields[key] || !routes?.length) return '';
+    const columns = [
+      ['Nap', 'day'], ['Raktár', 'warehouse'], ['Autó', 'vehicleFleet'], ['Autó típusa', 'vehicleModel'],
+      ['Rendszám', 'vehiclePlate'], ['Túra típusa', 'routeType'], ['Route ID', 'routeId'],
+      ['Túraalap', 'baseFeeHuf', true], ['Borravaló', 'tipHuf', true],
+    ];
+    if (key === 'delay_bonus') columns.push(['Késési bónusz', 'delayBonusHuf', true]);
+    if (key === 'compliance_bonus') columns.push(['Túramegfelelés', 'complianceBonusHuf', true]);
+    const cell = (value, currency) => value == null || value === '' ? '—' : currency ? amount(value) : value;
+    return `<div class="daily-finance-route-scroll" tabindex="0" role="region" aria-label="Túrák tételes bontása">
+      <table class="daily-finance-route-table"><thead><tr>${columns.map(([label, field, currency]) =>
+        `<th scope="col" class="${currency?'money':''} ${field===fields[key]?'active-amount':''}">${label}</th>`).join('')}</tr></thead>
+      <tbody>${routes.map(route => `<tr>${columns.map(([, field, currency]) =>
+        `<td class="${currency?'money':''} ${field===fields[key]?'active-amount':''}">${esc(cell(route[field], currency))}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    </div>`;
+  }
+
   function table(items) {
     if (!items.length) return '<p>Nincs mentett részletezés.</p>';
     return `<table><thead><tr><th>Tétel</th><th>Mennyiség</th><th>Összeg</th></tr></thead><tbody>${items.map(item =>
@@ -65,7 +84,9 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
         const mismatch = kind==='huf' && items.length && value != null && Math.abs(sum-value) > .5;
         const display = kind==='unavailable'||value==null&&kind!=='huf'?'Nincs feltöltött adat':kind==='count'?esc(value):kind==='text'?esc(value):amount(value);
         const content = kind==='unavailable'||kind==='count'&&value==null?'<p>Ehhez a kártyához még nincs feltöltött Hub-adat.</p>':kind==='text'?items.map(item=>`<p>${esc(item.label)} · ${esc(item.note)}</p>`).join(''):table(items);
-        if(separateDetails)return `<button type="button" class="daily-finance-card" data-daily-finance-card="${key}" aria-haspopup="dialog"><span>${esc(label)}</span><strong>${value==null?'Nincs adat':display}</strong><small>Részletek megnyitása</small></button><template data-daily-finance-template="${key}"><h4>${esc(label)}</h4>${content}${missing?`<p>${esc(missing)} tétel ellenőrizendő.</p>`:''}</template>`;
+        const routeDetail=separateDetails?routeTable(key,usage.routeRows):'';
+        const detailContent=routeDetail?routeDetail+(manual.length?`<h5>Hozzáadott tételek</h5>${table(manual)}`:''):content;
+        if(separateDetails)return `<button type="button" class="daily-finance-card" data-daily-finance-card="${key}" aria-haspopup="dialog"><span>${esc(label)}</span><strong>${value==null?'Nincs adat':display}</strong><small>Részletek megnyitása</small></button><template data-daily-finance-template="${key}"><h4>${esc(label)}</h4>${detailContent}${missing?`<p>${esc(missing)} tétel ellenőrizendő.</p>`:''}</template>`;
         return `<details data-excel-finance-card="${key}"><summary><span>${esc(label)}</span><strong>${display}</strong></summary><div>${content}${missing ? `<p class="hub-excel-finance-warning">${esc(missing)} tétel részlete hiányzik.</p>` : ''}${mismatch ? '<p class="hub-excel-finance-warning">A részletek összege eltér a kártya összegétől.</p>' : ''}</div></details>`;
       }).join('')}</div>`;
 }

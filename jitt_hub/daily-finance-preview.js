@@ -26,7 +26,7 @@ function dailyItemForm(root,key){
     event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role="status"]');
     if(form.elements.validTo.value<form.elements.validFrom.value){status.textContent='A záró dátum nem lehet korábbi a kezdő dátumnál.';return;}
     button.disabled=true;status.textContent='Tétel mentése…';
-    try{await dailyWorkbenchAction(root,'add',{key,amount:Number(form.elements.amount.value),note:form.elements.note.value,validFrom:form.elements.validFrom.value,validTo:form.elements.validTo.value});if(!root.matches('[data-c360-hub-excel-finance]'))document.querySelector('#daily-finance-detail-dialog')?.close();root.querySelector('[data-workbench-status]').textContent='Tétel mentve és újraszámolva a munkapéldányban. A futár még a korábbi snapshotot látja.';}
+    try{await dailyWorkbenchAction(root,'add',{key,amount:Number(form.elements.amount.value),note:form.elements.note.value,validFrom:form.elements.validFrom.value,validTo:form.elements.validTo.value});document.querySelector('#daily-finance-detail-dialog')?.close();root.querySelector('[data-workbench-status]').textContent='Tétel mentve és újraszámolva a munkapéldányban. A futár még a korábbi snapshotot látja.';}
     catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   };return form;
 }
@@ -106,7 +106,7 @@ document.addEventListener('click',async event=>{
     return;
   }
   const card=event.target.closest('[data-daily-finance-card]');if(!card)return;
-  const root=card.closest('[data-daily-finance-preview]');if(!root)return;
+  const root=card.closest('[data-daily-finance-preview],[data-c360-hub-excel-finance]');if(!root)return;
   const key=card.dataset.dailyFinanceCard,template=[...root.querySelectorAll('template[data-daily-finance-template]')].find(item=>item.dataset.dailyFinanceTemplate===key);
   if(!template)return;
   let dialog=document.querySelector('#daily-finance-detail-dialog');
@@ -115,11 +115,14 @@ document.addEventListener('click',async event=>{
     dialog.className='c360-profile-dialog daily-finance-detail-dialog';dialog.setAttribute('aria-labelledby','daily-finance-detail-title');
     dialog.innerHTML='<header><h2 id="daily-finance-detail-title"></h2><form method="dialog"><button type="submit" class="c360-button" autofocus>Bezárás</button></form></header><div class="daily-finance-breakdown" data-daily-finance-modal-body></div>';
     document.body.append(dialog);
-    dialog.addEventListener('close',()=>{dialog.originCard?.focus({preventScroll:true});});
+    dialog.addEventListener('close',()=>{const card=dialog.originCard,root=dialog.workbenchRoot;
+      const replacement=[...(root?.querySelectorAll('[data-daily-finance-card]')||[])].find(button=>button.dataset.dailyFinanceCard===card?.dataset.dailyFinanceCard);
+      (card?.isConnected?card:replacement)?.focus({preventScroll:true});});
   }
   dialog.originCard=card;
+  dialog.workbenchRoot=root;
   dialog.querySelector('#daily-finance-detail-title').textContent=card.querySelector('span').textContent;
   const body=dialog.querySelector('[data-daily-finance-modal-body]');body.replaceChildren(template.content.cloneNode(true));
-  body.querySelector('h4')?.remove();body.append(dailyItemForm(root,key));dialog.showModal();
+  body.querySelector('h4')?.remove();body.append(dailyItemForm(root,key));if(!dialog.open)dialog.showModal();
 
 });

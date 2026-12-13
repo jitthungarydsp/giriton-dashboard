@@ -439,8 +439,6 @@ function c360ApplyWorkbench(result){
   if(slot){slot.financeWorkbench=result;slot.innerHTML=c360HubExcelFinance(p);}
   const summary=content?.querySelector('.c360-finance-summary');
   if(summary){const template=document.createElement('template');template.innerHTML=c360Finance(p).trim();summary.replaceWith(template.content.firstElementChild);}
-  const selected=content?.querySelector('[data-c360-finance-selected]')?.dataset.cardKey;
-  if(selected)slot?.querySelector(`[data-daily-finance-card="${selected}"]`)?.click();
   if(c360ActiveFinanceStep(p)!=='settlement')c360RenderWorkflowPanel(p);
   c360ObserveFinanceSticky();
 }
@@ -480,7 +478,7 @@ function c360Finance(p){
   <ol class="c360-finance-steps" aria-label="Elszámolás lépései">${menus.map(([key,label])=>`<li ${key===steps[current]?.[0]?'aria-current="step"':''}><button type="button" class="c360-button ${key===active?'active':''}" data-c360-finance-step="${key}" aria-pressed="${key===active}">${key!=='pwa_settlement'&&(paid||p.workflowStates?.[key]?.status==='done')?'✓ ':''}${label}</button></li>`).join('')}</ol>
   ${currentNote?`<p class="c360-source">${esc(currentNote)}</p>`:''}
   ${active!=='settlement'?`<div data-c360-workflow-panel>${c360FinanceWorkflowMarkup(p,active)}</div>`:`<div class="c360-two c360-finance-columns"><article class="panel c360-hub-excel-finance"><h3>Havi összegek</h3><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>
-  <article class="panel c360-finance-right"><section class="c360-finance-selected" data-c360-finance-selected aria-live="polite"><h3>Kártya részletei</h3><p class="c360-source">Válassz egy havi összeget a részletezéshez.</p></section><h3>TIG és számlák</h3>
+  <article class="panel c360-finance-right"><h3>TIG és számlák</h3>
     ${c360Pair('TIG elfogadása',p.workflowStates?.tig?.status==='done'?(latestTig?c360Date(latestTig.accepted_at):'Elfogadva'):'Elfogadásra vár')}
     ${[['Utalásos számla',payment?.transfer],['Készpénzes számla',payment?.cash]].map(([label,row])=>c360Pair(label,row?`${row.expectedHuf==null?'—':huf(row.expectedHuf)} · ${esc(compare[row.result]||'—')}${row.result==='mismatch'?' · '+huf(row.differenceHuf):''}`:'—')+(row?.document?file(row.document):'')).join('')}
     ${tigDocuments.length||tigRows.length?`<details class="c360-details"><summary>TIG részletei</summary>${tigDocuments.map(file).join(' ')}${tigRows.length?c360Table(['Tétel','Nettó','ÁFA','Bruttó'],tigRows.map(row=>[esc(row.label||row.key),...[row.netHuf,row.vatHuf,row.grossHuf].map(value=>value==null?'—':huf(value))])):''}</details>`:''}
@@ -1586,16 +1584,3 @@ function c360ObserveFinanceSticky(){
   measure();if(typeof ResizeObserver==='undefined')return;
   c360FinanceStickyObserver=new ResizeObserver(measure);[header,summary,steps].filter(Boolean).forEach(node=>c360FinanceStickyObserver.observe(node));
 }
-document.addEventListener('click',event=>{
-  const card=event.target.closest('#courier360-page [data-daily-finance-card]');if(!card)return;
-  const root=document.querySelector('#courier360-page'),target=root.querySelector('[data-c360-finance-selected]');
-  const template=[...root.querySelectorAll('template[data-daily-finance-template]')].find(item=>item.dataset.dailyFinanceTemplate===card.dataset.dailyFinanceCard);
-  if(!target||!template)return;
-  root.querySelectorAll('[data-daily-finance-card]').forEach(button=>button.setAttribute('aria-pressed',String(button===card)));
-  target.replaceChildren(template.content.cloneNode(true));target.classList.add('daily-finance-breakdown');
-  target.dataset.cardKey=card.dataset.dailyFinanceCard;
-  const workbench=root.querySelector('[data-c360-hub-excel-finance]');
-  if(workbench&&courier360State.payload?.hubExcelFinance?.month)target.append(dailyItemForm(workbench,card.dataset.dailyFinanceCard));
-  const title=target.querySelector('h4');if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
-  if(window.matchMedia('(max-width: 760px)').matches)target.scrollIntoView({behavior:'smooth',block:'nearest'});
-});

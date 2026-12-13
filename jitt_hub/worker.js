@@ -1421,7 +1421,7 @@ function monthlyWorkbookUsageFees(raw) {
   return fees;
 }
 
-function monthlyExcelUsageDetails(routes) {
+function monthlyExcelUsageDetails(routes, includeRouteRows=false) {
   const vehicles=new Map(),days=new Map();
   let missingVehicle=0,missingDevice=0;
   for(const route of routes) {
@@ -1447,7 +1447,14 @@ function monthlyExcelUsageDetails(routes) {
     }
     breakdowns[card]=[...grouped.values()];
   }
-  return {breakdowns,vehicle:[...vehicles.values()],device:days.size?[{label:'Mobiltelefon',quantity:days.size,
+  const routeRows=includeRouteRows?routes.map(route=>({
+    day:route.day,warehouse:route.warehouse,vehicleFleet:route.vehicleFleet,
+    vehicleModel:route.vehicleModel||route.vehicleSize,vehiclePlate:route.vehiclePlate,
+    routeType:route.pricingRouteType||route.routeType,routeId:route.routeId,
+    baseFeeHuf:route.baseFeeHuf,tipHuf:route.tipHuf,
+    delayBonusHuf:route.delayBonusHuf,complianceBonusHuf:route.complianceBonusHuf,
+  })):null;
+  return {breakdowns,...(routeRows?{routeRows}:{}),vehicle:[...vehicles.values()],device:days.size?[{label:'Mobiltelefon',quantity:days.size,
     unit:'nap',amount:[...days.values()].reduce((sum,value)=>sum+value,0),
     note:'Azonos napon több túra is egy munkanapnak számít.'}]:[],missingVehicle,missingDevice,
     counts:{routes:routes.length,
@@ -1817,7 +1824,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
     row.finalAmountHuf=incomplete?null:row.netBaseFeeHuf+(row.delayBonusHuf||0)+(row.complianceBonusHuf||0)+
       (row.customerRatingBonusHuf||0)+(row.tipHuf||0)+row.bonus-row.malus-row.activeAdvanceHuf+
       row.atmEffectHuf+row.extraBonusHuf+row.otherEffectHuf-row.deviceFeeHuf;
-    return {...row,...(excelMode?{usageDetails:monthlyExcelUsageDetails(routes.filter(route=>key(route.courierId)===row.courierId))}:{}),types:[...row.types.values()].sort((a,b)=>a.label.localeCompare(b.label,'hu'))};
+    return {...row,...(excelMode?{usageDetails:monthlyExcelUsageDetails(routes.filter(route=>key(route.courierId)===row.courierId),Boolean(courier))}:{}),types:[...row.types.values()].sort((a,b)=>a.label.localeCompare(b.label,'hu'))};
   })
     .sort((a,b)=>a.courierName.localeCompare(b.courierName,'hu')||a.courierId.localeCompare(b.courierId));
 }
