@@ -62,13 +62,14 @@ function novemberGroup(workflow, expense) {
   const label = answered ? "Megválaszolva" : item ? "Reklamálva" : "Reklamáció";
   const cards = novemberCards(workflow, expense);
   return `<section class="november-group"><header><h4>${heading}</h4>
-    ${item || (workflow.novemberSettlement.canAccept && !workflow.viewerReadOnly) ? `<button type="button" class="secondary" data-november-case="${action}"
-      data-tone="${answered ? "done" : item ? "pending" : ""}" aria-label="${label} · ${heading}">${label}</button>` : ""}</header>
+    ${item || workflow.viewerReadOnly || workflow.novemberSettlement.canAccept ? `<button type="button" class="secondary" data-november-case="${action}"
+      data-tone="${answered ? "done" : item ? "pending" : ""}" aria-label="${label} · ${heading}" ${workflow.viewerReadOnly && !item ? "disabled" : ""}>${label}</button>` : ""}</header>
     ${cards.map(card => novemberCard(card, workflow.financialBreakdown.routeRows || [])).join("") || "<p>Nincs megjeleníthető tétel.</p>"}</section>`;
 }
 
 function renderNovemberSettlement(workflow) {
   const config = workflow.novemberSettlement;
+  const preview = Boolean(workflow.viewerReadOnly);
   const ready = config.available && config.accepted;
   const paid = workflow.states?.invoice_payment?.status === "done";
   const payment = paid || config.paymentReady;
@@ -85,7 +86,7 @@ function renderNovemberSettlement(workflow) {
     $(id).classList.add("hidden");
   }
   const summary = $("#november-summary");
-  summary.hidden = ready;
+  summary.hidden = ready && !preview;
   const blocked = ["settlement","tig"].some(action => {
     const item = novemberCase(workflow, action);
     return item && !novemberCaseAnswered(item);
@@ -93,12 +94,12 @@ function renderNovemberSettlement(workflow) {
   summary.innerHTML = `<h3>Teljesítés-összesítő</h3>${config.available ? `
     <p class="november-reference">Elszámolás azonosítója <strong>${escapeHtml(config.reference)}</strong></p>
     ${novemberGroup(workflow, false)}${novemberGroup(workflow, true)}
-    ${config.canAccept && !workflow.viewerReadOnly ? `<button type="button" class="primary full-width" data-november-accept ${blocked ? "disabled" : ""}>Elfogadom a teljesítés-összesítőt</button>` : ""}
+    ${config.canAccept || preview ? `<button type="button" class="primary full-width" data-november-accept ${blocked || preview ? "disabled" : ""}>Elfogadom a teljesítés-összesítőt</button>` : ""}
     ${blocked ? "<p class='notice'>Az elfogadáshoz várd meg a reklamáció megválaszolását, vagy vond vissza.</p>" : ""}
   ` : `<p class="notice">${escapeHtml(workflow.financialBreakdown?.message || "A novemberi elszámolás még nincs publikálva.")}</p>`}`;
 
-  $("#november-invoices").hidden = !ready;
-  $("#november-payment").hidden = !ready || !payment;
+  $("#november-invoices").hidden = !ready && !preview;
+  $("#november-payment").hidden = (!ready || !payment) && !preview;
   $("#november-payment").innerHTML = `<h3>Kifizetés</h3><p role="status">${paid ? "A kifizetés lezárult." : "Kifizetésre vár."}</p>`;
 
   const guide = $("#november-invoice-guide");
@@ -109,9 +110,9 @@ function renderNovemberSettlement(workflow) {
   const form = $("#invoice-submit-form");
   if (form.parentElement.id !== "november-invoice-form-slot") $("#november-invoice-form-slot").append(form);
   form.classList.add("november-invoice-form");
-  form.hidden = !ready || skip || workflow.viewerReadOnly || !config.canAccept || !["empty", "retry"].includes(config.invoiceState);
-  for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden;
-  renderInvoiceRequirements(form.hidden);
+  form.hidden = skip || (!preview && (!ready || !config.canAccept || !["empty", "retry"].includes(config.invoiceState)));
+  for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden || preview;
+  renderInvoiceRequirements(form.hidden || preview);
   $("#invoice-submit-file-label").textContent = "Számlafájl feltöltése";
   $("#tig-reference").value = config.reference;
   $("#tig-reference").readOnly = true;
@@ -119,6 +120,9 @@ function renderNovemberSettlement(workflow) {
   status.dataset.tone = config.invoiceState;
   const labels = {empty:"Feltöltésre vár", retry:"Javítás szükséges", pending:"A számla feltöltése sikeres. Jóváhagyás szükséges.", approved:"Sikeres számlaellenőrzés"};
   status.textContent = skip ? "A futár számlája nem szükséges." : labels[config.invoiceState] || labels.empty;
+  const incomeDocs = workflow.documents?.invoice || [];
+  const existingDocs = $("#november-income-documents");
+  existingDocs.innerHTML = incomeDocs.length ? documentList(incomeDocs) : "";
   if (config.invoiceState === "retry" && config.invoiceNote) {
     const note = document.createElement("small");
     note.textContent = config.invoiceNote;

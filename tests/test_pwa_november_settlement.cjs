@@ -21,6 +21,7 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
       const formatHuf = value => value + ' Ft';
       const renderTigBreakdown = () => '<p>Számlázási adatok</p>';
       const renderInvoiceRequirements = () => {};
+      const documentList = docs => docs.map(doc => doc.title).join(', ');
       const showWorkflowMessage = () => {};
       const state = {workflow: {
         month:'2026-11',
@@ -77,6 +78,18 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     await page.locator('#november-payment').waitFor();
     assert(await page.getByRole('link',{name:'kiadas.pdf'}).isVisible());
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.evaluate(() => {
+      Object.assign(state.workflow, {viewerReadOnly:true,documents:{invoice:[{title:'Bevételi számla'}]}});
+      Object.assign(state.workflow.novemberSettlement,{accepted:false,paymentReady:false});
+      renderWorkflow();
+    });
+    assert(await page.locator('#november-summary').isVisible());
+    assert(await page.locator('#november-invoices').isVisible());
+    assert(await page.locator('#november-payment').isVisible());
+    assert(await page.locator('#november-income-documents').getByText('Bevételi számla').isVisible());
+    assert(await page.locator('#invoice-submit-form').isVisible());
+    assert(await page.locator('#invoice-submit-form button[type="submit"]').isDisabled());
+    assert(await page.locator('[data-november-accept]').isDisabled());
     await page.evaluate(() => resetNovemberSettlement());
     assert(await page.locator('#invoice-submit-panel #invoice-submit-form').count() === 1);
   } finally {

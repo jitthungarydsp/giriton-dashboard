@@ -19110,7 +19110,7 @@ def build_workflow(
     efo_invoice_skip = not process_id and settlement_done and courier_has_efo_assignment(user, month)
     manual_invoice_skip = not process_id and manual_invoice_skip_enabled(states)
     invoice_skip = manual_invoice_skip or efo_invoice_skip
-    if invoice_skip:
+    if invoice_skip and not preview_read_only:
         sync_invoice_skip_progress(
             user,
             month,
@@ -19307,13 +19307,17 @@ def build_workflow(
     november_flow = None
     if november_courier_settlement(month, process_id):
         courier_id, _ = courier_identity(user)
-        available = bool(financial_breakdown.get("hubPublished") and financial_breakdown.get("available")
-                         and hub_phase not in {None, "hidden"})
+        available = bool(financial_breakdown.get("available") and (
+            preview_read_only or (financial_breakdown.get("hubPublished") and hub_phase not in {None, "hidden"})
+        ))
         accepted = settlement_done and tig_done
         expenses, expense_error = [], ""
-        if available and accepted and hub_phase != "settlement_only":
+        if preview_read_only or (available and accepted and hub_phase != "settlement_only"):
             try:
                 expenses = november_expense_invoices(courier_id, month)
+                if preview_read_only:
+                    for expense in expenses:
+                        expense["downloadUrl"] += "&" + urlencode({"courier": courier_id})
             except HTTPException as exc:
                 expense_error = str(exc.detail)
         # One stable reference per courier and settlement month, shared across revisions.
@@ -21497,14 +21501,17 @@ async def measure_api_response_time(request: Request, call_next):
 
 
 @app.get("/api/workflow/november-expense-invoice")
-def download_november_expense_invoice(file: str, giriton_pwa_session: str | None = Cookie(default=None)):
+def download_november_expense_invoice(
+    file: str, courier: str = Query(default=""), giriton_pwa_session: str | None = Cookie(default=None)
+):
     user = require_user(giriton_pwa_session)
-    courier_id, _ = courier_identity(user)
+    view_user, preview = workflow_view_user(user, courier)
+    courier_id, _ = courier_identity(view_user)
     month = date(2026, 11, 1)
     if not re.fullmatch(r"[0-9]{1,12}", courier_id) or not re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", file):
         raise HTTPException(404, "A számla nem található.")
-    require_workflow_month_allowed(user, month)
-    if read_hub_finance_config(courier_id, month).get("visibility_mode") in {None, "hidden", "settlement_only"}:
+    require_workflow_month_allowed(user, month, preview=preview)
+    if not preview and read_hub_finance_config(courier_id, month).get("visibility_mode") in {None, "hidden", "settlement_only"}:
         raise HTTPException(404, "A számla még nem érhető el.")
     base = load_setting("SUPABASE_URL").rstrip("/")
     try:
