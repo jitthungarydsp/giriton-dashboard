@@ -1303,6 +1303,8 @@ async function hubFinanceWorkbench(request,env,user){
     draft=await readDraft();
   }
   const defaultMonth=await latestHubExcelMonth(env)||month;
+  let installmentsAvailable=false;
+  try{await supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_card_item_replacement',{select:'original_id',limit:1});installmentsAvailable=true;}catch{}
   let reference;
   if(month==='2026-11'){
     const digits=month.replace('-','');
@@ -1310,10 +1312,10 @@ async function hubFinanceWorkbench(request,env,user){
     const suffix=digest.reduce((value,byte)=>(value*256+byte)%1000000,0);
     reference=`JITT_${courier}_${digits}_${String(suffix).padStart(6,'0')}`;
   }
-  if(draft)return jsonResponse({row:draft.preview_row,state:'draft',hasChanges:true,revision:draft.revision,source:draft.source_mode,defaultMonth,month,courier,reference});
+  if(draft)return jsonResponse({row:draft.preview_row,state:'draft',hasChanges:true,revision:draft.revision,source:draft.source_mode,defaultMonth,month,courier,reference,installmentsAvailable});
   const [snapshot]=await loadLatestFinanceSnapshots(sourceEnv,month+'-01',courier);
-  if(snapshot?.metadata?.hub_row)return jsonResponse({row:snapshot.metadata.hub_row,state:'snapshot',hasChanges:false,revision:null,snapshotId:snapshot.id,defaultMonth,month,courier,reference});
-  const base=await readBase();return jsonResponse({row:base.row,state:'calculation',hasChanges:false,revision:null,defaultMonth,month,courier,reference});
+  if(snapshot?.metadata?.hub_row)return jsonResponse({row:snapshot.metadata.hub_row,state:'snapshot',hasChanges:false,revision:null,snapshotId:snapshot.id,defaultMonth,month,courier,reference,installmentsAvailable});
+  const base=await readBase();return jsonResponse({row:base.row,state:'calculation',hasChanges:false,revision:null,defaultMonth,month,courier,reference,installmentsAvailable});
 }
 
 async function saveHubFinancePublication(env,month,source,phase,actor,refresh=false,courier=null){

@@ -1,8 +1,5 @@
 name: Install Hub finance workbench migration
 on:
-  push:
-    branches: [codex/futar360-penzugy]
-    paths: [sql/hub_finance_workbench.sql, .github/workflows/hub-finance-install.yml]
   workflow_dispatch:
 permissions:
   contents: read
