@@ -95,6 +95,13 @@ Napi feladatok → elszámolási hónap → PWA havi elszámolás:
   Megnyitott oldalon kétpercenként, illetve visszatéréskor tölti újra.
 
 
+A „Friss snapshot és számlázás indítása mindenkinek” gomb a teljes futárnévsort
+és státuszlistát dolgozza fel, a keresési szűrőtől függetlenül, a kiválasztott
+Hub-forrással és elfogadást engedő fázissal. Futáronként külön ment, ezért a
+hibák nem akadályozzák a többi futárt; az eredmény felsorolja a sikerteleneket.
+A szerkesztett munkapéldányokat és lezárt kifizetéseket a meglévő védelem őrzi.
+A gomb nem állít ki számlát: az elszámolási folyamatot nyitja meg a PWA-ban.
+
 Futár státuszok: a futár neve helyben nyitja le a vízszintes kártyarácsot.
 A kiválasztott kártya részletei felugró ablakban jelennek meg. A sor Publikálás gombja
 külön futár–hónap beállítást ment a `hub_pwa_finance_courier` táblába;

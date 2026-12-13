@@ -319,7 +319,7 @@ async function loadHubPwaSettings(month){
   const sequence=++hubPwaSettingsSequence,panel=document.querySelector('[data-hub-pwa-settings]');
   if(!panel)return;
   const save=panel.querySelector('[data-hub-pwa-save]'),status=panel.querySelector('[data-hub-pwa-status]');
-  save.disabled=true;panel.dataset.month=month||'';
+  save.disabled=true;panel.querySelector('[data-hub-pwa-bulk]').disabled=true;panel.dataset.month=month||'';
   panel.querySelector('[data-hub-pwa-phase]').value='hidden';
   if(!month){status.textContent='Válassz elszámolási hónapot.';return;}
   status.textContent='PWA-beállítás betöltése…';
@@ -328,7 +328,7 @@ async function loadHubPwaSettings(month){
     panel.querySelector('[data-hub-pwa-source]').value=result.source;
     panel.querySelector('[data-hub-pwa-phase]').value=result.phase;
     status.textContent=result.phase==='hidden'?'Rejtett a futárok elől.':'A kiválasztott fázis érvényes a futárokra.';
-    save.disabled=false;
+    save.disabled=false;panel.querySelector('[data-hub-pwa-bulk]').disabled=false;
   }catch(error){if(sequence===hubPwaSettingsSequence)status.textContent=error.message;}
 }
 document.querySelector('[data-hub-pwa-save]')?.addEventListener('click',async event=>{
@@ -338,6 +338,38 @@ document.querySelector('[data-hub-pwa-save]')?.addEventListener('click',async ev
     source:panel.querySelector('[data-hub-pwa-source]').value,phase:panel.querySelector('[data-hub-pwa-phase]').value})});
     status.textContent=panel.querySelector('[data-hub-pwa-phase]').value==='hidden'?'Rejtett állapot mentve.':'Snapshotok mentve, megjelenítési fázis beállítva.';
   }catch(error){status.textContent=error.message;}finally{event.target.disabled=false;}
+});
+
+
+document.querySelector('[data-hub-pwa-bulk]')?.addEventListener('click',async event=>{
+  const button=event.currentTarget,panel=button.closest('[data-hub-pwa-settings]');
+  const status=panel.querySelector('[data-hub-pwa-bulk-status]');
+  const month=panel.dataset.month,source=panel.querySelector('[data-hub-pwa-source]').value;
+  const phase=panel.querySelector('[data-hub-pwa-phase]').value;
+  const payload=dailyTasksPayload;
+  if(!month||payload?.settlementMonth!==month||!Array.isArray(payload.roster?.rows)||payload.roster.error||!Array.isArray(payload.statuses?.rows)||payload.statuses.error){status.textContent='A teljes futárlista nem érhető el. Frissítsd az oldalt, és próbáld újra.';return;}
+  if(!['excel','api'].includes(source)||!['original','settlement_and_tig'].includes(phase)){status.textContent='Válassz Hub Excel vagy Hub API forrást és elfogadást engedő fázist a számlázás indításához.';return;}
+  const couriers=new Map();
+  for(const row of [...payload.roster.rows,...payload.statuses.rows]){
+    const id=String(row.courier_id??'');if(/^\d+$/.test(id)&&!couriers.has(id))couriers.set(id,row.courier_name||id);
+  }
+  if(!couriers.size){status.textContent='Nincs feldolgozható futár a listában.';return;}
+  if(!window.confirm(`${month}: ${couriers.size} futár friss elszámolását mented és publikálod a kiválasztott forrással és fázisban. Az új snapshot visszanyitja az elszámolási folyamatot, és érvénytelenítheti a korábbi automatikus TIG-et. Folytatod?`))return;
+  const controls=[button,panel.querySelector('[data-hub-pwa-save]'),panel.querySelector('[data-hub-pwa-source]'),panel.querySelector('[data-hub-pwa-phase]'),document.querySelector('#daily-task-settlement-month'),document.querySelector('#daily-task-operational-month'),document.querySelector('#daily-task-refresh')].filter(Boolean);
+  controls.forEach(control=>control.disabled=true);
+  let done=0,saved=0,unchanged=0;const failures=[];
+  try{
+    for(const [courier,name] of couriers){
+      status.textContent=`Snapshotok mentése: ${done}/${couriers.size} · ${name} #${courier}`;
+      try{
+        const result=await api('/api/pwa-finance-source',{method:'POST',body:JSON.stringify({month,courier,source,phase})});
+        saved+=Number(result.publication?.saved||0);unchanged+=Number(result.publication?.unchanged||0);
+      }catch(error){failures.push(`${name} #${courier}: ${error.message}`);}
+      done++;
+    }
+    await loadDailyTasks();
+    status.textContent=`Kész: ${saved} új snapshot, ${unchanged} változatlan, ${failures.length} sikertelen (${done} futár).${failures.length?' Sikertelenek: '+failures.join(' · '):''}`;
+  }finally{controls.forEach(control=>control.disabled=false);}
 });
 
 function renderDailyCourierStatuses(root,query,hubId){
