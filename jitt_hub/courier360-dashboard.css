@@ -1299,7 +1299,17 @@
 .hub-finance-groups { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
 .hub-finance-group { display:flex; flex-direction:column; min-width:0; border:1px solid var(--line); border-radius:12px; padding:0 12px; }
 .hub-finance-group h4 { padding:13px 0; margin:0; }
-.hub-finance-group > header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 10px; }
+.c360-hub-excel-finance {
+  --c360-workbench-top:calc(var(--c360-heading-height,0px) + var(--c360-summary-height,0px) + var(--c360-steps-height,0px));
+}
+[data-c360-hub-excel-finance] > .daily-inline-finance-head {
+  position:sticky; top:var(--c360-workbench-top); z-index:20; background:var(--card); padding-block:8px;
+}
+.hub-finance-group > header {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 10px;
+  position:sticky; top:calc(var(--c360-workbench-top,0px) + var(--c360-workbench-heading-height,0px));
+  z-index:19; background:var(--card); border-radius:12px 12px 0 0;
+}
 .hub-finance-group > header .c360-button { margin:6px 0; }
 .hub-finance-group[data-finance-group="income"] h4 { color:color-mix(in srgb,var(--green) 78%,var(--ink)); }
 .hub-finance-group[data-finance-group="expense"] h4 { color:color-mix(in srgb,var(--red) 78%,var(--ink)); }
@@ -1311,7 +1321,12 @@
 .hub-finance-group .daily-finance-card { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:42px; border:0; border-top:1px solid var(--line); border-radius:0; padding:8px 0; }
 .hub-finance-group .daily-finance-card strong { white-space:nowrap; font-size:inherit; }
 .hub-finance-group .daily-finance-card small { display:none; }
-.hub-finance-subtotal { display:flex; margin-top:auto; justify-content:space-between; align-items:baseline; gap:8px; border-top:1px solid var(--line); padding:12px 0; font-weight:700; }
+.hub-finance-totals {
+  position:sticky; bottom:0; z-index:18; display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px;
+}
+.hub-finance-subtotal { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 8px; font-weight:700; }
+@media(max-width:620px) { .hub-finance-group > header { position:static; } .hub-finance-subtotal { display:grid; } }
 .hub-finance-subtotal[data-finance-subtotal="income"] { color:color-mix(in srgb,var(--green) 78%,var(--ink)); }
 .hub-finance-subtotal[data-finance-subtotal="expense"] { color:color-mix(in srgb,var(--red) 78%,var(--ink)); }
 .hub-finance-subtotal strong { white-space:nowrap; font-variant-numeric:tabular-nums; }

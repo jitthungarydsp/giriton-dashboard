@@ -473,7 +473,7 @@ function c360Finance(p){
   </div>
   <ol class="c360-finance-steps" aria-label="Elszámolás lépései">${menus.map(([key,label])=>`<li ${key===steps[current]?.[0]?'aria-current="step"':''}><button type="button" class="c360-button ${key===active?'active':''}" data-c360-finance-step="${key}" aria-pressed="${key===active}">${key!=='pwa_settlement'&&(paid||p.workflowStates?.[key]?.status==='done')?'✓ ':''}${label}</button></li>`).join('')}</ol>
   ${currentNote?`<p class="c360-source">${esc(currentNote)}</p>`:''}
-  ${active!=='settlement'?`<div data-c360-workflow-panel>${c360FinanceWorkflowMarkup(p,active)}</div>`:`<article class="panel c360-hub-excel-finance"><h3>Havi összegek</h3><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>`}`;
+  ${active!=='settlement'?`<div data-c360-workflow-panel>${c360FinanceWorkflowMarkup(p,active)}</div>`:`<article class="panel c360-hub-excel-finance"><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>`}`;
 }
 
 async function c360LoadFinanceDetails(p){
@@ -1565,11 +1565,13 @@ function c360ObserveFinanceSticky(){
   c360FinanceStickyObserver?.disconnect();
   const root=document.querySelector('#courier360-page');if(!root)return;
   const header=root.querySelector('.c360-sticky-heading'),summary=root.querySelector('.c360-finance-summary'),steps=root.querySelector('.c360-finance-steps');
+  const workbenchHeader=root.querySelector('[data-c360-hub-excel-finance] > .daily-inline-finance-head');
   const measure=()=>{
+    root.style.setProperty('--c360-workbench-heading-height',`${workbenchHeader?.getBoundingClientRect().height||0}px`);
     root.style.setProperty('--c360-heading-height',`${header?.getBoundingClientRect().height||0}px`);
     root.style.setProperty('--c360-summary-height',`${summary?.getBoundingClientRect().height||0}px`);
     root.style.setProperty('--c360-steps-height',`${steps?.getBoundingClientRect().height||0}px`);
   };
   measure();if(typeof ResizeObserver==='undefined')return;
-  c360FinanceStickyObserver=new ResizeObserver(measure);[header,summary,steps].filter(Boolean).forEach(node=>c360FinanceStickyObserver.observe(node));
+  c360FinanceStickyObserver=new ResizeObserver(measure);[header,summary,steps,workbenchHeader].filter(Boolean).forEach(node=>c360FinanceStickyObserver.observe(node));
 }

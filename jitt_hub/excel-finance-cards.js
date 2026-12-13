@@ -98,7 +98,7 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
     ];
     const groupedKeys = new Set(groups.flatMap(([, , keys]) => keys));
     const remaining = cards.filter(([key]) => !groupedKeys.has(key));
-    const body = groups.map(([title, kind, keys]) => {
+    const sections = groups.map(([title, kind, keys]) => {
       const entries = keys.map(key => cards.find(card => card[0] === key));
       const amounts = entries.map(([, , value]) => value)
         .filter(value => value != null && value !== '' && Number.isFinite(Number(value)));
@@ -106,17 +106,23 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
       const upload = kind === 'income'
         ? '<button type="button" class="c360-button" data-c360-finance-step="invoice_submit">Számla feltöltése</button>'
         : '<button type="button" class="c360-button" data-c360-expense-invoices aria-haspopup="dialog">Számla feltöltése</button>';
-      return `<section class="hub-finance-group" data-finance-group="${kind}">
-        <header><h4>${title}</h4>${upload}</header>${entries.map(renderCard).join('')}
-        <footer class="hub-finance-subtotal" data-finance-subtotal="${kind}">
+      return {
+        body: `<section class="hub-finance-group" data-finance-group="${kind}">
+          <header><h4>${title}</h4>${upload}</header>${entries.map(renderCard).join('')}
+        </section>`,
+        subtotal: `<div class="hub-finance-subtotal" data-finance-subtotal="${kind}">
           <span>${title} összesen</span><strong>${subtotal == null ? 'Nincs adat' : esc(amount(subtotal))}</strong>
-        </footer>
-      </section>`;
-    }).join('');
-    return total + `<div class="hub-finance-groups">${body}</div>
+        </div>`,
+      };
+    });
+    return total + `<div class="hub-finance-groups">${sections.map(section => section.body).join('')}</div>
       <details class="hub-finance-more"><summary>További elszámolási adatok</summary>
         <div class="hub-excel-finance-grid">${remaining.map(renderCard).join('')}</div>
-      </details>`;
+      </details>
+      <footer class="hub-finance-totals" aria-label="Havi összesítés">
+        ${sections.map(section => section.subtotal).join('')}
+        <div class="hub-finance-subtotal"><span>Kifizetendő</span><strong>${esc(amount(row.finalAmountHuf))}</strong></div>
+      </footer>`;
 }
 
 function createHubExcelFinanceCards(panel, {esc, huf}) {

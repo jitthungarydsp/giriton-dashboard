@@ -48,9 +48,24 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  const financeContent=await page.locator('.c360-content').boundingBox();
  assert.equal(amountsPanel.width,financeContent.width);
  assert.equal(await page.locator('[data-c360-finance-step="tig"]').count(),1);
- await page.evaluate(()=>scrollTo(0,600));await page.waitForTimeout(100);
+ await page.evaluate(()=>{
+  document.querySelector('.hub-finance-groups').style.minHeight='1200px';
+  scrollTo(0,600);
+ });
+ await page.waitForFunction(()=>window.scrollY===600);
  const header=await page.locator('.c360-sticky-heading').boundingBox(),summary=await page.locator('.c360-finance-summary').boundingBox(),steps=await page.locator('.c360-finance-steps').boundingBox();
  assert(summary.y>=header.y+header.height-2);assert(steps.y>=summary.y+summary.height-2);assert(summary.y<200);
+ const workbenchHeader=await page.locator('[data-c360-hub-excel-finance] > header').boundingBox();
+ const groupHeader=await groups.nth(0).locator('header').boundingBox();
+ const totals=await page.locator('.hub-finance-totals').boundingBox();
+ assert(workbenchHeader.y>=steps.y+steps.height-2);
+ assert(groupHeader.y>=workbenchHeader.y+workbenchHeader.height-2);
+ assert(Math.abs(totals.y+totals.height-1000)<2);
+ assert.equal(await page.locator('.hub-finance-totals').getByText('Kifizetendő',{exact:true}).count(),1);
+ await page.evaluate(()=>{
+  document.querySelector('.hub-finance-groups').style.minHeight='';
+  scrollTo(0,0);
+ });
  await page.addScriptTag({content:`async function api(url,opt){
   if(url.startsWith('/api/courier360-expense-invoices?')){
    if(opt?.method==='POST'){calls.push({action:'expense_upload', filename:opt.body.get('invoice_file').name});return {ok:true};}
