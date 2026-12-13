@@ -2,7 +2,7 @@
 import base64
 from collections import defaultdict
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import hashlib
 import hmac
 from io import BytesIO
@@ -12,6 +12,7 @@ import re
 import os
 import time
 from uuid import UUID, NAMESPACE_URL, uuid5
+from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -164,6 +165,51 @@ def read_parameters(actor: str = Depends(hub_admin)):
         db.schema("settlement").table(table).select("*").is_("deleted_at", "null")
         .order("valid_from", desc=True).order("priority").order("id").execute().data}
         for key, (table, label, _) in PARAMETER_TABLES.items()]}
+
+
+class VehicleRouteRateEdit(BaseModel):
+    route_type: Literal["normal", "regional", "express"]
+    expected_updated_at: datetime | None = None
+    base_amount_huf: int | None = Field(default=None, strict=True, ge=0, le=2_147_483_647)
+    vehicle_fee_huf: int | None = Field(default=None, strict=True, ge=0, le=2_147_483_647)
+    valid_to: date | None = None
+    is_active: bool
+
+
+class VehicleRatesEdit(BaseModel):
+    vehicle_plate: str = Field(pattern=r"^[A-Z0-9]{1,16}$")
+    valid_from: date
+    vehicle_class: Literal["L1", "L2"]
+    fridge_type: Literal["active", "passive"]
+    fridge_capacity_l: float | None = Field(default=None, gt=0, le=9_999_999.99)
+    rates: list[VehicleRouteRateEdit] = Field(min_length=3, max_length=3)
+
+
+@app.post(PREFIX + "/parameters/vehicles")
+def save_parameter_vehicle(payload: VehicleRatesEdit, actor: str = Depends(hub_admin)):
+    if {rate.route_type for rate in payload.rates} != {"normal", "regional", "express"}:
+        raise HTTPException(422, "Mindhárom túratípushoz szükséges díjsor.")
+    start = payload.valid_from.isoformat()
+    try:
+        for rate in payload.rates:
+            validate_vehicle_rate({**rate.model_dump(), "vehicle_plate": payload.vehicle_plate, "valid_from": start})
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    try:
+        db.schema("settlement").rpc("hub_save_vehicle_rates", {
+            "p_plate": payload.vehicle_plate, "p_start": start, "p_class": payload.vehicle_class,
+            "p_fridge": payload.fridge_type, "p_capacity": payload.fridge_capacity_l,
+            "p_rates": [rate.model_dump(mode="json") for rate in payload.rates], "p_actor": actor,
+        }).execute()
+    except APIError as exc:
+        if str(exc.code) == "40001":
+            raise HTTPException(409, "A jármű díjait közben módosították. Töltsd újra a listát.") from exc
+        if str(exc.code) == "PGRST202":
+            raise HTTPException(503, "Az autószerkesztő adatbázis-frissítése szükséges.") from exc
+        raise
+    return {"ok": True}
 
 
 @app.post(PREFIX + "/parameters/vehicles/sync")

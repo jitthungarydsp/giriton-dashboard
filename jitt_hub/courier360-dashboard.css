@@ -1279,3 +1279,21 @@
 .daily-finance-route-table thead th { position:sticky; top:0; background:var(--card); }
 .daily-finance-route-table .money { text-align:right; font-variant-numeric:tabular-nums; }
 .daily-finance-route-table .active-amount { background:var(--blue-soft,var(--bg)); }
+
+.monthly-finance-board .monthly-finance-route-scroll {
+  max-width: 100%;
+  max-height: 65vh;
+  overflow-x: scroll;
+  overflow-y: auto;
+  scrollbar-color: var(--muted) var(--card);
+  scrollbar-gutter: stable;
+}
+.monthly-finance-route-scroll .attendance-table { width: max-content; min-width: 100%; }
+.monthly-finance-route-scroll .attendance-table th { position: sticky; top: 0; background: var(--card); }
+.monthly-finance-route-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.vehicle-rate-dialog .table-wrap { max-width: 100%; overflow: auto; }
+.vehicle-rate-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: 12px; margin-bottom: 16px; }
+.vehicle-rate-fields :is(input, select) { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }
+.vehicle-rate-dialog th { white-space: nowrap; }
+.vehicle-rate-dialog td input[type="number"] { width: 9ch; }
+.vehicle-rate-dialog output { white-space: nowrap; font-variant-numeric: tabular-nums; }

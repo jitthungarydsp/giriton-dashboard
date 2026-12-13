@@ -1372,7 +1372,10 @@ function monthlyRoutePrice(day, routeType, size, fleet, fridgeType, capacity, ru
       .sort((a,b)=>(a.priority??100)-(b.priority??100)||b.valid_from.localeCompare(a.valid_from)||String(a.id).localeCompare(String(b.id)))[0];
     if(!rule||rule.base_amount_huf==null||rule.vehicle_fee_huf==null)return {baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,priceRuleId:null};
     const base=Number(rule.base_amount_huf),fee=Number(rule.vehicle_fee_huf);
-    return {baseFeeHuf:base,vehicleUsageFeeHuf:fee,netBaseFeeHuf:base-fee,priceRuleId:rule.id};
+    const classification = rule.vehicle_class ? {vehicleSize:rule.vehicle_class} : {};
+    const fridge = rule.fridge_type ? {fridgeType:rule.fridge_type==='active'?'Aktív':'Passzív'} : {};
+    const capacityOverride = rule.fridge_capacity_l == null ? {} : {fridgeCapacity:rule.fridge_capacity_l};
+    return {baseFeeHuf:base,vehicleUsageFeeHuf:fee,netBaseFeeHuf:base-fee,priceRuleId:rule.id,...classification,...fridge,...capacityOverride};
   }
   if(!fleet)return {baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,priceRuleId:null};
   const category=monthlyPricingVehicleCategory(size,fleet,fridgeType);
@@ -1579,8 +1582,8 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
           courierName:key(courier.courier_name)||key(payload.courierName),routeId:id,
           vehiclePlate:plate,vehicleModel:key(detail?.vehicle_model)||key(vehicle?.vehicle_type),vehicleSize,
           vehicleFleet,pricingRouteType,
-          ...pricing,delayBonusHuf,complianceBonusHuf,
-          fridgeType,fridgeCapacity,tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null,
+          fridgeType,fridgeCapacity,...pricing,delayBonusHuf,complianceBonusHuf,
+          tipHuf:routeTip!=null?money(routeTip):tips.get(identity)??null,
           completed:[recorded?.returned_at,detail?.warehouse_arrived_at].some(value=>Number.isFinite(Date.parse(value))),
           routeType:key(recorded?.route_type_label||recorded?.route_type||route.routeLayer||route.routeType)||'Ismeretlen'});
       }
@@ -3006,6 +3009,8 @@ const invoiceWizardMethods=new Map([
   ['/api/hub/invoice/monthly-items/excel',['POST']],
   ['/api/hub/invoice/finance/excel',['POST']],
   ['/api/hub/invoice/parameters',['GET','POST']],
+  ['/api/hub/invoice/parameters/vehicles',['POST']],
+  ['/api/hub/invoice/parameters/vehicles/sync',['POST']],
   ['/api/hub/invoice/customer-rating/excel',['POST']],
   ['/api/hub/invoice/raw',['GET']],
   ['/api/hub/invoice/raw/excel',['POST']],
@@ -3019,6 +3024,24 @@ async function hubInvoiceWizard(request,url,env,user) {
     return jsonResponse({error:'Érvénytelen feltöltési művelet.'},405);
   if(request.method==='GET'&&url.pathname==='/api/hub/invoice/parameters'){
     if(!['admin','superadmin'].includes(String(user.role).toLowerCase())&&String(user.username).toLowerCase()!=='admin')return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+    const plate=url.searchParams.get('plate');
+    if(plate!==null){
+      if(!/^[A-Z0-9]{1,16}$/.test(plate))return jsonResponse({error:'Érvénytelen rendszám.'},422);
+      const vehicles=await supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_vehicle_raw',{
+        dsp_id:'eq.8',registration_number:'ilike.'+[...plate].join('*'),
+        select:'registration_number,list_response_json,detail_response_json',order:'removed.asc.nullslast,warehouse_id,vehicle_id',limit:30,
+      });
+      const vehicle=vehicles.find(row=>key(row.registration_number).toUpperCase().replace(/[^A-Z0-9]/g,'')===plate);
+      const list=vehicle?.list_response_json||{}, detail=vehicle?.detail_response_json?.vehicle||{};
+      const size=key(list.size||detail.size).toUpperCase();
+      const code=key(list.fridgeType||detail.fridgeType).toUpperCase();
+      const liters=Number(String(list.fridgeCapacityLiters??detail.fridgeCapacityLiters??'').replace(',','.'));
+      return jsonResponse({
+        vehicle_class:['SMALL','L1'].includes(size)?'L1':['MEDIUM','LARGE','L2'].includes(size)?'L2':null,
+        fridge_type:code.startsWith('ACTIVE')?'active':/^(PASSIVE|EPS_BOX)/.test(code)?'passive':null,
+        fridge_capacity_l:Number.isFinite(liters)&&liters>0?liters:null,
+      });
+    }
     const definitions=[['vehicle','cfg_jitt_vehicle_rates','Rendszámonkénti alapdíjak'],['base','cfg_jitt_base_rates','Korábbi alapdíjak'],['delay','cfg_jitt_delay_bonus_rules','Késési bónusz'],['compliance','cfg_jitt_compliance_bonus_rules','Túramegfelelési bónusz'],['days','cfg_jitt_day_definitions','Naptípusok'],['rating','cfg_jitt_customer_rating_rules','Ügyfélértékelés'],['periodic','cfg_jitt_periodic_fees','Időszakos díjak']];
     const selected=url.searchParams.get('table')||'vehicle',definition=definitions.find(([key])=>key===selected);
     if(!definition)return jsonResponse({error:'Ismeretlen paramétertábla.'},422);
