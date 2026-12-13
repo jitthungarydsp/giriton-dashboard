@@ -1304,6 +1304,10 @@
 .hub-finance-group .daily-finance-card { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:42px; border:0; border-top:1px solid var(--line); border-radius:0; padding:8px 0; }
 .hub-finance-group .daily-finance-card strong { white-space:nowrap; font-size:inherit; }
 .hub-finance-group .daily-finance-card small { display:none; }
+.hub-finance-subtotal { display:flex; justify-content:space-between; align-items:baseline; gap:8px; border-top:1px solid var(--line); padding:12px 0; font-weight:700; }
+.hub-finance-subtotal[data-finance-subtotal="income"] { color:color-mix(in srgb,var(--green) 78%,var(--ink)); }
+.hub-finance-subtotal[data-finance-subtotal="expense"] { color:color-mix(in srgb,var(--red) 78%,var(--ink)); }
+.hub-finance-subtotal strong { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .hub-finance-more { margin-top:14px; }
 .hub-finance-more summary { padding-bottom:12px; cursor:pointer; }
 @media(max-width:620px) { .hub-finance-groups { grid-template-columns:1fr; } }

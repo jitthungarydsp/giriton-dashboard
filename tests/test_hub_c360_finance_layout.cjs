@@ -27,6 +27,10 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  assert.equal(await groups.nth(0).locator('h4').innerText(),'Bevétel');
  assert.equal(await groups.nth(1).locator('h4').innerText(),'Kiadás');
  assert.equal(await groups.nth(1).locator('[data-daily-finance-card="vehicle_fee"]').count(),1);
+ const incomeSubtotal=page.locator('[data-finance-subtotal="income"] strong');
+ const expenseSubtotal=page.locator('[data-finance-subtotal="expense"] strong');
+ assert.equal(await incomeSubtotal.innerText(),'20000 Ft');
+ assert.equal(await expenseSubtotal.innerText(),'-10000 Ft');
  const detail=page.locator('#daily-finance-detail-dialog');
  await page.locator('[data-daily-finance-card="base"]').click();
  assert.match(await detail.textContent(),/Ford Transit/);
@@ -57,7 +61,9 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  await detail.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>calls.filter(c=>c.action==='publish').length),0);
  await page.locator('[data-workbench-action="discard"]').waitFor();assert.match(await page.locator('.c360-finance-total').textContent(),/10500/);
+ assert.equal(await expenseSubtotal.innerText(),'-10500 Ft');
  await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));assert.match(await page.locator('.c360-finance-total').textContent(),/10000/);
+ assert.equal(await expenseSubtotal.innerText(),'-10000 Ft');
  await page.locator('[data-workbench-action="recalculate"]').click();await page.locator('[data-workbench-action="discard"]').waitFor();await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));
  await page.evaluate(()=>{calls=[]});
  await page.locator('[data-c360-finance-step="pwa_settlement"]').click();await page.frameLocator('[data-c360-settlement-preview]').getByRole('heading',{name:'Elszámolásom'}).waitFor();assert.equal(await page.evaluate(()=>calls.filter(c=>!['overview','settlement_preview'].includes(c.action)).length),0);

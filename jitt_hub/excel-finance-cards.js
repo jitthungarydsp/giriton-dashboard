@@ -93,14 +93,21 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
     if (!grouped) return total + `<div class="hub-excel-finance-grid">${cards.map(renderCard).join('')}</div>`;
 
     const groups = [
-      ['Bevétel', ['base','tip','delay_bonus','compliance_bonus','address_bonus_kifli','loyalty_bonus','customer_rating','bonus','correction_income']],
-      ['Kiadás', ['vehicle_fee','device_fee','malus','salary_advance','reserve','insurance_fee','correction_deduction']],
+      ['Bevétel', 'income', ['base','tip','delay_bonus','compliance_bonus','address_bonus_kifli','loyalty_bonus','customer_rating','bonus','correction_income']],
+      ['Kiadás', 'expense', ['vehicle_fee','device_fee','malus','salary_advance','reserve','insurance_fee','correction_deduction']],
     ];
-    const groupedKeys = new Set(groups.flatMap(([, keys]) => keys));
+    const groupedKeys = new Set(groups.flatMap(([, , keys]) => keys));
     const remaining = cards.filter(([key]) => !groupedKeys.has(key));
-    const body = groups.map(([title, keys]) => {
+    const body = groups.map(([title, kind, keys]) => {
       const entries = keys.map(key => cards.find(card => card[0] === key));
-      return `<section class="hub-finance-group"><h4>${title}</h4>${entries.map(renderCard).join('')}</section>`;
+      const amounts = entries.map(([, , value]) => value)
+        .filter(value => value != null && value !== '' && Number.isFinite(Number(value)));
+      const subtotal = amounts.length ? amounts.reduce((sum, value) => sum + Number(value), 0) : null;
+      return `<section class="hub-finance-group"><h4>${title}</h4>${entries.map(renderCard).join('')}
+        <footer class="hub-finance-subtotal" data-finance-subtotal="${kind}">
+          <span>${title} összesen</span><strong>${subtotal == null ? 'Nincs adat' : esc(amount(subtotal))}</strong>
+        </footer>
+      </section>`;
     }).join('');
     return total + `<div class="hub-finance-groups">${body}</div>
       <details class="hub-finance-more"><summary>További elszámolási adatok</summary>
