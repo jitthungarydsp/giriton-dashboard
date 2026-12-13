@@ -14,7 +14,8 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
    if(options?.method==='POST'){
      const body=JSON.parse(options.body);saved.push(body);
      if(body.action==='discard'){workbench=JSON.parse(original);return structuredClone(workbench);}
-     if(body.action==='add'){workbench.hasChanges=true;workbench.state='draft';workbench.revision=(workbench.revision||0)+1;workbench.row.finalAmountHuf+=body.item.amount;if(body.item.key==='tip')workbench.row.tipHuf+=body.item.amount;workbench.row.manualCardItems=[{key:body.item.key,label:body.item.note,amount:body.item.amount}];return structuredClone(workbench);}
+     if(body.action==='add'){workbench.hasChanges=true;workbench.state='draft';workbench.revision=(workbench.revision||0)+1;workbench.row.finalAmountHuf+=body.item.amount;if(body.item.key==='tip')workbench.row.tipHuf+=body.item.amount;workbench.row.manualCardItems=[{id:'00000000-0000-0000-0000-000000000001',key:body.item.key,label:body.item.note,amount:body.item.amount}];return structuredClone(workbench);}
+     if(body.action==='split_existing'){workbench.revision++;return structuredClone(workbench);}
      if(body.action==='recalculate'){workbench.hasChanges=true;workbench.revision=(workbench.revision||0)+1;return structuredClone(workbench);}
      if(body.action==='publish'){workbench.hasChanges=false;workbench.state='snapshot';workbench.revision=null;return structuredClone(workbench);}
      return {ok:true};
@@ -49,9 +50,19 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  const form=page.locator('.daily-card-item-form');
  assert.equal(await form.locator('[name="validFrom"]').inputValue(),'2026-11-01');assert.equal(await form.locator('[name="validTo"]').inputValue(),'2026-11-30');
  await page.screenshot({path:path.join(require('node:os').tmpdir(),'hub-finance-item-form.png'),fullPage:true});
- await form.locator('[name="amount"]').fill('500');await form.locator('[name="note"]').fill('Kézi bónusz');await form.getByRole('button',{name:'Mentés',exact:true}).click();
+ await form.locator('[name="amount"]').fill('500');await form.locator('[name="note"]').fill('Kézi bónusz');
+ await form.locator('[name="split"]').check();await form.locator('[name="installments"]').fill('3');
+ assert(await form.locator('[name="validTo"]').isDisabled());
+ await form.getByRole('button',{name:'Mentés',exact:true}).click();
+ assert.equal((await page.evaluate(()=>window.saved.at(-1))).item.installments,3);
  await page.locator('[data-workbench-action="discard"]').waitFor();
  assert.match(await page.locator('[data-finance-subtotal="income"]').textContent(),/20.*500/);
+ await page.locator('[data-daily-finance-card="tip"]').click();
+ const splitForm=page.locator('.daily-card-item-form').filter({hasText:'Meglévő kézi tétel bontása'});
+ await splitForm.locator('[name="installments"]').fill('3');await splitForm.getByRole('button',{name:'Tétel bontása'}).click();
+ await page.waitForFunction(()=>window.saved.some(x=>x.action==='split_existing'));
+ const split=await page.evaluate(()=>window.saved.find(x=>x.action==='split_existing'));
+ assert.equal(split.item.id,'00000000-0000-0000-0000-000000000001');assert.equal(split.item.installments,3);
  await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));
  assert.match(await page.locator('[data-finance-subtotal="income"]').textContent(),/20.*000/);
  await page.locator('[data-workbench-action="recalculate"]').click();await page.locator('[data-workbench-action="discard"]').waitFor();

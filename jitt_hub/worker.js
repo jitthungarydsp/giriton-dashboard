@@ -1257,7 +1257,7 @@ async function hubFinanceWorkflow(request,env,user){
     if(!file||typeof file.arrayBuffer!=='function'||file.size===0||file.size>10*1024*1024)return jsonResponse({error:'Legfeljebb 10 MB méretű számlát válassz.'},422);
     const bytes=await file.arrayBuffer();data.fileName=file.name;data.fileSha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
   }else data=await request.json();
-  if(!['overview','generate_tig','upload_invoice','recheck_invoice','reject_invoice','settlement_preview'].includes(data.action)||!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||''))return jsonResponse({error:'Érvénytelen pénzügyi művelet.'},422);
+  if(!['overview','generate_tig','upload_invoice','recheck_invoice','reject_invoice','approve_invoice','settlement_preview'].includes(data.action)||!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||''))return jsonResponse({error:'Érvénytelen pénzügyi művelet.'},422);
   return forwardHubFinanceWorkflow(env,user,data,file);
 }
 async function forwardHubFinanceWorkflow(env,user,data,file=null){
@@ -1292,7 +1292,7 @@ async function hubFinanceWorkbench(request,env,user){
   let draft=await readDraft();
   if(body){
     let base=null,source=draft?.source_mode||'excel',rows=null;
-    if((body.action==='add'&&!draft)||body.action==='recalculate'){const result=await readBase();base=result.row;source=result.source;}
+    if((['add','split_existing'].includes(body.action)&&!draft)||body.action==='recalculate'){const result=await readBase();base=result.row;source=result.source;}
     if(body.action==='publish'){
       if(!draft)throw Error('Nincs mentendő munkapéldány.');
       const context=await readBase();

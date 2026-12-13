@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v326";
+const APP_VERSION = "v327";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -9860,7 +9860,7 @@ $("#invoice-submit-form").addEventListener("submit", async (event) => {
   const hasCashInvoiceFile =
     selectedCashInvoiceFile instanceof File && Boolean(selectedCashInvoiceFile.name);
   const invoiceRequirements = state.workflow?.invoiceRequirements || {};
-  const cashInvoiceRequired = Boolean(invoiceRequirements.requiresCashInvoice)
+  const cashInvoiceRequired = !state.workflow?.novemberSettlement && Boolean(invoiceRequirements.requiresCashInvoice)
     && Number(invoiceRequirements.cashGrossHuf || 0) > 1000;
   const cashOnlyInvoice = Boolean(invoiceRequirements.cashOnlyInvoice);
   if (cashInvoiceRequired && !hasCashInvoiceFile) {

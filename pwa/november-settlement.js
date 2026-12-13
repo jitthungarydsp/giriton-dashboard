@@ -118,12 +118,12 @@ function renderNovemberSettlement(workflow) {
   $("#tig-reference").readOnly = true;
   const status = $("#november-invoice-status");
   status.dataset.tone = config.invoiceState;
-  const labels = {empty:"Feltöltésre vár", retry:"Javítás szükséges", pending:"A számla feltöltése sikeres. Jóváhagyás szükséges.", approved:"Sikeres számlaellenőrzés"};
+  const labels = {empty:"Feltöltésre vár", retry:"Javítás szükséges", pending:"A számla feltöltése sikeres. Jóváhagyás szükséges.", failed:"A számla ellenőrzése hibát talált. Admin döntésére vár.", approved:"Sikeres számlaellenőrzés"};
   status.textContent = skip ? "A futár számlája nem szükséges." : labels[config.invoiceState] || labels.empty;
   const incomeDocs = workflow.documents?.invoice || [];
   const existingDocs = $("#november-income-documents");
   existingDocs.innerHTML = incomeDocs.length ? documentList(incomeDocs) : "";
-  if (config.invoiceState === "retry" && config.invoiceNote) {
+  if (["retry", "failed"].includes(config.invoiceState) && config.invoiceNote) {
     const note = document.createElement("small");
     note.textContent = config.invoiceNote;
     status.append(note);

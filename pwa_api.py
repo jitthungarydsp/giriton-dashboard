@@ -19325,7 +19325,9 @@ def build_workflow(
         check_note = str((states.get("invoice_check") or {}).get("status_note") or "")
         invoice_approved = november_invoice_approved(states) or workflow_done(states, "invoice_payment")
         invoice_state = "approved" if invoice_approved else (
-            "retry" if invoice_submit_open and check_note else "pending" if invoice_submit_done else "empty"
+            "retry" if invoice_submit_open and check_note else
+            "failed" if invoice_submit_done and ("számlaellenőrzési hiba" in check_note.casefold()) else
+            "pending" if invoice_submit_done else "empty"
         )
         november_flow = {
             "available": available, "reference": reference if available else "",
@@ -25401,7 +25403,7 @@ def recheck_monthly_invoice_for_admin(payload: DashboardInvoiceRecheckRequest,ad
     requirements = workflow_invoice_requirements(financial, tig)
     if not tig.get("available"):
         raise HTTPException(status_code=409, detail="Az ellenőrzéshez nincs elérhető havi Teljesítés-összesítő.")
-    require_cash = bool(requirements.get("requiresCashInvoice"))
+    require_cash = bool(requirements.get("requiresCashInvoice")) and not november_courier_settlement(month)
     selected = read_latest_monthly_invoices(courier_id, month, require_cash)
     if november_courier_settlement(month):
         _, status_rows, _ = read_workflow_rows(view_user, month)
@@ -25455,8 +25457,6 @@ def recheck_monthly_invoice_for_admin(payload: DashboardInvoiceRecheckRequest,ad
         note = ("A legújabb számla újraellenőrzése sikeres." if ok else f"Számlaellenőrzési hiba: {errors}")
         note += f" Admin: {actor}. Dokumentumok: {', '.join(item['id'] for item in checked_documents)}"
         upsert_workflow_status(view_user, month, "invoice_check", "done" if ok else "open", note[:1500], "")
-        if not ok and november_courier_settlement(month):
-            upsert_workflow_status(view_user, month, "invoice_submit", "open", "A javított számla feltöltésre vár.", "")
 
     return {"validation": validation, "documents": checked_documents, "workflowUpdated": not paid,
             "paymentClosed": paid, "checkedBy": actor, "checkedAt": datetime.now(timezone.utc).isoformat()}
@@ -27246,7 +27246,10 @@ async def submit_invoice(
     cash_invoice_required = bool(invoice_requirements.get("requiresCashInvoice")) and not kp_only_invoice_process
     if november:
         cash_content = b""
+        cash_invoice_required = False
         expected_amount = expected_transfer_amount
+        if not invoice_file.filename or not invoice_file.filename.lower().endswith('.pdf') or not content.startswith(b'%PDF-') or len(content) > MAX_INVOICE_BYTES:
+            raise HTTPException(422, 'Csak érvényes, legfeljebb 10 MB méretű PDF tölthető fel.')
     if not kp_only_invoice_process and expected_cash_amount <= KP_INVOICE_THRESHOLD_HUF:
         # Do not request or validate a small cash invoice, including files left
         # selected by an older client that still showed the upload control.
@@ -27325,10 +27328,6 @@ async def submit_invoice(
             expected_seller_address=billing_profile["company_address"],
         )
     result = apply_invoice_validation_override(result, override_enabled)
-    if november and not result["ok"]:
-        errors = " | ".join(f"{check.get('title')}: {check.get('detail')}" for check in result.get("checks", []) if check.get("status") == "error")
-        upsert_workflow_status(user, month_value, "invoice_check", "open", ("Sikertelen számlaellenőrzés: " + errors)[:1500], process_id)
-        return {"stored": False, "validation": result, "workflow": build_workflow(user, month_value, process_id)}
     main_gross_amount = money_int((main_result if cash_content else result).get("parsed", {}).get("grossTotal"))
     cash_gross_amount = money_int((cash_result if cash_content else {}).get("parsed", {}).get("grossTotal"))
     main_payment_type = "KP" if kp_only_invoice_process else "Átutalás"
@@ -27418,23 +27417,24 @@ async def submit_invoice(
             "\n\n".join(error_details) if error_details else "Ismeretlen ellenőrzési hiba."
         )
         upsert_workflow_status(user, month_value, "invoice_check", "open", failure_note[:1500], process_id)
-        supabase_rest(
-            "POST",
-            "peopleforce_complaints",
-            payload={
-                "courier_id": courier_id,
-                "courier_name": courier_name,
-                "document_type": process_action_key("invoice_check", process_id),
-                "document_month": month_value.isoformat(),
-                "message": (
-                    "A számla automatikus ellenőrzése hibára futott, manuális ellenőrzés szükséges.\n\n"
-                    + failure_note
-                )[:1800],
-                "status": "new",
-                "created_by": "PWA automata",
-            },
-            prefer="return=representation",
-        )
+        if not november:
+            supabase_rest(
+                "POST",
+                "peopleforce_complaints",
+                payload={
+                    "courier_id": courier_id,
+                    "courier_name": courier_name,
+                    "document_type": process_action_key("invoice_check", process_id),
+                    "document_month": month_value.isoformat(),
+                    "message": (
+                        "A számla automatikus ellenőrzése hibára futott, manuális ellenőrzés szükséges.\n\n"
+                        + failure_note
+                    )[:1800],
+                    "status": "new",
+                    "created_by": "PWA automata",
+                },
+                prefer="return=representation",
+            )
     upsert_workflow_status(user, month_value, "my_invoices", "open", f"{stored_label} admin ellenőrzésre és kifizetésre vár.", process_id)
     upsert_workflow_status(
         user,

@@ -457,6 +457,23 @@ async function c360LoadHubExcelFinance(p){
   else c360ApplyWorkbench(p.hubExcelFinance);
 }
 
+function c360NovemberStatusDialog(p){
+  const states=p.workflowStates||{}, done=key=>states[key]?.status==='done';
+  const doc=p.payment?.transfer?.document;
+  const summary=done('settlement')&&done('tig');
+  const check=states.invoice_check||{};
+  const invoice=done('invoice_check')?'Jóváhagyva':done('invoice_submit')?'Ellenőrzésre vár':summary?'Feltöltésre vár':'Zárolva';
+  const payment=done('invoice_payment')||p.payment?.closed?'Kifizetve':done('invoice_check')?'Kifizetési feltételek ellenőrzése':'Zárolva';
+  const mayReview=!!doc&&done('invoice_submit')&&!done('invoice_check')&&!done('invoice_payment')&&!p.payment?.closed&&!!p.financeSnapshot?.id&&!p.hubExcelFinance?.hasChanges;
+  return `<p>${esc(p.periodStart.slice(0,7))} · #${esc(p.courier.id)}</p>
+    <p><strong>1. Teljesítés-összesítő:</strong> ${summary?'Elfogadva':'Elfogadásra vár'}</p>
+    <p><strong>2. Számlakezelés:</strong> ${invoice}</p>
+    <p><strong>3. Kifizetés:</strong> ${payment}</p>
+    ${doc?`<h3>Bevételi számla</h3>${paymentDocumentLink(p,doc)}<p>${esc(check.status_note||'Admin ellenőrzésre vár.')}</p>`:''}
+    ${mayReview?`<form data-c360-november-review><label>Döntés indoka<textarea name="note" required maxlength="1000"></textarea></label>
+      <p role="status" data-review-result></p><button class="c360-button" type="submit" name="decision" value="approve_invoice">Számla elfogadása</button>
+      <button class="c360-button" type="submit" name="decision" value="reject_invoice">Visszaküldés számlafeltöltésre</button></form>`:''}`;
+}
 function c360Finance(p){
   const f=p.finance,snapshot=p.financeSnapshot,details=p.financeDetails;
   const steps=['settlement','tig','invoice_submit','invoice_check','invoice_payment'];
@@ -1206,6 +1223,8 @@ function c360SelectTab(tab) {
   $('#c360-day-dialog')?.close();
   c360DayOpener=null;
   courier360State.tab=tab;
+  // Complaints may have arrived in the PWA since this profile was opened.
+  if(tab==='complaints'){loadCourier360();return;}
   const p=courier360State.payload;
   $$('.c360-tabs button').forEach(button=>{
     const active = button.dataset.c360Go === tab;
@@ -1241,12 +1260,12 @@ function renderCourier360(){
     </div>
     <dialog id="c360-status-dialog" class="c360-profile-dialog" aria-labelledby="c360-status-title">
       <header><h2 id="c360-status-title">Elszámolási státusz · ${esc(p.courier.name)}</h2><form method="dialog"><button class="c360-button">Bezárás</button></form></header>
-      <form data-c360-status-form><p>${esc(courier360State.month)} · #${esc(p.courier.id)}</p>
+      ${p.periodStart==='2026-11-01'?c360NovemberStatusDialog(p):`<form data-c360-status-form><p>${esc(courier360State.month)} · #${esc(p.courier.id)}</p>
         <label>Új állapot <select name="target">${[['settlement_wait','Elszámolás elfogadására vár'],['tig_wait','Teljesítés-összesítő elkészítésére vár'],['tig_accept','Teljesítés-összesítő áttekintésre vár'],['invoice_upload','Számlafeltöltésre vár'],['invoice_check','Számlaellenőrzésre vár'],['payment_wait','Kifizetésre vár']].map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>
         <label>Módosítás indoka <textarea name="note" required maxlength="2000"></textarea></label>
         <p>A státuszváltás az adott havi folyamatot állítja át, és lezárja annak nyitott elszámolási reklamációit. A havi PWA-láthatóságot nem módosítja.</p>
         <p role="status" data-c360-status-result></p><button class="c360-button" type="submit">Státusz mentése</button>
-      </form>
+      </form>`}
     </dialog>
     <dialog id="c360-finance-dialog" class="c360-profile-dialog c360-day-dialog c360-finance-dialog" aria-labelledby="c360-finance-title">
       <header><h2 id="c360-finance-title"></h2><form method="dialog"><button class="c360-button" autofocus>Bezárás</button></form></header>
@@ -1548,6 +1567,18 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){c360Refre
 
 document.addEventListener('click',event=>{
   if(event.target.closest('[data-c360-settlement-status]'))$('#c360-status-dialog')?.showModal();
+});
+document.addEventListener('submit',async event=>{
+  if(!event.target.matches('[data-c360-november-review]'))return;
+  event.preventDefault();const form=event.target,p=courier360State.payload,button=event.submitter;
+  if(!p||!button||!form.reportValidity())return;
+  const status=form.querySelector('[data-review-result]');
+  for(const item of form.querySelectorAll('button'))item.disabled=true;
+  status.textContent='Döntés mentése folyamatban…';
+  try{
+    await api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:button.value,courierId:String(p.courier.id),month:p.periodStart.slice(0,7),snapshotId:p.financeSnapshot?.id,documentId:p.payment?.transfer?.document?.id,note:form.elements.note.value})});
+    $('#c360-status-dialog')?.close();await loadCourier360();
+  }catch(error){status.textContent=error.message;for(const item of form.querySelectorAll('button'))item.disabled=false;}
 });
 document.addEventListener('submit',async event=>{
   if(!event.target.matches('[data-c360-status-form]'))return;

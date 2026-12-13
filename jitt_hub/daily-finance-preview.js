@@ -21,12 +21,28 @@ function dailyItemForm(root,key){
   const end=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).toISOString().slice(0,10);
   const count=['orders','routes','normal_routes','highlighted_routes','express_normal_routes','express_highlighted_routes'].includes(key),text=key==='reserve_status';
   const form=document.createElement('form');form.className='daily-card-item-form';
-  form.innerHTML=`<h3>Új tétel hozzáadása</h3><p>${count?'A mennyiség a darabszámot módosítja, a végösszeget nem.':text?'A szöveg a CT státuszát módosítja.':'Az összeg hozzáadódik a kártyához. Levonási kártyán a pozitív összeg levonást jelent.'} Mentéskor még csak a munkapéldány változik.</p><div class="daily-publication-fields"><label>${count?'Mennyiség':'Összeg (Ft)'}<input name="amount" type="number" step="${count?'1':'0.01'}" required ${text?'value="0" readonly':''}></label><label>Szöveges rész<textarea name="note" required maxlength="2000"></textarea></label><label>Érvényes ettől<input name="validFrom" type="date" value="${month}-01" required></label><label>Érvényes eddig<input name="validTo" type="date" value="${end}" required></label></div><p>Az összeg minden érintett hónapban egyszer számít, időarányosítás nélkül.</p><p role="status"></p><footer><button type="submit" class="c360-button">Mentés</button></footer>`;
+  form.innerHTML=`<h3>Új tétel hozzáadása</h3><p>${count?'A mennyiség a darabszámot módosítja, a végösszeget nem.':text?'A szöveg a CT státuszát módosítja.':'Az összeg hozzáadódik a kártyához. Levonási kártyán a pozitív összeg levonást jelent.'} Mentéskor még csak a munkapéldány változik.</p><div class="daily-publication-fields"><label>${count?'Mennyiség':'Összeg (Ft)'}<input name="amount" type="number" step="${count?'1':'0.01'}" required ${text?'value="0" readonly':''}></label><label>Szöveges rész<textarea name="note" required maxlength="2000"></textarea></label><label>Érvényes ettől<input name="validFrom" type="date" value="${month}-01" required></label><label>Érvényes eddig<input name="validTo" type="date" value="${end}" required></label></div>${!count&&!text?'<label><input type="checkbox" name="split"> Havi részletekre bontás</label><label data-installment-options hidden>Havi részletek száma <input name="installments" type="number" min="2" max="24" step="1" value="2"></label>':''}<p data-validity-explanation>Az összeg minden érintett hónapban egyszer számít, időarányosítás nélkül.</p><p role="status"></p><footer><button type="submit" class="c360-button">Mentés</button></footer>`;
+  const split=form.elements.split, options=form.querySelector('[data-installment-options]');
+  if(split)split.onchange=()=>{options.hidden=!split.checked;form.elements.validTo.disabled=split.checked;form.querySelector('[data-validity-explanation]').textContent=split.checked?'Az összeg egyenlő havi részletekre oszlik; a forintmaradék az első hónapokra kerül. A kezdő dátum hónapja az első részlet.':'Az összeg minden érintett hónapban egyszer számít, időarányosítás nélkül.';};
   form.onsubmit=async event=>{
     event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role="status"]');
-    if(form.elements.validTo.value<form.elements.validFrom.value){status.textContent='A záró dátum nem lehet korábbi a kezdő dátumnál.';return;}
+    if(!split?.checked&&form.elements.validTo.value<form.elements.validFrom.value){status.textContent='A záró dátum nem lehet korábbi a kezdő dátumnál.';return;}
+    const item={key,amount:Number(form.elements.amount.value),note:form.elements.note.value,validFrom:form.elements.validFrom.value,validTo:form.elements.validTo.value};
+    if(split?.checked){item.installments=Number(form.elements.installments.value);if(!Number.isInteger(item.amount)||item.amount<=0||!Number.isInteger(item.installments)||item.installments<2||item.installments>24){status.textContent='Pozitív, egész forintösszeget és 2–24 havi részletet adj meg.';return;}}
     button.disabled=true;status.textContent='Tétel mentése…';
-    try{await dailyWorkbenchAction(root,'add',{key,amount:Number(form.elements.amount.value),note:form.elements.note.value,validFrom:form.elements.validFrom.value,validTo:form.elements.validTo.value});document.querySelector('#daily-finance-detail-dialog')?.close();root.querySelector('[data-workbench-status]').textContent='Tétel mentve és újraszámolva a munkapéldányban. A futár még a korábbi snapshotot látja.';}
+    try{await dailyWorkbenchAction(root,'add',item);document.querySelector('#daily-finance-detail-dialog')?.close();root.querySelector('[data-workbench-status]').textContent='Tétel mentve és újraszámolva a munkapéldányban. A futár még a korábbi snapshotot látja.';}
+    catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  };return form;
+}
+function dailySplitExistingForm(root,key){
+  const state=financeWorkbenchState(root);
+  const choices=(state.row?.manualCardItems||[]).filter(item=>item.key===key&&item.id&&item.amountKind!=='count'&&Number(item.amount)!==0);
+  if(!choices.length)return null;
+  const form=document.createElement('form');form.className='daily-card-item-form';
+  form.innerHTML=`<h3>Meglévő kézi tétel bontása</h3><p>Az eredeti tétel helyett havi részletek készülnek. Publikálásig a futár a korábbi elszámolást látja.</p><div class="daily-publication-fields"><label>Bontandó tétel<select name="itemId" required>${choices.map(item=>`<option value="${esc(item.id)}">${esc(item.label)} · ${esc(huf(item.amount))}</option>`).join('')}</select></label><label>Havi részletek száma<input name="installments" type="number" min="2" max="24" step="1" value="2" required></label></div><p>A bontás az elszámolási hónapban kezdődik, a forintmaradék az első hónapokra jut.</p><p role="status"></p><footer><button type="submit" class="c360-button">Tétel bontása</button></footer>`;
+  form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role="status"]');
+    button.disabled=true;status.textContent='Bontás mentése…';
+    try{await dailyWorkbenchAction(root,'split_existing',{key,id:form.elements.itemId.value,installments:Number(form.elements.installments.value),validFrom:state.month+'-01'});document.querySelector('#daily-finance-detail-dialog')?.close();root.querySelector('[data-workbench-status]').textContent='A bontás a munkapéldányban van; publikálásig a futár a korábbi adatokat látja.';}
     catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   };return form;
 }
@@ -123,6 +139,6 @@ document.addEventListener('click',async event=>{
   dialog.workbenchRoot=root;
   dialog.querySelector('#daily-finance-detail-title').textContent=card.querySelector('span').textContent;
   const body=dialog.querySelector('[data-daily-finance-modal-body]');body.replaceChildren(template.content.cloneNode(true));
-  body.querySelector('h4')?.remove();body.append(dailyItemForm(root,key));if(!dialog.open)dialog.showModal();
+  body.querySelector('h4')?.remove();const splitForm=dailySplitExistingForm(root,key);if(splitForm)body.append(splitForm);body.append(dailyItemForm(root,key));if(!dialog.open)dialog.showModal();
 
 });

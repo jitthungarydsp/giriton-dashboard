@@ -100,6 +100,25 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
    ('invoice_check','open','Javítás szükséges: Javítsd a számlaszámot.',''),
    ('invoice_submit','open','A javított számla feltöltésre vár.',''),
   ])
+ async def test_manual_invoice_approval_requires_current_document_and_reason(self):
+  self.api['workflow_done'].side_effect=lambda states,step: step=='invoice_submit'
+  self.api['read_latest_monthly_invoices']=Mock(return_value={'transfer':{'id':'current'}})
+  self.api['upsert_workflow_status']=Mock()
+  for args in [dict(documentId='old',note='Ellenőrizve'),dict(documentId='current',note=' ')]:
+   with self.assertRaises(HTTPException):await execute_workflow(self.envelope('approve_invoice',**args),None,self.api)
+  self.api['upsert_workflow_status'].assert_not_called()
+  result=await execute_workflow(self.envelope('approve_invoice',documentId='current',note='Kézzel ellenőrizve'),None,self.api)
+  self.assertTrue(result['ok'])
+  args=self.api['upsert_workflow_status'].call_args.args
+  self.assertEqual(args[2:4],('invoice_check','done'))
+  self.assertIn('current',args[4]);self.assertIn('Hub admin',args[4])
+ async def test_stale_invoice_cannot_be_returned_for_reupload(self):
+  self.api['workflow_done'].side_effect=lambda states,step: step=='invoice_submit'
+  self.api['read_latest_monthly_invoices']=Mock(return_value={'transfer':{'id':'new'}})
+  self.api['upsert_workflow_status']=Mock()
+  with self.assertRaises(HTTPException):
+   await execute_workflow(self.envelope('reject_invoice',documentId='old',note='Javítás'),None,self.api)
+  self.api['upsert_workflow_status'].assert_not_called()
  async def test_pdf_reuses_courier_generator_without_mutations_and_rejects_stale_snapshot(self):
   self.closed=[{'courier_id':'6909'}]
   result=await execute_workflow(self.envelope('tig_pdf'),None,self.api)

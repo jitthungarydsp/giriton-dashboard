@@ -1710,7 +1710,7 @@ textarea { min-height: 96px; resize: vertical; }
 .november-guide { background:#edf4e5; border:1px solid #c7d9bb; border-radius:10px; padding:10px; margin:10px 0; }
 .november-guide summary { cursor:pointer; font-weight:750; }
 #november-invoice-status { padding:8px; border-radius:7px; background:var(--canvas); }
-#november-invoice-status[data-tone="retry"], #november-invoice-status[data-tone="pending"] { color:#84282a; background:#ffe7e6; }
+#november-invoice-status[data-tone="retry"], #november-invoice-status[data-tone="failed"], #november-invoice-status[data-tone="pending"] { color:#84282a; background:#ffe7e6; }
 #november-invoice-status[data-tone="approved"] { color:#21522f; background:#dcefd5; }
 #november-invoice-status small { display:block; margin-top:6px; white-space:pre-wrap; }
 #invoice-submit-form.november-invoice-form { grid-template-columns:minmax(0,1fr); margin:0; }
