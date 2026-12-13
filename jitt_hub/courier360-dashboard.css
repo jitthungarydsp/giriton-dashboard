@@ -1299,6 +1299,15 @@
 .hub-finance-groups { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
 .hub-finance-group { min-width:0; border:1px solid var(--line); border-radius:12px; padding:0 12px; }
 .hub-finance-group h4 { padding:13px 0; margin:0; }
+.hub-finance-group > header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 10px; }
+.hub-finance-group > header .c360-button { margin:6px 0; }
+.hub-finance-group[data-finance-group="income"] h4 { color:color-mix(in srgb,var(--green) 78%,var(--ink)); }
+.hub-finance-group[data-finance-group="expense"] h4 { color:color-mix(in srgb,var(--red) 78%,var(--ink)); }
+.c360-expense-invoice-dialog { width:min(580px,calc(100vw - 28px)); }
+.c360-expense-invoice-dialog > header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.c360-expense-invoice-dialog form { display:grid; gap:12px; margin:12px 0; }
+.c360-expense-invoice-dialog input { display:block; max-width:100%; margin-top:5px; }
+.c360-expense-invoice-dialog [data-expense-files] { overflow-wrap:anywhere; }
 .hub-finance-group .daily-finance-card { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:42px; border:0; border-top:1px solid var(--line); border-radius:0; padding:8px 0; }
 .hub-finance-group .daily-finance-card strong { white-space:nowrap; font-size:inherit; }
 .hub-finance-group .daily-finance-card small { display:none; }

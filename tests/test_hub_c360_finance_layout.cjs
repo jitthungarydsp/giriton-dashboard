@@ -8,7 +8,7 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  await page.addStyleTag({content:fs.readFileSync('jitt_hub/courier360.css','utf8')});
  await page.addStyleTag({content:fs.readFileSync('jitt_hub/status-dialog.css','utf8')});
  await page.addStyleTag({content:fs.readFileSync('jitt_hub/courier360-dashboard.css','utf8')});
- await page.addScriptTag({content:`function esc(v){return String(v??'');}function huf(v){return v+' Ft';}function c360Date(v){return v||'';}function c360Pair(a,b){return '<p>'+a+': '+b+'</p>';}function c360Go(){return '';}function c360Missing(v){return v;}var courier360State={month:'2026-11',tab:'finance'};function $(s){return document.querySelector(s)}function c360Table(cols,rows){return '<table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>';}var calls=[];var savedRow;`});
+ await page.addScriptTag({content:`function esc(v){return String(v??'');}function huf(v){return v+' Ft';}function c360Date(v){return v||'';}function monthLabel(v){return v;}function c360Pair(a,b){return '<p>'+a+': '+b+'</p>';}function c360Go(){return '';}function c360Missing(v){return v;}var courier360State={month:'2026-11',tab:'finance'};function $(s){return document.querySelector(s)}function c360Table(cols,rows){return '<table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>';}var calls=[];var savedRow;`});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/excel-finance-cards.js','utf8')});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/daily-finance-preview.js','utf8')});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/c360-finance-workflow.js','utf8')});
@@ -26,6 +26,8 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  assert.equal(await groups.count(),2);
  assert.equal(await groups.nth(0).locator('h4').innerText(),'Bevétel');
  assert.equal(await groups.nth(1).locator('h4').innerText(),'Kiadás');
+ assert.equal(await groups.nth(0).getByRole('button',{name:'Számla feltöltése'}).count(),1);
+ assert.equal(await groups.nth(1).getByRole('button',{name:'Számla feltöltése'}).count(),1);
  assert.equal(await groups.nth(1).locator('[data-daily-finance-card="vehicle_fee"]').count(),1);
  const incomeSubtotal=page.locator('[data-finance-subtotal="income"] strong');
  const expenseSubtotal=page.locator('[data-finance-subtotal="expense"] strong');
@@ -47,6 +49,10 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  const header=await page.locator('.c360-sticky-heading').boundingBox(),summary=await page.locator('.c360-finance-summary').boundingBox(),steps=await page.locator('.c360-finance-steps').boundingBox();
  assert(summary.y>=header.y+header.height-2);assert(steps.y>=summary.y+summary.height-2);assert(summary.y<200);
  await page.addScriptTag({content:`async function api(url,opt){
+  if(url.startsWith('/api/courier360-expense-invoices?')){
+   if(opt?.method==='POST'){calls.push({action:'expense_upload', filename:opt.body.get('invoice_file').name});return {ok:true};}
+   return {files:calls.some(row=>row.action==='expense_upload')?[{file:'stored--kiadas.pdf',name:'kiadas.pdf'}]:[]};
+  }
   if(!opt)return url.startsWith('/api/pwa-finance-source')?{source:'excel',phase:'original'}:structuredClone(courier360State.payload.hubExcelFinance);
   const payload=opt.body instanceof FormData?JSON.parse(opt.body.get('payload')):JSON.parse(opt.body);calls.push({url,...payload});
   const p=courier360State.payload;
@@ -59,6 +65,15 @@ test('Courier finance pins summary and submenu and opens Excel route details and
   if(payload.action==='recheck_invoice')return {validation:{ok:true,checks:[{title:'Összeg',status:'ok',detail:'Egyezik'}]}};
   return {ok:true,message:'Mentve'};
  }async function loadCourier360(){const p=courier360State.payload;delete p.financeWorkflow;document.querySelector('.c360-content').innerHTML=c360Finance(p);await c360LoadFinanceWorkflow(p);}`});
+ await groups.nth(1).getByRole('button',{name:'Számla feltöltése'}).click();
+ const expenseDialog=page.getByRole('dialog',{name:'Kiadási számlák'});
+ await expenseDialog.locator('[name="invoice_file"]').setInputFiles({name:'kiadas.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});
+ await expenseDialog.getByRole('button',{name:'Számla feltöltése'}).click();
+ await expenseDialog.getByRole('link',{name:'kiadas.pdf'}).waitFor();
+ assert.equal(await page.evaluate(()=>calls.find(c=>c.action==='expense_upload').filename),'kiadas.pdf');
+ await expenseDialog.getByRole('button',{name:'Bezárás'}).click();
+ await expenseDialog.waitFor({state:'hidden'});
+
  await page.locator('[data-daily-finance-card="vehicle_fee"]').click();
  assert.match(await detail.textContent(),/ABC123/);
  await detail.locator('[name="amount"]').fill('500');await detail.locator('[name="note"]').fill('Autó korrekció');await detail.getByRole('button',{name:'Mentés',exact:true}).click();

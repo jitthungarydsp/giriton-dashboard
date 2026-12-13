@@ -1197,6 +1197,58 @@ async function hubFinanceRpc(env,name,payload){
   const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'Content-Profile':SETTLEMENT_SCHEMA,'content-type':'application/json'},body:JSON.stringify(payload)});
   const value=await response.json();if(!response.ok)throw Error(value.message||'A munkapéldány mentése nem sikerült.');return value;
 }
+async function hubExpenseInvoices(request, env) {
+  const url = new URL(request.url);
+  const credentials = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  if (!credentials) return jsonResponse({error:'A számlatár most nem érhető el.'},503);
+  const month = url.searchParams.get('month') || '';
+  const courier = url.searchParams.get('courier') || '';
+  if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month) || !/^\d{1,12}$/.test(courier))
+    return jsonResponse({error:'Érvénytelen hónap vagy futár.'},422);
+
+  const storage = cleanEnv(env.SUPABASE_URL) + '/storage/v1/object';
+  const bucket = 'hub-invoice-archive';
+  const prefix = 'hub-expense-invoices/' + month + '/' + courier;
+  const headers = {apikey:credentials,authorization:'Bearer '+credentials};
+  const validFile = /^[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf$/;
+  const file = url.searchParams.get('file');
+  if (request.method === 'GET' && file !== null) {
+    if (!validFile.test(file)) return jsonResponse({error:'Érvénytelen fájlnév.'},422);
+    const response = await fetch(`${storage}/authenticated/${bucket}/${prefix}/${encodeURIComponent(file)}`,{headers});
+    if (!response.ok) return jsonResponse({error:'A számla nem tölthető le.'},response.status===404?404:502);
+    return new Response(response.body,{headers:{'content-type':'application/pdf',
+      'content-disposition':`attachment; filename="${file.split('--').slice(1).join('--')}"`,
+      'cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+  }
+  if (request.method === 'GET') {
+    const response = await fetch(`${storage}/list/${bucket}`,{method:'POST',
+      headers:{...headers,'content-type':'application/json'},
+      body:JSON.stringify({prefix,limit:100,sortBy:{column:'created_at',order:'desc'}})});
+    const files = await response.json().catch(()=>null);
+    if (!response.ok || !Array.isArray(files)) return jsonResponse({error:'A számlák listája nem tölthető be.'},502);
+    return jsonResponse({files:files.filter(row=>validFile.test(row.name)).map(row=>({
+      name:row.name.split('--').slice(1).join('--'),file:row.name,
+    }))});
+  }
+
+  if (request.headers.get('origin') !== url.origin) return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+  const limit = 10*1024*1024;
+  if (Number(request.headers.get('content-length')) > limit+65536)
+    return jsonResponse({error:'Legfeljebb 10 MB-os PDF tölthető fel.'},413);
+  const form = await request.formData().catch(()=>null);
+  const upload = form?.get('invoice_file');
+  if (!upload || typeof upload.arrayBuffer !== 'function' || upload.size < 5 || upload.size > limit)
+    return jsonResponse({error:'Válassz legfeljebb 10 MB-os PDF-et.'},422);
+  if (await upload.slice(0,5).text() !== '%PDF-') return jsonResponse({error:'PDF számlafájl szükséges.'},422);
+  const label = upload.name.replace(/\.pdf$/i,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^A-Za-z0-9_.-]+/g,'-').replace(/^[.-]+|[.-]+$/g,'').slice(0,110) || 'kiadasi-szamla';
+  const filename = crypto.randomUUID() + '--' + label + '.pdf';
+  const response = await fetch(`${storage}/${bucket}/${prefix}/${filename}`,{method:'POST',
+    headers:{...headers,'content-type':'application/pdf'},body:upload});
+  if (!response.ok) return jsonResponse({error:'A kiadási számlát nem sikerült feltölteni.'},502);
+  return jsonResponse({ok:true});
+}
+
 async function hubFinanceWorkflow(request,env,user){
   if(request.headers.get('origin')!==new URL(request.url).origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
   let data,file=null;
@@ -4307,6 +4359,13 @@ async function hubFetch(request, env, executionContext) {
       const data={action:url.pathname.endsWith('.pdf')?'tig_pdf':'settlement_quality',courierId:url.searchParams.get('courierId'),month:url.searchParams.get('month'),snapshotId:url.searchParams.get('snapshotId'),card:url.searchParams.get('card')};
       if(!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||'')||(data.action==='tig_pdf'||data.snapshotId)&&! /^[0-9a-f-]{36}$/i.test(data.snapshotId||''))return jsonResponse({error:'Érvénytelen pénzügyi azonosító.'},422);
       try{return await forwardHubFinanceWorkflow(env,access.user,data);}catch{return jsonResponse({error:'A TIG letöltése most nem érhető el.'},503);}
+    }
+    if(url.pathname==='/api/courier360-expense-invoices'){
+      if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Nem támogatott művelet.'},405);
+      const access=await requireDashboardUser(request,env);
+      if(access.error)return access.error;
+      try{return await hubExpenseInvoices(request,env);}
+      catch{return jsonResponse({error:'A Hub számlatára nem érhető el.'},502);}
     }
     if(url.pathname==='/api/courier360-finance-workflow'){
       if(request.method!=='POST')return jsonResponse({error:'POST kérés szükséges.'},405);

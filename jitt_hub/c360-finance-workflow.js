@@ -91,7 +91,69 @@ async function c360RunWorkflowAction(action,form,button){
     const output=document.querySelector('[data-c360-workflow-status]');if(output)output.textContent=result.message||(result.validation?(result.validation.ok?'A számlaellenőrzés sikeres.':'A számlán javítandó tételek vannak.'):'A művelet mentve.');
   }catch(error){status.textContent=error.message;button.disabled=false;}
 }
+function c360OpenExpenseInvoices(p) {
+  const params = new URLSearchParams({courier:p.courier.id,month:p.periodStart.slice(0,7)});
+  const url = '/api/courier360-expense-invoices?' + params;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'c360-profile-dialog c360-expense-invoice-dialog';
+  dialog.setAttribute('aria-labelledby','c360-expense-invoice-title');
+  dialog.innerHTML = `<header><h2 id="c360-expense-invoice-title">Kiadási számlák</h2>
+      <button type="button" class="c360-button" data-expense-close>Bezárás</button></header>
+    <p class="c360-source">${esc(p.courier.name||p.courier.id)} · ${esc(monthLabel(p.periodStart.slice(0,7)))}</p>
+    <form><label>Számlafájl (PDF, legfeljebb 10 MB)
+      <input type="file" name="invoice_file" accept="application/pdf,.pdf" required>
+    </label><div><button type="submit" class="c360-button">Számla feltöltése</button></div></form>
+    <p role="status"></p><div data-expense-files></div>`;
+  const form = dialog.querySelector('form');
+  const status = dialog.querySelector('[role="status"]');
+  const close = dialog.querySelector('[data-expense-close]');
+  const submit = form.querySelector('button');
+  const files = dialog.querySelector('[data-expense-files]');
+  const reload = async () => {
+    try {
+      const result = await api(url);
+      const list = document.createElement('ul');
+      for (const invoice of result.files) {
+        const row = list.appendChild(document.createElement('li'));
+        const link = row.appendChild(document.createElement('a'));
+        link.href = url + '&file=' + encodeURIComponent(invoice.file);
+        link.textContent = invoice.name;
+      }
+      files.replaceChildren(list);
+      if (!result.files.length) files.textContent = 'Még nincs feltöltött kiadási számla.';
+    } catch (error) {
+      files.textContent = error.message;
+    }
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    close.disabled = submit.disabled = true;
+    status.textContent = 'Feltöltés…';
+    try {
+      await api(url,{method:'POST',body:new FormData(form)});
+      form.reset();
+      status.textContent = 'A kiadási számla feltöltve.';
+      await reload();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      close.disabled = submit.disabled = false;
+    }
+  };
+  close.onclick = () => dialog.close();
+  dialog.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault(); });
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+  reload();
+}
+
 document.addEventListener('click',event=>{
+  if(event.target.closest('[data-c360-expense-invoices]')){
+    const p = courier360State.payload;
+    if(p){c360OpenExpenseInvoices(p);}
+    return;
+  }
   if(event.target.closest('[data-c360-pwa-settlement-refresh]')){c360LoadPwaSettlement(courier360State.payload,true);return;}
   const tab=event.target.closest('[data-c360-finance-step]');
   if(tab){const p=courier360State.payload;if(!p)return;courier360State.financeStep=tab.dataset.c360FinanceStep;courier360State.financeStepContext=c360FinanceContext(p);document.querySelector('#courier360-page .c360-content').innerHTML=c360Finance(p);c360ObserveFinanceSticky();c360LoadHubExcelFinance(p);c360LoadFinanceWorkflow(p);return;}

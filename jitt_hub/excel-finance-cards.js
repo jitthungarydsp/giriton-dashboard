@@ -103,7 +103,11 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
       const amounts = entries.map(([, , value]) => value)
         .filter(value => value != null && value !== '' && Number.isFinite(Number(value)));
       const subtotal = amounts.length ? amounts.reduce((sum, value) => sum + Number(value), 0) : null;
-      return `<section class="hub-finance-group"><h4>${title}</h4>${entries.map(renderCard).join('')}
+      const upload = kind === 'income'
+        ? '<button type="button" class="c360-button" data-c360-finance-step="invoice_submit">Számla feltöltése</button>'
+        : '<button type="button" class="c360-button" data-c360-expense-invoices aria-haspopup="dialog">Számla feltöltése</button>';
+      return `<section class="hub-finance-group" data-finance-group="${kind}">
+        <header><h4>${title}</h4>${upload}</header>${entries.map(renderCard).join('')}
         <footer class="hub-finance-subtotal" data-finance-subtotal="${kind}">
           <span>${title} összesen</span><strong>${subtotal == null ? 'Nincs adat' : esc(amount(subtotal))}</strong>
         </footer>
