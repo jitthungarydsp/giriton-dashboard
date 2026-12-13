@@ -260,6 +260,14 @@ DEFAULT_EMAIL_TEMPLATES = {
             "Üdvözlettel:\nJITT"
         ),
     },
+    "invoice_review_approved": {
+        "name": "Számla jóváhagyva", "subject": "A számlád ellenőrzése sikeres",
+        "body": "Kedves {courier_name}!\n\nA {month} havi számládat ellenőriztük és jóváhagytuk.\n\nA részleteket itt találod: {login_url}\n\nÜdvözlettel:\nJITT",
+    },
+    "invoice_review_rejected": {
+        "name": "Számla javítása szükséges", "subject": "Javítás szükséges a számládon",
+        "body": "Kedves {courier_name}!\n\nA {month} havi számlád javításra szorul.\n\nMegjegyzés: {status_note}\n\nA javított számlát itt töltheted fel: {login_url}\n\nÜdvözlettel:\nJITT",
+    },
     "complaint_response": {
         "name": "Reklamáció válasz",
         "subject": "Válasz érkezett a reklamációdra",

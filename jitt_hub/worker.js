@@ -1197,7 +1197,7 @@ async function hubFinanceRpc(env,name,payload){
   const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'Content-Profile':SETTLEMENT_SCHEMA,'content-type':'application/json'},body:JSON.stringify(payload)});
   const value=await response.json();if(!response.ok)throw Error(value.message||'A munkapéldány mentése nem sikerült.');return value;
 }
-async function hubExpenseInvoices(request, env) {
+async function hubExpenseInvoices(request, env, user=null) {
   const url = new URL(request.url);
   const credentials = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
   if (!credentials) return jsonResponse({error:'A számlatár most nem érhető el.'},503);
@@ -1242,11 +1242,18 @@ async function hubExpenseInvoices(request, env) {
   if (await upload.slice(0,5).text() !== '%PDF-') return jsonResponse({error:'PDF számlafájl szükséges.'},422);
   const label = upload.name.replace(/\.pdf$/i,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
     .replace(/[^A-Za-z0-9_.-]+/g,'-').replace(/^[.-]+|[.-]+$/g,'').slice(0,110) || 'kiadasi-szamla';
-  const filename = crypto.randomUUID() + '--' + label + '.pdf';
+  const eventId = crypto.randomUUID();
+  const filename = eventId + '--' + label + '.pdf';
   const response = await fetch(`${storage}/${bucket}/${prefix}/${filename}`,{method:'POST',
     headers:{...headers,'content-type':'application/pdf'},body:upload});
   if (!response.ok) return jsonResponse({error:'A kiadási számlát nem sikerült feltölteni.'},502);
-  return jsonResponse({ok:true});
+  try{
+    const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+    const [profile]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+courier,select:'courier_id,courier_name',limit:1});
+    await hubFinanceRpc(env,'hub_enqueue_status_emails',{p_batch:eventId,p_actor:user?.username||'Hub',p_template:'document_uploaded',p_rows:[{
+      courier_id:courier,courier_name:key(profile?.courier_name),variables:{month,document_type:'Kiadási számla',document_title:upload.name}}]});
+    return jsonResponse({ok:true});
+  }catch(error){console.error('Expense invoice email queue failed',error.name);return jsonResponse({ok:true,emailWarning:'A számla feltöltődött, de az e-mail értesítést nem sikerült sorba állítani.'});}
 }
 
 async function hubFinanceWorkflow(request,env,user){
@@ -4381,7 +4388,8 @@ async function hubFetch(request, env, executionContext) {
       if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Nem támogatott művelet.'},405);
       const access=await requireDashboardUser(request,env);
       if(access.error)return access.error;
-      try{return await hubExpenseInvoices(request,env);}
+      if(request.method==='POST'&&!['admin','superadmin'].includes(key(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      try{return await hubExpenseInvoices(request,env,access.user);}
       catch{return jsonResponse({error:'A Hub számlatára nem érhető el.'},502);}
     }
     if(url.pathname==='/api/courier360-finance-workflow'){
@@ -4958,7 +4966,7 @@ export default {
   async fetch(request,env,ctx){
     const response=await hubFetch(request,env,ctx);
     const path=new URL(request.url).pathname;
-    if(request.method==='POST'&&response.ok&&ctx?.waitUntil&&['/api/courier360-complaint','/api/courier360-payment-close','/api/hub-finance-workbench','/api/pwa-finance-source','/api/hub-status-email','/api/hub-courier-email'].includes(path)){
+    if(request.method==='POST'&&response.ok&&ctx?.waitUntil&&['/api/courier360-complaint','/api/courier360-payment-close','/api/hub-finance-workbench','/api/pwa-finance-source','/api/hub-status-email','/api/hub-courier-email','/api/courier360-expense-invoices'].includes(path)){
       const wakeUrl=new URL('/api/health',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
       if(wakeUrl.protocol==='http:')wakeUrl.protocol='https:';
       ctx.waitUntil(fetch(wakeUrl,{headers:{accept:'application/json'},signal:AbortSignal.timeout(60000)}).catch(()=>{}));

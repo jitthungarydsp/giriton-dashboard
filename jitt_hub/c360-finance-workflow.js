@@ -133,9 +133,9 @@ function c360OpenExpenseInvoices(p) {
     close.disabled = submit.disabled = true;
     status.textContent = 'Feltöltés…';
     try {
-      await api(url,{method:'POST',body:new FormData(form)});
+      const result = await api(url,{method:'POST',body:new FormData(form)});
       form.reset();
-      status.textContent = 'A kiadási számla feltöltve.';
+      status.textContent = result.emailWarning || 'A kiadási számla feltöltve; az értesítés sorba állítva.';
       await reload();
     } catch (error) {
       status.textContent = error.message;

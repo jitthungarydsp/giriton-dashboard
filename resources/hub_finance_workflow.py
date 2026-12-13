@@ -86,7 +86,7 @@ async def execute_workflow(envelope,invoice_file,api):
         if not reason or len(reason) > 1000:
             raise HTTPException(422, 'Add meg a kézi jóváhagyás indokát.')
         note = f"Kézi számlajóváhagyás: {reason}. Admin: {envelope['actor']}. Dokumentum: {data['documentId']}"
-        api['upsert_workflow_status'](view, month, 'invoice_check', 'done', note[:1500], '')
+        api['upsert_workflow_status']({**view, '_notification_actor':'hub-email:'+str(envelope['actor'])}, month, 'invoice_check', 'done', note[:1500], '')
         return {'ok':True, 'message':'A számlát kézzel jóváhagytad.'}
     if action=='reject_invoice':
         if month.isoformat() != "2026-11-01" or not api['workflow_done'](states,'invoice_submit'):
@@ -94,7 +94,7 @@ async def execute_workflow(envelope,invoice_file,api):
         reason = str(data.get('note') or '').strip()
         if not reason or len(reason) > 1000:
             raise HTTPException(422,'Add meg a javítás indokát.')
-        api['upsert_workflow_status'](view,month,'invoice_check','open','Javítás szükséges: '+reason,'')
+        api['upsert_workflow_status']({**view, '_notification_actor':'hub-email:'+str(envelope['actor'])},month,'invoice_check','open','Javítás szükséges: '+reason,'')
         api['upsert_workflow_status'](view,month,'invoice_submit','open','A javított számla feltöltésre vár.','')
         return {'ok':True,'message':'Javítás kérve. A futár újra feltöltheti a számláját.'}
     if action=='recheck_invoice':
