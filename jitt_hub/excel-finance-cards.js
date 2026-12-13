@@ -121,7 +121,6 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
       </details>
       <footer class="hub-finance-totals" aria-label="Havi összesítés">
         ${sections.map(section => section.subtotal).join('')}
-        <div class="hub-finance-subtotal"><span>Kifizetendő</span><strong>${esc(amount(row.finalAmountHuf))}</strong></div>
       </footer>`;
 }
 

@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const runtime=process.env.HUB_PLAYWRIGHT_RUNTIME||path.join(require('node:os').homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-test('Courier finance pins summary and submenu and opens Excel route details and edits the shared draft in a modal',async()=>{
+test('Courier finance pins summary and totals and opens Excel route details and edits the shared draft in a modal',async()=>{
  const {chromium}=require(runtime),browser=await chromium.launch({channel:'chrome',headless:true});
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -36,6 +36,12 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  const incomePosition=await incomeSubtotal.boundingBox(),expensePosition=await expenseSubtotal.boundingBox();
  assert(incomePosition.x<expensePosition.x);
  assert(Math.abs(incomePosition.y-expensePosition.y)<1);
+ for(const [index, kind] of ['income','expense'].entries()){
+  const column=await groups.nth(index).boundingBox();
+  const subtotal=await page.locator(`[data-finance-subtotal="${kind}"]`).boundingBox();
+  assert(Math.abs(subtotal.x-column.x)<1);
+  assert(Math.abs(subtotal.width-column.width)<1);
+ }
  const detail=page.locator('#daily-finance-detail-dialog');
  await page.locator('[data-daily-finance-card="base"]').click();
  assert.match(await detail.textContent(),/Ford Transit/);
@@ -47,21 +53,22 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  const amountsPanel=await page.locator('.c360-hub-excel-finance').boundingBox();
  const financeContent=await page.locator('.c360-content').boundingBox();
  assert.equal(amountsPanel.width,financeContent.width);
- assert.equal(await page.locator('[data-c360-finance-step="tig"]').count(),1);
+ assert.equal(await page.locator('.c360-finance-steps').count(),0);
+ assert.equal(await page.locator('[data-c360-finance-step="invoice_submit"]').count(),1);
  await page.evaluate(()=>{
   document.querySelector('.hub-finance-groups').style.minHeight='1200px';
   scrollTo(0,600);
  });
  await page.waitForFunction(()=>window.scrollY===600);
- const header=await page.locator('.c360-sticky-heading').boundingBox(),summary=await page.locator('.c360-finance-summary').boundingBox(),steps=await page.locator('.c360-finance-steps').boundingBox();
- assert(summary.y>=header.y+header.height-2);assert(steps.y>=summary.y+summary.height-2);assert(summary.y<200);
+ const header=await page.locator('.c360-sticky-heading').boundingBox(),summary=await page.locator('.c360-finance-summary').boundingBox();
+ assert(summary.y>=header.y+header.height-2);assert(summary.y<200);
  const workbenchHeader=await page.locator('[data-c360-hub-excel-finance] > header').boundingBox();
  const groupHeader=await groups.nth(0).locator('header').boundingBox();
  const totals=await page.locator('.hub-finance-totals').boundingBox();
- assert(workbenchHeader.y>=steps.y+steps.height-2);
+ assert(workbenchHeader.y>=summary.y+summary.height-2);
  assert(groupHeader.y>=workbenchHeader.y+workbenchHeader.height-2);
  assert(Math.abs(totals.y+totals.height-1000)<2);
- assert.equal(await page.locator('.hub-finance-totals').getByText('Kifizetendő',{exact:true}).count(),1);
+ assert.equal(await page.locator('.hub-finance-totals').getByText('Kifizetendő',{exact:true}).count(),0);
  await page.evaluate(()=>{
   document.querySelector('.hub-finance-groups').style.minHeight='';
   scrollTo(0,0);
@@ -102,14 +109,25 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));assert.match(await page.locator('.c360-finance-total').textContent(),/10000/);
  assert.equal(await expenseSubtotal.innerText(),'-10000 Ft');
  await page.locator('[data-workbench-action="recalculate"]').click();await page.locator('[data-workbench-action="discard"]').waitFor();await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));
+ await groups.nth(0).getByRole('button',{name:'Számla feltöltése'}).click();
+ const expenseReturn=page.getByRole('button',{name:'Vissza az elszámoláshoz'});
+ await expenseReturn.click();
+ await groups.nth(0).getByRole('heading',{name:'Bevétel'}).waitFor();
+ const openWorkflow = step => page.evaluate(step => {
+  const button = document.createElement('button');
+  button.dataset.c360FinanceStep = step;
+  document.body.append(button);
+  button.click();
+  button.remove();
+ }, step);
  await page.evaluate(()=>{calls=[]});
- await page.locator('[data-c360-finance-step="pwa_settlement"]').click();await page.frameLocator('[data-c360-settlement-preview]').getByRole('heading',{name:'Elszámolásom'}).waitFor();assert.equal(await page.evaluate(()=>calls.filter(c=>!['overview','settlement_preview'].includes(c.action)).length),0);
+ await openWorkflow('pwa_settlement');await page.frameLocator('[data-c360-settlement-preview]').getByRole('heading',{name:'Elszámolásom'}).waitFor();assert.equal(await page.evaluate(()=>calls.filter(c=>!['overview','settlement_preview'].includes(c.action)).length),0);
  await page.evaluate(()=>{calls=[]});
- await page.locator('[data-c360-finance-step="tig"]').click();await page.getByRole('button',{name:'TIG generálása',exact:true}).waitFor();await page.frameLocator('[data-c360-tig-preview]').getByRole('heading',{name:'Futár TIG előnézet'}).waitFor();assert.equal(await page.evaluate(()=>calls.filter(c=>c.action!=='overview').length),0);
+ await openWorkflow('tig');await page.getByRole('button',{name:'TIG generálása',exact:true}).waitFor();await page.frameLocator('[data-c360-tig-preview]').getByRole('heading',{name:'Futár TIG előnézet'}).waitFor();assert.equal(await page.evaluate(()=>calls.filter(c=>c.action!=='overview').length),0);
  await page.getByRole('button',{name:'TIG generálása',exact:true}).click();await page.waitForFunction(()=>calls.some(c=>c.action==='generate_tig'));
- await page.locator('[data-c360-finance-step="invoice_submit"]').click();const upload=page.locator('[data-c360-invoice-upload]');await upload.waitFor();await upload.locator('[name="invoiceNumber"]').fill('INV-2');await upload.locator('[name="grossAmount"]').fill('10000');await upload.locator('[name="note"]').fill('Admin feltöltés');await upload.locator('[name="invoice_file"]').setInputFiles({name:'szamla.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});await page.screenshot({path:path.join(require('node:os').tmpdir(),'hub-c360-invoice-upload.png'),fullPage:true});await upload.getByRole('button',{name:'Számla feltöltése',exact:true}).click();await page.waitForFunction(()=>calls.some(c=>c.action==='upload_invoice'));
- await page.locator('[data-c360-finance-step="invoice_check"]').click();await page.getByRole('button',{name:'Legújabb számlák ellenőrzése'}).click();await page.getByRole('heading',{name:'Az ellenőrzés sikeres',exact:true}).waitFor();
- await page.locator('[data-c360-finance-step="invoice_payment"]').click();await page.locator('[data-c360-payment-record] [name="note"]').fill('Kifizetve 10000 Ft');await page.getByRole('button',{name:'Kifizetés rögzítése',exact:true}).click();await page.waitForFunction(()=>calls.some(c=>c.url==='/api/courier360-payment-close'));
+ await openWorkflow('invoice_submit');const upload=page.locator('[data-c360-invoice-upload]');await upload.waitFor();await upload.locator('[name="invoiceNumber"]').fill('INV-2');await upload.locator('[name="grossAmount"]').fill('10000');await upload.locator('[name="note"]').fill('Admin feltöltés');await upload.locator('[name="invoice_file"]').setInputFiles({name:'szamla.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});await page.screenshot({path:path.join(require('node:os').tmpdir(),'hub-c360-invoice-upload.png'),fullPage:true});await upload.getByRole('button',{name:'Számla feltöltése',exact:true}).click();await page.waitForFunction(()=>calls.some(c=>c.action==='upload_invoice'));
+ await openWorkflow('invoice_check');await page.getByRole('button',{name:'Legújabb számlák ellenőrzése'}).click();await page.getByRole('heading',{name:'Az ellenőrzés sikeres',exact:true}).waitFor();
+ await openWorkflow('invoice_payment');await page.locator('[data-c360-payment-record] [name="note"]').fill('Kifizetve 10000 Ft');await page.getByRole('button',{name:'Kifizetés rögzítése',exact:true}).click();await page.waitForFunction(()=>calls.some(c=>c.url==='/api/courier360-payment-close'));
  const requests=await page.evaluate(()=>calls);assert(requests.every(c=>c.courierId==='6909'&&c.month==='2026-11'));
  assert.deepEqual(errors,[]);
  }finally{await browser.close();}

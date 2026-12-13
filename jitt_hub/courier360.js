@@ -459,21 +459,20 @@ async function c360LoadHubExcelFinance(p){
 
 function c360Finance(p){
   const f=p.finance,snapshot=p.financeSnapshot,details=p.financeDetails;
-  const steps=[['settlement','Elszámolás'],['tig','TIG'],['invoice_submit','Számlafeltöltés'],['invoice_check','Számlaellenőrzés'],['invoice_payment','Kifizetés']];
+  const steps=['settlement','tig','invoice_submit','invoice_check','invoice_payment'];
   const paid=p.closure?.status==='done'||p.workflowStates?.invoice_payment?.status==='done';
-  const current=paid?-1:steps.findIndex(([key])=>p.workflowStates?.[key]?.status!=='done');
-  const currentNote=current<0?'':p.workflowStates?.[steps[current][0]]?.status_note;
+  const current=paid?null:steps.find(key=>p.workflowStates?.[key]?.status!=='done');
+  const currentNote=current?p.workflowStates?.[current]?.status_note:'';
   const advance=details?.advance,unavailable=p.financeDetailsError?'Nem elérhető':details?'Nincs megadva':'Betöltés…';
-  const active=c360ActiveFinanceStep(p),menus=[steps[0],['pwa_settlement','PWA – Elszámolás'],...steps.slice(1)];
+  const active=c360ActiveFinanceStep(p);
   return `<div class="c360-finance-summary">
     <article class="panel c360-finance-total"><span>Kifizetendő</span><strong>${p.hubExcelFinance?.row?(p.hubExcelFinance.row.finalAmountHuf==null?'Ellenőrizendő':huf(p.hubExcelFinance.row.finalAmountHuf)):'—'}</strong><small>${p.hubExcelFinance?.row?`Hub ${esc(p.hubExcelFinance.row.source)} ${p.hubExcelFinance.hasChanges?'munkapéldány':'elszámolás'}`:p.hubExcelFinanceLoaded?'Nincs feltöltött Hub Excel elszámolás':'Hub Excel betöltése…'}</small></article>
     <button type="button" class="panel c360-settlement-status" data-c360-settlement-status aria-haspopup="dialog"><span>Elszámolás állapota</span><strong>${esc(f?.status||'Nincs rögzítve')}</strong><small>${snapshot?c360Date(snapshot.createdAt):''}</small></button>
     <button type="button" class="panel c360-advance-card" data-c360-advance aria-haspopup="dialog"><span>${advance&&(advance.activeCount||advance.pendingCount||advance.unlinkedCount||advance.remainingHuf>0)?'<i class="c360-advance-light" aria-label="Van nyitott előleg" role="img"></i> ':''}Nyitott fizetési előleg</span><strong>${advance?huf(advance.remainingHuf):esc(unavailable)}</strong>${advance?`<small>Fennmaradó törlesztés · ${advance.pendingCount} elbírálásra váró igény${advance.pendingCount?' · '+huf(advance.pendingHuf):''}${advance.unlinkedCount?' · ütemezés nélküli előleg is van':''}</small>`:''}</button>
     <article class="panel"><span>ÁFA-státusz</span><strong>${esc(details?.vatStatus||unavailable)}</strong></article>
   </div>
-  <ol class="c360-finance-steps" aria-label="Elszámolás lépései">${menus.map(([key,label])=>`<li ${key===steps[current]?.[0]?'aria-current="step"':''}><button type="button" class="c360-button ${key===active?'active':''}" data-c360-finance-step="${key}" aria-pressed="${key===active}">${key!=='pwa_settlement'&&(paid||p.workflowStates?.[key]?.status==='done')?'✓ ':''}${label}</button></li>`).join('')}</ol>
   ${currentNote?`<p class="c360-source">${esc(currentNote)}</p>`:''}
-  ${active!=='settlement'?`<div data-c360-workflow-panel>${c360FinanceWorkflowMarkup(p,active)}</div>`:`<article class="panel c360-hub-excel-finance"><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>`}`;
+  ${active!=='settlement'?`<button type="button" class="c360-button c360-finance-return" data-c360-finance-step="settlement">← Vissza az elszámoláshoz</button><div data-c360-workflow-panel>${c360FinanceWorkflowMarkup(p,active)}</div>`:`<article class="panel c360-hub-excel-finance"><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>`}`;
 }
 
 async function c360LoadFinanceDetails(p){
@@ -1564,14 +1563,13 @@ let c360FinanceStickyObserver;
 function c360ObserveFinanceSticky(){
   c360FinanceStickyObserver?.disconnect();
   const root=document.querySelector('#courier360-page');if(!root)return;
-  const header=root.querySelector('.c360-sticky-heading'),summary=root.querySelector('.c360-finance-summary'),steps=root.querySelector('.c360-finance-steps');
+  const header=root.querySelector('.c360-sticky-heading'),summary=root.querySelector('.c360-finance-summary');
   const workbenchHeader=root.querySelector('[data-c360-hub-excel-finance] > .daily-inline-finance-head');
   const measure=()=>{
     root.style.setProperty('--c360-workbench-heading-height',`${workbenchHeader?.getBoundingClientRect().height||0}px`);
     root.style.setProperty('--c360-heading-height',`${header?.getBoundingClientRect().height||0}px`);
     root.style.setProperty('--c360-summary-height',`${summary?.getBoundingClientRect().height||0}px`);
-    root.style.setProperty('--c360-steps-height',`${steps?.getBoundingClientRect().height||0}px`);
   };
   measure();if(typeof ResizeObserver==='undefined')return;
-  c360FinanceStickyObserver=new ResizeObserver(measure);[header,summary,steps,workbenchHeader].filter(Boolean).forEach(node=>c360FinanceStickyObserver.observe(node));
+  c360FinanceStickyObserver=new ResizeObserver(measure);[header,summary,workbenchHeader].filter(Boolean).forEach(node=>c360FinanceStickyObserver.observe(node));
 }

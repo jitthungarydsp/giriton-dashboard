@@ -1239,7 +1239,6 @@
 .daily-finance-detail-dialog .daily-finance-breakdown { margin-top:18px;border-color:var(--line); }
 
 #courier360-page .c360-finance-summary { position:sticky;top:var(--c360-heading-height,0px);z-index:24;background:var(--bg);padding:10px 0;margin-top:0; }
-#courier360-page .c360-finance-steps { position:sticky;top:calc(var(--c360-heading-height,0px) + var(--c360-summary-height,0px));z-index:23;background:var(--bg);padding:8px 0;margin-top:0; }
 #courier360-page .c360-finance-summary .panel { display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:7px; }
 #courier360-page .c360-finance-selected { margin-bottom:22px;padding-bottom:18px;border-bottom:1px solid var(--line); }
 #courier360-page .c360-finance-selected.daily-finance-breakdown { padding:16px;margin-top:0; }
@@ -1254,8 +1253,6 @@
 .daily-card-item-form footer { display:flex;justify-content:flex-end; }
 .daily-finance-detail-dialog { max-height:90vh;overflow-y:auto; }
 
-#courier360-page .c360-finance-steps { list-style:none;display:flex;flex-wrap:wrap;gap:8px; }
-#courier360-page .c360-finance-steps button.active { background:var(--blue-soft);border-color:var(--blue);color:var(--blue); }
 #courier360-page [data-c360-workflow-panel] fieldset { border:0;padding:0;min-width:0; }
 #courier360-page [data-c360-workflow-panel] label { display:grid;gap:8px; }
 #courier360-page [data-c360-workflow-panel] input,#courier360-page [data-c360-workflow-panel] textarea,#courier360-page [data-c360-workflow-panel] select { box-sizing:border-box;min-width:0;width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit; }
@@ -1264,8 +1261,6 @@
 #courier360-page .daily-inline-finance-head { flex-wrap:wrap; }
 #courier360-page [data-c360-workflow-panel] button:disabled { opacity:.5;cursor:not-allowed; }
 
-#courier360-page .c360-finance-steps li[aria-current] { background:none;font-weight:inherit; }
-#courier360-page .c360-finance-steps li[aria-current] button::after { content:' •';color:var(--blue); }
 #courier360-page [data-c360-workflow-panel] input::file-selector-button { padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--blue-soft);color:var(--ink);margin-right:10px;cursor:pointer; }
 
 .c360-tig-preview { display:block;width:100%;height:650px;border:0;border-radius:16px;margin:18px 0;background:#f1f4ef; }
@@ -1300,7 +1295,7 @@
 .hub-finance-group { display:flex; flex-direction:column; min-width:0; border:1px solid var(--line); border-radius:12px; padding:0 12px; }
 .hub-finance-group h4 { padding:13px 0; margin:0; }
 .c360-hub-excel-finance {
-  --c360-workbench-top:calc(var(--c360-heading-height,0px) + var(--c360-summary-height,0px) + var(--c360-steps-height,0px));
+  --c360-workbench-top:calc(var(--c360-heading-height,0px) + var(--c360-summary-height,0px));
 }
 [data-c360-hub-excel-finance] > .daily-inline-finance-head {
   position:sticky; top:var(--c360-workbench-top); z-index:20; background:var(--card); padding-block:8px;
@@ -1322,10 +1317,13 @@
 .hub-finance-group .daily-finance-card strong { white-space:nowrap; font-size:inherit; }
 .hub-finance-group .daily-finance-card small { display:none; }
 .hub-finance-totals {
-  position:sticky; bottom:0; z-index:18; display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
-  gap:12px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px;
+  position:sticky; bottom:0; z-index:18; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:14px; background:var(--card);
 }
-.hub-finance-subtotal { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 8px; font-weight:700; }
+.hub-finance-subtotal {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 8px; font-weight:700;
+  border:1px solid var(--line); border-radius:10px; padding:10px 12px;
+}
 @media(max-width:620px) { .hub-finance-group > header { position:static; } .hub-finance-subtotal { display:grid; } }
 .hub-finance-subtotal[data-finance-subtotal="income"] { color:color-mix(in srgb,var(--green) 78%,var(--ink)); }
 .hub-finance-subtotal[data-finance-subtotal="expense"] { color:color-mix(in srgb,var(--red) 78%,var(--ink)); }
@@ -1333,3 +1331,5 @@
 .hub-finance-more { margin-top:14px; }
 .hub-finance-more summary { padding-bottom:12px; cursor:pointer; }
 @media(max-width:620px) { .hub-finance-groups { grid-template-columns:1fr; } }
+
+.c360-finance-return { margin:8px 0 12px; }
