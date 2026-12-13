@@ -458,16 +458,12 @@ async function c360LoadHubExcelFinance(p){
 }
 
 function c360Finance(p){
-  const f=p.finance,snapshot=p.financeSnapshot,details=p.financeDetails,payment=p.payment;
+  const f=p.finance,snapshot=p.financeSnapshot,details=p.financeDetails;
   const steps=[['settlement','Elszámolás'],['tig','TIG'],['invoice_submit','Számlafeltöltés'],['invoice_check','Számlaellenőrzés'],['invoice_payment','Kifizetés']];
   const paid=p.closure?.status==='done'||p.workflowStates?.invoice_payment?.status==='done';
   const current=paid?-1:steps.findIndex(([key])=>p.workflowStates?.[key]?.status!=='done');
   const currentNote=current<0?'':p.workflowStates?.[steps[current][0]]?.status_note;
   const advance=details?.advance,unavailable=p.financeDetailsError?'Nem elérhető':details?'Nincs megadva':'Betöltés…';
-  const latestTig=[...(p.acceptances||[])].reverse().find(row=>row.action_key==='tig'&&!row.process_id);
-  const file=row=>`<a class="c360-button" href="/api/courier360-document?courier=${encodeURIComponent(p.courier.id)}&id=${encodeURIComponent(row.id)}" target="_blank" rel="noopener">${esc(row.title||row.file_name||row.document_type)} ↗</a>`;
-  const tigDocuments=payment?.tigDocuments||[],tigRows=payment?.tigBreakdown?.rows||[];
-  const compare={match:'Egyezik',mismatch:'Eltérés',missing:'Feltöltésre vár',not_required:'Nem szükséges',unknown:'Nincs összehasonlítható összeg'};
   const active=c360ActiveFinanceStep(p),menus=[steps[0],['pwa_settlement','PWA – Elszámolás'],...steps.slice(1)];
   return `<div class="c360-finance-summary">
     <article class="panel c360-finance-total"><span>Kifizetendő</span><strong>${p.hubExcelFinance?.row?(p.hubExcelFinance.row.finalAmountHuf==null?'Ellenőrizendő':huf(p.hubExcelFinance.row.finalAmountHuf)):'—'}</strong><small>${p.hubExcelFinance?.row?`Hub ${esc(p.hubExcelFinance.row.source)} ${p.hubExcelFinance.hasChanges?'munkapéldány':'elszámolás'}`:p.hubExcelFinanceLoaded?'Nincs feltöltött Hub Excel elszámolás':'Hub Excel betöltése…'}</small></article>
@@ -477,14 +473,7 @@ function c360Finance(p){
   </div>
   <ol class="c360-finance-steps" aria-label="Elszámolás lépései">${menus.map(([key,label])=>`<li ${key===steps[current]?.[0]?'aria-current="step"':''}><button type="button" class="c360-button ${key===active?'active':''}" data-c360-finance-step="${key}" aria-pressed="${key===active}">${key!=='pwa_settlement'&&(paid||p.workflowStates?.[key]?.status==='done')?'✓ ':''}${label}</button></li>`).join('')}</ol>
   ${currentNote?`<p class="c360-source">${esc(currentNote)}</p>`:''}
-  ${active!=='settlement'?`<div data-c360-workflow-panel>${c360FinanceWorkflowMarkup(p,active)}</div>`:`<div class="c360-two c360-finance-columns"><article class="panel c360-hub-excel-finance"><h3>Havi összegek</h3><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>
-  <article class="panel c360-finance-right"><h3>TIG és számlák</h3>
-    ${c360Pair('TIG elfogadása',p.workflowStates?.tig?.status==='done'?(latestTig?c360Date(latestTig.accepted_at):'Elfogadva'):'Elfogadásra vár')}
-    ${[['Utalásos számla',payment?.transfer],['Készpénzes számla',payment?.cash]].map(([label,row])=>c360Pair(label,row?`${row.expectedHuf==null?'—':huf(row.expectedHuf)} · ${esc(compare[row.result]||'—')}${row.result==='mismatch'?' · '+huf(row.differenceHuf):''}`:'—')+(row?.document?file(row.document):'')).join('')}
-    ${tigDocuments.length||tigRows.length?`<details class="c360-details"><summary>TIG részletei</summary>${tigDocuments.map(file).join(' ')}${tigRows.length?c360Table(['Tétel','Nettó','ÁFA','Bruttó'],tigRows.map(row=>[esc(row.label||row.key),...[row.netHuf,row.vatHuf,row.grossHuf].map(value=>value==null?'—':huf(value))])):''}</details>`:''}
-    ${c360Pair('Kifizetés ideje',c360Date(payment?.closedAt||p.closure?.closed_at))}
-    ${c360Go('logs','Összes dokumentum')}
-  </article></div>`}`;
+  ${active!=='settlement'?`<div data-c360-workflow-panel>${c360FinanceWorkflowMarkup(p,active)}</div>`:`<article class="panel c360-hub-excel-finance"><h3>Havi összegek</h3><div data-c360-hub-excel-finance>${c360HubExcelFinance(p)}</div></article>`}`;
 }
 
 async function c360LoadFinanceDetails(p){

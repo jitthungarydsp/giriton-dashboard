@@ -1241,12 +1241,10 @@
 #courier360-page .c360-finance-summary { position:sticky;top:var(--c360-heading-height,0px);z-index:24;background:var(--bg);padding:10px 0;margin-top:0; }
 #courier360-page .c360-finance-steps { position:sticky;top:calc(var(--c360-heading-height,0px) + var(--c360-summary-height,0px));z-index:23;background:var(--bg);padding:8px 0;margin-top:0; }
 #courier360-page .c360-finance-summary .panel { display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:7px; }
-#courier360-page .c360-finance-columns { align-items:start; }
-#courier360-page .c360-finance-right { position:sticky;top:calc(var(--c360-heading-height,0px) + var(--c360-summary-height,0px) + var(--c360-steps-height,0px) + 10px);max-height:calc(100dvh - var(--c360-heading-height,0px) - var(--c360-summary-height,0px) - var(--c360-steps-height,0px) - 24px);overflow-y:auto;min-width:0; }
 #courier360-page .c360-finance-selected { margin-bottom:22px;padding-bottom:18px;border-bottom:1px solid var(--line); }
 #courier360-page .c360-finance-selected.daily-finance-breakdown { padding:16px;margin-top:0; }
 #courier360-page .daily-finance-card[aria-pressed="true"] { background:var(--blue-soft);border-color:var(--blue); }
-@media(max-width:760px){#courier360-page .c360-finance-columns{display:flex;flex-direction:column}#courier360-page .c360-finance-columns>article{width:100%;box-sizing:border-box}#courier360-page .c360-finance-right{position:static;max-height:none}#courier360-page .c360-finance-summary{gap:6px}#courier360-page .c360-finance-summary .panel{padding:10px;font-size:12px}#courier360-page .c360-finance-summary strong{font-size:16px}}
+@media(max-width:760px){#courier360-page .c360-finance-summary{gap:6px}#courier360-page .c360-finance-summary .panel{padding:10px;font-size:12px}#courier360-page .c360-finance-summary strong{font-size:16px}}
 
 .daily-workbench-actions { display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end; }
 .daily-card-item-form { margin-top:24px;padding-top:20px;border-top:1px solid var(--line); }

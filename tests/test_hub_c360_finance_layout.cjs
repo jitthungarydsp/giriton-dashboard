@@ -38,7 +38,11 @@ test('Courier finance pins summary and submenu and opens Excel route details and
  assert.equal(await detail.getByRole('columnheader',{name:'Borravaló'}).count(),1);
  await page.keyboard.press('Escape');
  await detail.waitFor({state:'hidden'});
- const left=await page.locator('.c360-hub-excel-finance').boundingBox(),right=await page.locator('.c360-finance-right').boundingBox();assert(right.x>=left.x+left.width);
+ assert.equal(await page.getByRole('heading',{name:'TIG és számlák',exact:true}).count(),0);
+ const amountsPanel=await page.locator('.c360-hub-excel-finance').boundingBox();
+ const financeContent=await page.locator('.c360-content').boundingBox();
+ assert.equal(amountsPanel.width,financeContent.width);
+ assert.equal(await page.locator('[data-c360-finance-step="tig"]').count(),1);
  await page.evaluate(()=>scrollTo(0,600));await page.waitForTimeout(100);
  const header=await page.locator('.c360-sticky-heading').boundingBox(),summary=await page.locator('.c360-finance-summary').boundingBox(),steps=await page.locator('.c360-finance-steps').boundingBox();
  assert(summary.y>=header.y+header.height-2);assert(steps.y>=summary.y+summary.height-2);assert(summary.y<200);
