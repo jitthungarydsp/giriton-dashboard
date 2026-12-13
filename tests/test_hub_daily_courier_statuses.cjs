@@ -9,7 +9,7 @@ test('Courier status view shows current status, absent settlement and month-spec
  ctx.renderDailyCourierStatuses(root,'',null);
  assert.match(filterUi.innerHTML,/Összes futár · 2/);
  assert.match(filterUi.innerHTML,/Elszámolás elfogadására vár · 1/);
- ctx.dailyStatusFilter='Elszámolás elfogadására vár';ctx.renderDailyCourierStatuses(root,'',null);assert(!root.innerHTML.includes('Ádám'));
+ ctx.dailyStatusFilter='Elszámolás elfogadására vár';ctx.renderDailyCourierStatuses(root,'',null);assert(!root.innerHTML.includes('Ádám'));assert.match(root.innerHTML,/Státuszlevél küldése/);
  ctx.dailyStatusFilter='';ctx.renderDailyCourierStatuses(root,'',null);
  assert.match(root.innerHTML,/Elszámolás elfogadására vár/);assert.match(root.innerHTML,/Nincs rögzített elszámolás/);
  ctx.renderDailyCourierStatuses(root,'noel',null);assert(!root.innerHTML.includes('Ádám'));
