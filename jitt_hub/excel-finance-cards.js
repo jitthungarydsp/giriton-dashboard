@@ -1,4 +1,4 @@
-function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, separateDetails=false) {
+function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, separateDetails=false, grouped=false) {
   if (!['Excel','API','DevTest'].includes(row?.source)) return '';
   const amount = value => value == null ? 'Ellenőrizendő' : huf(value);
   const negative = value => value == null ? null : Number(value)===0?0:-Math.abs(Number(value));
@@ -74,8 +74,9 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
       ['malus', 'Körmalusz', negative(row.malus), adjustmentItems('malus')],
       ['other', 'Egyéb tételek', otherAmount, otherItems],
     ];
-    return `${includeTotal ? `<div class="hub-excel-finance-total"><span>Végösszeg</span><strong>${amount(row.finalAmountHuf)}</strong><small>Alapdíj − autóhasználat + bónuszok + borravaló + korrekciók + egyéb tételek − malusz − előleg + ATM-hatás − eszközhasználat. ${(row.manualCardItems||[]).some(item=>item.key==='loyalty_bonus')?'A kézzel hozzáadott lojalitással.':'Lojalitás nélkül.'}</small></div>
-      ` : ''}<div class="hub-excel-finance-grid">${cards.map(([key,label,value,items,missing,kind='huf']) => {
+    const total = `${includeTotal ? `<div class="hub-excel-finance-total"><span>Végösszeg</span><strong>${amount(row.finalAmountHuf)}</strong><small>Alapdíj − autóhasználat + bónuszok + borravaló + korrekciók + egyéb tételek − malusz − előleg + ATM-hatás − eszközhasználat. ${(row.manualCardItems||[]).some(item=>item.key==='loyalty_bonus')?'A kézzel hozzáadott lojalitással.':'Lojalitás nélkül.'}</small></div>
+      ` : ''}`;
+    const renderCard = ([key,label,value,items,missing,kind='huf']) => {
         const countKeys=['orders','routes','normal_routes','highlighted_routes','express_normal_routes','express_highlighted_routes','reserve_status'];
         const manual=(row.manualCardItems||[]).filter(item=>item.key===key || key==='payable'&&!countKeys.includes(item.key) || key==='bonus_malus'&&['bonus','malus'].includes(item.key) || key==='bonus'&&item.key==='bonus_malus' || key==='correction_income'&&item.key==='payable');
         if(kind==='huf'&&manual.length&&!items.length&&value!=null){const prior=Number(value)-manual.reduce((sum,item)=>sum+Number(item.amount||0),0);if(prior)items=[{label:'Korábbi összeg',amount:prior}];}
@@ -88,7 +89,23 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
         const detailContent=routeDetail?routeDetail+(manual.length?`<h5>Hozzáadott tételek</h5>${table(manual)}`:''):content;
         if(separateDetails)return `<button type="button" class="daily-finance-card" data-daily-finance-card="${key}" aria-haspopup="dialog"><span>${esc(label)}</span><strong>${value==null?'Nincs adat':display}</strong><small>Részletek megnyitása</small></button><template data-daily-finance-template="${key}"><h4>${esc(label)}</h4>${detailContent}${missing?`<p>${esc(missing)} tétel ellenőrizendő.</p>`:''}</template>`;
         return `<details data-excel-finance-card="${key}"><summary><span>${esc(label)}</span><strong>${display}</strong></summary><div>${content}${missing ? `<p class="hub-excel-finance-warning">${esc(missing)} tétel részlete hiányzik.</p>` : ''}${mismatch ? '<p class="hub-excel-finance-warning">A részletek összege eltér a kártya összegétől.</p>' : ''}</div></details>`;
-      }).join('')}</div>`;
+    };
+    if (!grouped) return total + `<div class="hub-excel-finance-grid">${cards.map(renderCard).join('')}</div>`;
+
+    const groups = [
+      ['Bevétel', ['base','tip','delay_bonus','compliance_bonus','address_bonus_kifli','loyalty_bonus','customer_rating','bonus','correction_income']],
+      ['Kiadás', ['vehicle_fee','device_fee','malus','salary_advance','reserve','insurance_fee','correction_deduction']],
+    ];
+    const groupedKeys = new Set(groups.flatMap(([, keys]) => keys));
+    const remaining = cards.filter(([key]) => !groupedKeys.has(key));
+    const body = groups.map(([title, keys]) => {
+      const entries = keys.map(key => cards.find(card => card[0] === key));
+      return `<section class="hub-finance-group"><h4>${title}</h4>${entries.map(renderCard).join('')}</section>`;
+    }).join('');
+    return total + `<div class="hub-finance-groups">${body}</div>
+      <details class="hub-finance-more"><summary>További elszámolási adatok</summary>
+        <div class="hub-excel-finance-grid">${remaining.map(renderCard).join('')}</div>
+      </details>`;
 }
 
 function createHubExcelFinanceCards(panel, {esc, huf}) {

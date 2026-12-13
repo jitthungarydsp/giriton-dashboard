@@ -428,7 +428,7 @@ function c360HubExcelFinance(p){
   if(!p.hubExcelFinanceLoaded)return c360Missing('A Hub Excel elszámolás betöltése…');
   const data=p.hubExcelFinance;
   if(!data?.row)return c360Missing('Ehhez a hónaphoz nincs feltöltött Hub Excel elszámolás ennél a futárnál.');
-  return dailyWorkbenchMarkup(data,false);
+  return dailyWorkbenchMarkup(data,false,true);
 }
 function c360ApplyWorkbench(result){
   const p=courier360State.payload;

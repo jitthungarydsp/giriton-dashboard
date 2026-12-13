@@ -22,6 +22,11 @@ test('Courier finance pins summary and submenu and opens Excel route details and
   courier360State.payload=p;savedRow=structuredClone(p.hubExcelFinance);
   document.querySelector('.c360-content').innerHTML=c360Finance(p);c360ObserveFinanceSticky();
  });
+ const groups=page.locator('.hub-finance-group');
+ assert.equal(await groups.count(),2);
+ assert.equal(await groups.nth(0).locator('h4').innerText(),'Bevétel');
+ assert.equal(await groups.nth(1).locator('h4').innerText(),'Kiadás');
+ assert.equal(await groups.nth(1).locator('[data-daily-finance-card="vehicle_fee"]').count(),1);
  const detail=page.locator('#daily-finance-detail-dialog');
  await page.locator('[data-daily-finance-card="base"]').click();
  assert.match(await detail.textContent(),/Ford Transit/);
