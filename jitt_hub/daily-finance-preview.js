@@ -9,7 +9,7 @@ function dailyWorkbenchMarkup(result,includeTotal=true,grouped=false){
 function renderDailyWorkbench(target,result){
   target.financeWorkbench=result;
   if(target.matches('[data-c360-hub-excel-finance]')){c360ApplyWorkbench(result);return;}
-  target.innerHTML=dailyWorkbenchMarkup(result);
+  target.innerHTML=dailyWorkbenchMarkup(result,false,true);
 }
 async function dailyWorkbenchAction(target,action,item,phase){
   const state=financeWorkbenchState(target);

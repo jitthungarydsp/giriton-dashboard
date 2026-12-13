@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const runtime=path.join(require('node:os').homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const runtime=process.env.HUB_PLAYWRIGHT_RUNTIME||path.join(require('node:os').homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 test('Inline courier cards, modal breakdown and individual publication dialog',async()=>{
  const {chromium}=require(runtime),browser=await chromium.launch({channel:'chrome',headless:true});
  try{
@@ -14,7 +14,7 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
    if(options?.method==='POST'){
      const body=JSON.parse(options.body);saved.push(body);
      if(body.action==='discard'){workbench=JSON.parse(original);return structuredClone(workbench);}
-     if(body.action==='add'){workbench.hasChanges=true;workbench.state='draft';workbench.revision=(workbench.revision||0)+1;workbench.row.finalAmountHuf+=body.item.amount;workbench.row.manualCardItems=[{key:body.item.key,label:body.item.note,amount:body.item.amount}];return structuredClone(workbench);}
+     if(body.action==='add'){workbench.hasChanges=true;workbench.state='draft';workbench.revision=(workbench.revision||0)+1;workbench.row.finalAmountHuf+=body.item.amount;if(body.item.key==='tip')workbench.row.tipHuf+=body.item.amount;workbench.row.manualCardItems=[{key:body.item.key,label:body.item.note,amount:body.item.amount}];return structuredClone(workbench);}
      if(body.action==='recalculate'){workbench.hasChanges=true;workbench.revision=(workbench.revision||0)+1;return structuredClone(workbench);}
      if(body.action==='publish'){workbench.hasChanges=false;workbench.state='snapshot';workbench.revision=null;return structuredClone(workbench);}
      return {ok:true};
@@ -28,7 +28,11 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  await page.evaluate(()=>renderDailyCourierStatuses(document.querySelector('#roster'),'',null));
  await page.locator('[data-daily-finance-toggle]').click();await page.locator('[data-daily-finance-card="base"]').waitFor();
  const cards=page.locator('.daily-finance-card');assert(await cards.count()>10);
- const first=await cards.nth(0).boundingBox(),second=await cards.nth(1).boundingBox();assert.equal(Math.round(first.y),Math.round(second.y));
+ const income=page.locator('[data-finance-group="income"]'),expense=page.locator('[data-finance-group="expense"]');
+ assert.equal(await income.count(),1);assert.equal(await expense.count(),1);
+ const first=await income.boundingBox(),second=await expense.boundingBox();assert.equal(Math.round(first.y),Math.round(second.y));
+ assert.equal(await page.locator('.hub-excel-finance-total').count(),0);
+ assert.equal(await page.locator('.hub-finance-totals [data-finance-subtotal]').count(),2);
  await page.locator('[data-daily-finance-card="base"]').click();
  const detail=page.locator('#daily-finance-detail-dialog [data-daily-finance-modal-body]');
  assert.equal(await page.locator('#daily-finance-detail-dialog').evaluate(el=>el.open),true);assert.match(await detail.textContent(),/ABC123 · City/);assert.match(await detail.textContent(),/10 000 Ft/);
@@ -47,9 +51,9 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  await page.screenshot({path:path.join(require('node:os').tmpdir(),'hub-finance-item-form.png'),fullPage:true});
  await form.locator('[name="amount"]').fill('500');await form.locator('[name="note"]').fill('Kézi bónusz');await form.getByRole('button',{name:'Mentés',exact:true}).click();
  await page.locator('[data-workbench-action="discard"]').waitFor();
- assert.match(await page.locator('.hub-excel-finance-total').textContent(),/10.*500/);
+ assert.match(await page.locator('[data-finance-subtotal="income"]').textContent(),/20.*500/);
  await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));
- assert.match(await page.locator('.hub-excel-finance-total').textContent(),/10.*000/);
+ assert.match(await page.locator('[data-finance-subtotal="income"]').textContent(),/20.*000/);
  await page.locator('[data-workbench-action="recalculate"]').click();await page.locator('[data-workbench-action="discard"]').waitFor();
  await page.locator('[data-daily-publish]').first().click();await dialog.locator('[name="phase"]').selectOption('original');await dialog.locator('[type="submit"]').click();
  await page.waitForFunction(()=>window.saved.some(x=>x.action==='publish'));assert.equal((await page.evaluate(()=>window.saved.find(x=>x.action==='publish'))).revision,1);

@@ -151,8 +151,24 @@ function c360OpenExpenseInvoices(p) {
   reload();
 }
 
-document.addEventListener('click',event=>{
-  if(event.target.closest('[data-c360-expense-invoices]')){
+document.addEventListener('click',async event=>{
+  const dailyRoot=event.target.closest('[data-daily-finance-preview]');
+  const expenseButton=event.target.closest('[data-c360-expense-invoices]');
+  const financeButton=event.target.closest('[data-c360-finance-step]');
+  if(dailyRoot&&(expenseButton||financeButton)){
+    const state=financeWorkbenchState(dailyRoot);
+    if(!state?.courier||!state.month)return;
+    const courier=String(state.courier),periodStart=state.month+'-01';
+    if(expenseButton){
+      c360OpenExpenseInvoices({courier:{id:courier,name:state.row?.courierName},periodStart});
+    }else{
+      courier360State.financeStep=financeButton.dataset.c360FinanceStep;
+      courier360State.financeStepContext=courier+':'+periodStart;
+      await openCourier360(courier,{month:state.month,tab:'finance',backLabel:'Vissza a futár státuszokhoz'});
+    }
+    return;
+  }
+  if(expenseButton){
     const p = courier360State.payload;
     if(p){c360OpenExpenseInvoices(p);}
     return;
