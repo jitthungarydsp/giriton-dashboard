@@ -18946,29 +18946,6 @@ def november_expense_invoices(courier_id: str, month: date) -> list[dict]:
             if re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", str(row.get("name") or ""))]
 
 
-@app.get("/api/workflow/november-expense-invoice")
-def download_november_expense_invoice(file: str, giriton_pwa_session: str | None = Cookie(default=None)):
-    user = require_user(giriton_pwa_session)
-    courier_id, _ = courier_identity(user)
-    month = date(2026, 11, 1)
-    if not re.fullmatch(r"[0-9]{1,12}", courier_id) or not re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", file):
-        raise HTTPException(404, "A számla nem található.")
-    require_workflow_month_allowed(user, month)
-    if read_hub_finance_config(courier_id, month).get("visibility_mode") in {None, "hidden", "settlement_only"}:
-        raise HTTPException(404, "A számla még nem érhető el.")
-    base = load_setting("SUPABASE_URL").rstrip("/")
-    try:
-        response = requests.get(f"{base}/storage/v1/object/authenticated/hub-invoice-archive/hub-expense-invoices/2026-11/{courier_id}/{file}",
-                                headers=supabase_headers(), timeout=12)
-        response.raise_for_status()
-    except requests.RequestException as exc:
-        raise HTTPException(404, "A számla nem érhető el.") from exc
-    return Response(content=response.content, media_type="application/pdf", headers={
-        "Content-Disposition": f'attachment; filename="{file.split("--", 1)[1]}"',
-        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
-    })
-
-
 def build_workflow(
     user: dict[str, Any],
     month: date,
@@ -21517,6 +21494,29 @@ async def measure_api_response_time(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         response.headers["Server-Timing"] = f"app;dur={(time.perf_counter() - started) * 1000:.1f}"
     return response
+
+
+@app.get("/api/workflow/november-expense-invoice")
+def download_november_expense_invoice(file: str, giriton_pwa_session: str | None = Cookie(default=None)):
+    user = require_user(giriton_pwa_session)
+    courier_id, _ = courier_identity(user)
+    month = date(2026, 11, 1)
+    if not re.fullmatch(r"[0-9]{1,12}", courier_id) or not re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", file):
+        raise HTTPException(404, "A számla nem található.")
+    require_workflow_month_allowed(user, month)
+    if read_hub_finance_config(courier_id, month).get("visibility_mode") in {None, "hidden", "settlement_only"}:
+        raise HTTPException(404, "A számla még nem érhető el.")
+    base = load_setting("SUPABASE_URL").rstrip("/")
+    try:
+        response = requests.get(f"{base}/storage/v1/object/authenticated/hub-invoice-archive/hub-expense-invoices/2026-11/{courier_id}/{file}",
+                                headers=supabase_headers(), timeout=12)
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        raise HTTPException(404, "A számla nem érhető el.") from exc
+    return Response(content=response.content, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{file.split("--", 1)[1]}"',
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+    })
 
 
 @app.post("/api/login")
