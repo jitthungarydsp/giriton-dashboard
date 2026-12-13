@@ -81,8 +81,11 @@ function renderNovemberSettlement(workflow) {
     ["Számlakezelés", ready && payment, ready && !payment],
     ["Kifizetés", paid, ready && payment && !paid],
   ];
-  $("#workflow-steps").innerHTML = steps.map(([title, done, active], index) =>
-    `<li class="workflow-step ${done ? "november-step-done" : ""}" ${active ? 'aria-current="step"' : ""}><span class="workflow-step-index">${done ? "✓" : index+1}</span><div><strong>${title}</strong><small>${done ? "Kész" : active ? "Aktív" : "Zárolva"}</small></div></li>`).join("");
+  $("#workflow-steps").innerHTML = steps.map(([title, done, active], index) => {
+    const content = `<span class="workflow-step-index">${done ? "✓" : index+1}</span><span><strong>${title}</strong><small>${done ? "Kész" : active ? "Aktív" : "Zárolva"}</small></span>`;
+    if (index === 0 && ready && !preview) return `<li><button type="button" class="workflow-step november-step-done november-summary-toggle" data-november-summary-toggle aria-expanded="false" aria-controls="november-summary">${content}<span aria-hidden="true">⌄</span></button></li>`;
+    return `<li class="workflow-step ${done ? "november-step-done" : ""}" ${active ? 'aria-current="step"' : ""}>${content}</li>`;
+  }).join("");
 
   for (const id of ["#settlement-panel", "#tig-panel", "#invoice-submit-panel", "#invoice-check-panel", "#invoice-payment-panel", "#workflow-admin-actions"]) {
     $(id).classList.add("hidden");
@@ -96,7 +99,7 @@ function renderNovemberSettlement(workflow) {
   summary.innerHTML = `<h3>Teljesítés-összesítő</h3>${config.available ? `
     <p class="november-reference">Elszámolás azonosítója <strong>${escapeHtml(config.reference)}</strong></p>
     ${novemberGroup(workflow, false)}${novemberGroup(workflow, true)}
-    ${config.canAccept || preview ? `<button type="button" class="primary full-width" data-november-accept ${blocked || preview ? "disabled" : ""}>Elfogadom a teljesítés-összesítőt</button>` : ""}
+    ${(!ready && config.canAccept) || preview ? `<button type="button" class="primary full-width" data-november-accept ${blocked || preview ? "disabled" : ""}>Elfogadom a teljesítés-összesítőt</button>` : ""}
     ${blocked ? "<p class='notice'>Az elfogadáshoz várd meg a reklamáció megválaszolását, vagy vond vissza.</p>" : ""}
   ` : `<p class="notice">${escapeHtml(workflow.financialBreakdown?.message || "A novemberi elszámolás még nincs publikálva.")}</p>`}`;
 
@@ -201,6 +204,13 @@ document.addEventListener("cancel", event => {
   if (event.target.id === "november-complaint" && event.target.dataset.busy) event.preventDefault();
 }, true);
 document.addEventListener("click", async event => {
+  const summaryToggle = event.target.closest("[data-november-summary-toggle]");
+  if (summaryToggle) {
+    const summary = $("#november-summary");
+    summary.hidden = !summary.hidden;
+    summaryToggle.setAttribute("aria-expanded", String(!summary.hidden));
+    return;
+  }
   const complaint = event.target.closest("[data-november-case]");
   if (complaint) {
     openNovemberCase(complaint.dataset.novemberCase);

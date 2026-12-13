@@ -1720,3 +1720,6 @@ textarea { min-height: 96px; resize: vertical; }
 #november-complaint .checkbox-line { display:flex; align-items:center; gap:8px; }
 #november-complaint input[type="checkbox"] { width:18px; flex:none; }
 #november-complaint button { margin:4px; padding:5px 9px; }
+
+.november-summary-toggle { width:100%; text-align:left; font:inherit; cursor:pointer; }
+.november-summary-toggle:focus-visible { outline:3px solid #91bd74; outline-offset:2px; }

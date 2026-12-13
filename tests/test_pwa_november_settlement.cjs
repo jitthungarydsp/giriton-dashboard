@@ -67,6 +67,15 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     await page.locator('[data-november-accept]').click();
     await page.locator('#november-invoices').waitFor();
     assert.equal(await page.locator('.november-step-done').count(), 1);
+    assert(await page.locator('#november-summary').isHidden());
+    const summaryToggle = page.locator('[data-november-summary-toggle]');
+    await summaryToggle.click();
+    assert(await page.locator('#november-summary').isVisible());
+    assert.match(await page.locator('#november-summary').innerText(), /Túraalap/);
+    assert.equal(await summaryToggle.getAttribute('aria-expanded'), 'true');
+    assert(await page.locator('#november-invoices').isVisible());
+    await summaryToggle.click();
+    assert(await page.locator('#november-summary').isHidden());
     assert.equal((await page.evaluate(() => requests.at(-1).payload.snapshotId)), 's1');
     assert(await page.locator('#invoice-submit-form').isVisible());
     await page.evaluate(() => {
