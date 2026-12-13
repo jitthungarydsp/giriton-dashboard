@@ -2412,10 +2412,10 @@ function courier360Payment({courierId,periodStart,profile={},snapshot,paymentSou
   const legacyAutoCheck=periodStart==='2026-11-01'&&key(check.status_note).toLowerCase().includes('automatikus ellenőrzése sikeres');
   if((check.status!=='done'||legacyAutoCheck)&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('A számla még nincs jóváhagyva.');
   if(check.status==='open')blocking.push('A számlaellenőrzés nyitott.');
-  if([transfer,cash].some(item=>item.document&&(!item.check||item.check.status!=='done'))&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('Az aktuális számlák jóváhagyása még nincs rögzítve.');
+  if((periodStart==='2026-11-01'?[transfer]:[transfer,cash]).some(item=>item.document&&(!item.check||item.check.status!=='done'))&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('Az aktuális számlák jóváhagyása még nincs rögzítve.');
   if(!invoiceNumber)blocking.push('Hiányzik az átutalásos számla sorszáma.');
-  if(cash.result==='missing'&&cash.expectedHuf>0&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('Hiányzik a szükséges KP-s számla.');
-  if(transfer.result==='mismatch'||cash.result==='mismatch')blocking.push('A rögzített számlaösszeg eltér a teljesítésigazolástól.');
+  if(periodStart!=='2026-11-01'&&cash.result==='missing'&&cash.expectedHuf>0&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('Hiányzik a szükséges KP-s számla.');
+  if(transfer.result==='mismatch'||(periodStart!=='2026-11-01'&&cash.result==='mismatch'))blocking.push('A rögzített számlaösszeg eltér a teljesítésigazolástól.');
   const events=[];
   const add=(at,label,detail,actor,kind='event')=>{if(at)events.push({at,label,detail:detail||'',actor:actor||'',kind})};
   const labels={settlement:'Elszámolás',tig:'Teljesítésigazolás',invoice_submit:'Számlafeltöltés',invoice_check:'Számlaellenőrzés',invoice_payment:'Kifizetés'};

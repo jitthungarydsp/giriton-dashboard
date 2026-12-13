@@ -102,7 +102,9 @@ function renderNovemberSettlement(workflow) {
   $("#november-payment").innerHTML = `<h3>Kifizetés</h3><p role="status">${paid ? "A kifizetés lezárult." : "Kifizetésre vár."}</p>`;
 
   const guide = $("#november-invoice-guide");
-  guide.innerHTML = workflow.tigBreakdown?.available ? renderTigBreakdown(workflow.tigBreakdown) :
+  const tig = workflow.tigBreakdown;
+  const invoiceGuide = tig ? {...tig, rows: (tig.rows || []).filter(row => row.key !== "cash_service")} : tig;
+  guide.innerHTML = tig?.available ? renderTigBreakdown(invoiceGuide) :
     "<p>A számlázási adatok még nem érhetők el.</p>";
   const form = $("#invoice-submit-form");
   if (form.parentElement.id !== "november-invoice-form-slot") $("#november-invoice-form-slot").append(form);

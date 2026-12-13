@@ -13139,6 +13139,14 @@ def workflow_invoice_requirements(
     tig_breakdown = tig_breakdown or {}
     cash_gross = money_int(tig_breakdown.get("cashGrossHuf"))
     cash_only_process = str(tig_breakdown.get("processType") or "") == "kp_invoice"
+    if financial_breakdown.get("hubPublished") and not cash_only_process:
+        total = money_int(tig_breakdown.get("finalTotalHuf")) or money_int(expected_tig_gross_huf)
+        if total <= 0:
+            total = money_int(financial_breakdown.get("totalPayableHuf"))
+        return {
+            "requiresCashInvoice": False, "cashOnlyInvoice": False,
+            "transferGrossHuf": max(total, 0), "cashGrossHuf": 0, "totalGrossHuf": max(total, 0),
+        }
     if cash_gross <= 0:
         cash_gross = workflow_cash_amount_from_financial_breakdown(financial_breakdown)
     total_gross = money_int(tig_breakdown.get("finalTotalHuf")) or money_int(expected_tig_gross_huf)
@@ -20749,6 +20757,9 @@ def generate_tig_after_settlement_accept(user: dict[str, Any], month: date, proc
     tip_amount = money_int(tip_card.get("amountHuf") if tip_card is not None else (breakdown_items.get("tip") or {}).get("amountHuf"))
     cash_amount = workflow_cash_amount_from_financial_breakdown(breakdown)
     tig_breakdown = build_workflow_tig_breakdown(user, month, breakdown)
+    if november_courier_settlement(month) and breakdown.get("hubPublished"):
+        cash_amount = 0
+        tig_breakdown = {**tig_breakdown, "rows": [row for row in tig_breakdown.get("rows", []) if row.get("key") != "cash_service"]}
     reference = tig_breakdown.get("documentReference") or make_document_reference(courier_id, "tig", month)
     pdf_bytes = build_tig_pdf(
         {
@@ -24889,6 +24900,9 @@ def workflow_tig_pdf_for_user(user,month,process,courier,inline=False,preview_pa
         payable = money_int(tig_breakdown.get("finalTotalHuf"))
         cash_amount = money_int(tig_breakdown.get("cashGrossHuf"))
         tip_amount = 0
+    elif november_courier_settlement(month_value, process_id) and financial_breakdown.get("hubPublished"):
+        cash_amount = 0
+        tig_breakdown = {**tig_breakdown, "rows": [row for row in tig_breakdown.get("rows", []) if row.get("key") != "cash_service"]}
     reference = str(tig_breakdown.get("documentReference") or make_document_reference(courier_id, "tig", month_value))
     pdf_bytes = build_tig_pdf(
         {
@@ -27223,6 +27237,9 @@ async def submit_invoice(
         expected_amount = money_int(invoice_requirements.get("totalGrossHuf")) or expected_cash_amount
     expected_transfer_amount = money_int(invoice_requirements.get("transferGrossHuf")) or expected_amount
     cash_invoice_required = bool(invoice_requirements.get("requiresCashInvoice")) and not kp_only_invoice_process
+    if november:
+        cash_content = b""
+        expected_amount = expected_transfer_amount
     if not kp_only_invoice_process and expected_cash_amount <= KP_INVOICE_THRESHOLD_HUF:
         # Do not request or validate a small cash invoice, including files left
         # selected by an older client that still showed the upload control.

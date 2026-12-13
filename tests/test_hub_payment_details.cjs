@@ -20,6 +20,8 @@ const base={courierId:'1234',periodStart:'2026-10-01',profile:{courier_name:'Tes
  assert.equal(p.transfer.expectedHuf,null);assert.equal(p.transfer.actualHuf,null);assert.equal(p.cash.expectedHuf,null);assert.equal(p.transfer.result,'unknown');
  p=c.courier360Payment({...base,paymentSources:[{source_key:'tig_breakdown',payload:{finalTotalHuf:1277772,cashGrossHuf:0}}],documents:[base.documents[0]]});assert.equal(p.cash.result,'not_required');
  p=c.courier360Payment({...base,documents:[base.documents[0]]});assert.equal(p.cash.result,'missing');assert.equal(p.canClose,false);
+ p=c.courier360Payment({...base,periodStart:'2026-11-01',documents:[base.documents[0]]});
+ assert.equal(p.canClose,true,'November settlement must not require a separate cash invoice');
  const replacement={...invoice('kp-new','KP számla NEW-KP','Fizetési mód: kp; bruttó összesen: 34 656 Ft','2026-11-18T12:00:00Z'),document_type:'process:kp_invoice_202610:invoice'};
  p=c.courier360Payment({...base,documents:[...base.documents,replacement]});assert.equal(p.cash.document.id,'kp-new');assert.equal(p.cash.check,null);assert.equal(p.canClose,false);
  p=c.courier360Payment({...base,documents:[...base.documents,replacement],processStates:[{action_key:'process:kp_invoice_202610:invoice_check',status:'done',updated_at:'2026-11-18T13:00:00Z'}]});assert.equal(p.cash.check.status,'done');assert.equal(p.canClose,true);
