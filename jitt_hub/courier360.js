@@ -469,6 +469,7 @@ function c360NovemberStatusDialog(p){
     <p><strong>1. Teljesítés-összesítő:</strong> ${summary?'Elfogadva':'Elfogadásra vár'}</p>
     <p><strong>2. Számlakezelés:</strong> ${invoice}</p>
     <p><strong>3. Kifizetés:</strong> ${payment}</p>
+    ${summary&&!done('invoice_payment')&&!p.payment?.closed&&p.financeSnapshot?.id?`<form data-c360-november-reset><label>Visszaállítás indoka<textarea name="note" required maxlength="1000"></textarea></label><p>A teljesítés-összesítőt újra el kell fogadni. A számla jóváhagyását újra ellenőrizni kell; a dokumentumok és reklamációk megmaradnak.</p><p role="status" data-reset-result></p><button class="c360-button" type="submit">Vissza az összesítő elfogadásához</button></form>`:''}
     ${doc?`<h3>Bevételi számla</h3>${paymentDocumentLink(p,doc)}<p>${esc(check.status_note||'Admin ellenőrzésre vár.')}</p>`:''}
     ${mayReview?`<form data-c360-november-review><label>Döntés indoka<textarea name="note" required maxlength="1000"></textarea></label>
       <p role="status" data-review-result></p><button class="c360-button" type="submit" name="decision" value="approve_invoice">Számla elfogadása</button>
@@ -1567,6 +1568,14 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){c360Refre
 
 document.addEventListener('click',event=>{
   if(event.target.closest('[data-c360-settlement-status]'))$('#c360-status-dialog')?.showModal();
+});
+document.addEventListener('submit',async event=>{
+  if(!event.target.matches('[data-c360-november-reset]'))return;
+  event.preventDefault();const form=event.target,p=courier360State.payload;
+  if(!p||!form.reportValidity())return;
+  const button=form.querySelector('button'),status=form.querySelector('[data-reset-result]');button.disabled=true;status.textContent='Visszaállítás folyamatban…';
+  try{await api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:'reset_summary',courierId:String(p.courier.id),month:p.periodStart.slice(0,7),snapshotId:p.financeSnapshot?.id,note:form.elements.note.value})});$('#c360-status-dialog')?.close();await loadCourier360();}
+  catch(error){status.textContent=error.message;button.disabled=false;}
 });
 document.addEventListener('submit',async event=>{
   if(!event.target.matches('[data-c360-november-review]'))return;

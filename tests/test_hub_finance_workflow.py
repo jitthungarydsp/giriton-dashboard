@@ -35,6 +35,20 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
   self.api['read_settlement_quality_details']=Mock(return_value={'groups':[]})
  def envelope(self,action,**kw):
   return {'role':'admin','actor':'Hub admin','expires':time.time()+60,'data':{'courierId':'6909','month':'2026-11','snapshotId':'saved-snapshot','action':action,**kw}}
+ async def test_november_reset_uses_current_snapshot_and_requires_reason(self):
+  original=self.api['supabase_rest'].side_effect
+  def rest(method,table,**kw):
+   if method=='POST':
+    self.assertEqual(table,'rpc/hub_reset_november_summary')
+    self.assertEqual(kw['payload']['p_snapshot'],'saved-snapshot')
+    return {'ok':True}
+   return original(method,table,**kw)
+  self.api['supabase_rest'].side_effect=rest
+  with self.assertRaises(HTTPException):await execute_workflow(self.envelope('reset_summary',note=' '),None,self.api)
+  result=await execute_workflow(self.envelope('reset_summary',note=' javítás '),None,self.api)
+  self.assertTrue(result['ok'])
+  self.snapshot={'id':'changed'}
+  with self.assertRaises(HTTPException):await execute_workflow(self.envelope('reset_summary',note='javítás'),None,self.api)
  async def test_overview_reads_saved_data_and_does_not_mutate(self):
   result=await execute_workflow(self.envelope('overview'),None,self.api)
   self.assertEqual(result['invoiceRequirements']['transferGrossHuf'],10000)

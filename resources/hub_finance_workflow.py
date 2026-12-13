@@ -32,7 +32,7 @@ async def execute_workflow(envelope,invoice_file,api):
     if not re.fullmatch(r'\d{1,12}',courier) or not re.fullmatch(r'20\d{2}-(0[1-9]|1[0-2])',str(data.get('month') or '')):
         raise HTTPException(422,'Hibás futár vagy hónap.')
     action=data.get('action')
-    if action not in {'overview','generate_tig','upload_invoice','recheck_invoice','reject_invoice','approve_invoice','tig_pdf','settlement_preview','settlement_quality'}:
+    if action not in {'overview','generate_tig','upload_invoice','recheck_invoice','reject_invoice','approve_invoice','tig_pdf','settlement_preview','settlement_quality','reset_summary'}:
         raise HTTPException(422,'Ismeretlen pénzügyi művelet.')
     if action in {'overview','settlement_preview','settlement_quality'}:
         return await run_in_threadpool(read_workflow,envelope,api)
@@ -60,6 +60,15 @@ async def execute_workflow(envelope,invoice_file,api):
     closures=api['supabase_rest']('GET','courier_monthly_closure',schema='settlement',params={'period_start':f'eq.{month.isoformat()}','courier_id':f'eq.{courier}','status':'eq.done','select':'courier_id','limit':'1'})
     if closures or api['workflow_done'](states,'invoice_payment'):
         raise HTTPException(409,'Lezárt kifizetés nem módosítható.')
+    if action=='reset_summary':
+        reason = str(data.get('note') or '').strip()
+        if month.isoformat() != '2026-11-01' or not reason or len(reason) > 1000:
+            raise HTTPException(422,'Add meg a novemberi visszaállítás indokát.')
+        result = api['supabase_rest']('POST','rpc/hub_reset_november_summary',schema='settlement',payload={
+            'p_courier':courier,'p_snapshot':str(snapshot['id']),'p_actor':str(envelope['actor']),'p_note':reason})
+        if not isinstance(result,dict) or not result.get('ok'):
+            raise HTTPException(409,'A visszaállítás nem igazolható.')
+        return {'ok':True,'message':'A teljesítés-összesítő ismét elfogadásra vár.'}
     if action=='generate_tig':
         api['require_prerequisite'](view,month,'tig','')
         created=api['generate_tig_after_settlement_accept'](view,month,'')

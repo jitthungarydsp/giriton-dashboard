@@ -140,6 +140,11 @@ document.addEventListener('click',async event=>{
   dialog.workbenchRoot=root;
   dialog.querySelector('#daily-finance-detail-title').textContent=card.querySelector('span').textContent;
   const body=dialog.querySelector('[data-daily-finance-modal-body]');body.replaceChildren(template.content.cloneNode(true));
-  body.querySelector('h4')?.remove();const splitForm=dailySplitExistingForm(root,key);if(splitForm)body.append(splitForm);body.append(dailyItemForm(root,key));if(!dialog.open)dialog.showModal();
+  body.querySelector('h4')?.remove();
+  if(key==='salary_advance' && root.matches('[data-c360-hub-excel-finance]') && typeof c360OpenAdvance==='function'){
+    const reschedule=document.createElement('button');reschedule.type='button';reschedule.className='c360-button';reschedule.textContent='Fizetési előleg átütemezése';
+    reschedule.addEventListener('click',()=>{dialog.close();c360OpenAdvance();});body.append(reschedule);
+  }
+  const splitForm=dailySplitExistingForm(root,key);if(splitForm)body.append(splitForm);body.append(dailyItemForm(root,key));if(!dialog.open)dialog.showModal();
 
 });
