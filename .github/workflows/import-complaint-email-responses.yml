@@ -35,6 +35,8 @@ jobs:
             arguments: ''
           - source: coordinator-shifts
             arguments: '--coordinator-shifts'
+          - source: form-receipts
+            arguments: '--form-receipts'
         account:
           - mailbox: balazs.gurzo@jitt.hu
             client_id_secret: GMAIL_COMPLAINT_CLIENT_ID
@@ -83,4 +85,10 @@ jobs:
           if [[ "$IMPORT_DRY_RUN" == true ]]; then
             args+=(--dry-run)
           fi
-          python scripts/import_complaint_email_responses.py "${args[@]}"
+          if [[ "$IMPORT_ARGUMENT" == "--form-receipts" ]]; then
+            args=(--mailbox "$IMPORT_MAILBOX")
+            if [[ "$IMPORT_DRY_RUN" == true ]]; then args+=(--dry-run); fi
+            python scripts/reconcile_quality_form_receipts.py "${args[@]}"
+          else
+            python scripts/import_complaint_email_responses.py "${args[@]}"
+          fi

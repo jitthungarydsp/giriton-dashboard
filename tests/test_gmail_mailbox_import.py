@@ -112,7 +112,7 @@ class GmailMailboxImportTest(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/import-complaint-email-responses.yml').read_text(encoding='utf-8')
         accounts = re.findall(r'- mailbox: (\S+)\n\s+client_id_secret: (\S+)\n\s+client_secret_secret: (\S+)\n\s+refresh_token_secret: (\S+)', workflow)
         self.assertEqual({row[0] for row in accounts}, set(mail.MAILBOXES))
-        self.assertEqual(set(re.findall(r'- source: (\S+)', workflow)), {'complaint-responses', 'coordinator-shifts'})
+        self.assertEqual(set(re.findall(r'- source: (\S+)', workflow)), {'complaint-responses', 'coordinator-shifts', 'form-receipts'})
         self.assertIn(('system@jitt.hu', 'GMAIL_SYSTEM_CLIENT_ID', 'GMAIL_SYSTEM_CLIENT_SECRET', 'GMAIL_SYSTEM_REFRESH_TOKEN'), accounts)
         self.assertIn((mail.MAILBOX, 'GMAIL_COMPLAINT_CLIENT_ID', 'GMAIL_COMPLAINT_CLIENT_SECRET', 'GMAIL_COMPLAINT_REFRESH_TOKEN'), accounts)
         self.assertIn('GMAIL_COMPLAINT_CLIENT_ID: ${{ secrets[matrix.account.client_id_secret] }}', workflow)
