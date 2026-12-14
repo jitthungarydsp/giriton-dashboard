@@ -25,8 +25,8 @@ const rekiOperations = row => rekiStandalone(row) || /^inTransit/.test(row.topic
 function rekiState(row){
   if(rekiStandalone(row))return 'unrecorded';
   if(['closed','resolved','rejected'].includes(row.status))return 'closed';
-  if(['failed','uncertain','prepared'].includes(rekiDelivery(row)))return 'review';
   if(rekiForwarded(row))return 'forwarded';
+  if(['failed','uncertain','prepared'].includes(rekiDelivery(row)))return 'review';
   if(row.possiblePriorSubmission)return 'review';
   if(['queued','processing'].includes(rekiDelivery(row)))return 'pending';
   return rekiOpen(row)?'open':'unknown';
@@ -217,7 +217,7 @@ function renderRekiCase(row, refresh){
       </div>
     </form>`:''}
     ${(recorded&&state==='open'||canRecord)&&row.message?.trim()?`<button type="button" class="c360-button" data-reki-google aria-expanded="false">Továbbítás Google-űrlapon</button><div data-reki-google-form hidden></div>`:''}
-    ${canConfirmSignal||recorded&&(state==='open'||state==='review'&&row.possiblePriorSubmission||['prepared','uncertain'].includes(rekiDelivery(row)))?`<form class="reki-management" data-reki-confirm-google>
+    ${canConfirmSignal||recorded&&(state==='open'||state==='review'&&row.possiblePriorSubmission||['failed','prepared','uncertain'].includes(rekiDelivery(row)))?`<form class="reki-management" data-reki-confirm-google>
       <label><span><input type="checkbox" required> A Google-űrlap visszaigazolta a beküldést.</span></label>
       <button class="c360-button">Beküldés rögzítése</button>
     </form>`:''}
