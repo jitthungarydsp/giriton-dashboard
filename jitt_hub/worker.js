@@ -1343,6 +1343,29 @@ async function saveHubFinancePublication(env,month,source,phase,actor,refresh=fa
     if(drafts.length)throw Error('Van szerkesztett munkapéldány. A futárnál a Mentés és Publikálás gombbal mentsd, vagy vesd el a módosításokat.');
   }
   let result={rows:[]};
+  if(!refresh&&!courier&&phase!=='hidden'&&['excel','api'].includes(source)){
+    const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+    const couriers=await hubFinanceEligibleCouriers(env,month,source);
+    if(!couriers.length)throw Error('Nincs túrával rendelkező futár a kiválasztott hónapban.');
+    const [prepared,overrides]=await Promise.all([
+      supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_prepared_snapshot',{period_start:'eq.'+month+'-01',select:'courier_id,source_mode,snapshot_row,created_at',order:'created_at.desc,id.desc',limit:10000}),
+      supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_pwa_finance_courier',{period_start:'eq.'+month+'-01',select:'courier_id',limit:10000})]);
+    if(prepared.length>=10000||overrides.length>=10000)throw Error('A mentett snapshotok listája nem teljes.');
+    const byCourier=new Map();for(const row of prepared)if(!byCourier.has(String(row.courier_id)))byCourier.set(String(row.courier_id),row);
+    const own=new Set(overrides.map(row=>String(row.courier_id)));
+    const target=couriers.filter(id=>!own.has(String(id)));
+    const missing=target.filter(id=>!byCourier.has(String(id))||byCourier.get(String(id)).source_mode!==source);
+    if(missing.length)throw Error('A publikálás előtt készíts snapshotot minden érintett futárnak. Hiányzik: '+missing.length+' futár.');
+    const rows=target.map(id=>byCourier.get(String(id)).snapshot_row);
+    if(!rows.length)throw Error('Nincs publikálható futár: az érintetteknél egyedi megjelenítési beállítás van.');
+    if(source==='excel'){
+      const current=await readHubWorkbookCourier(env,month+'-01',null);
+      if(!current?.session_id||rows.some(row=>row.metadata?.session_id!==current.session_id))
+        throw Error('Az Excel-feltöltés megváltozott a snapshotok készítése óta. Készíts friss snapshotokat.');
+    }
+    const published=await hubFinanceRpc(env,'hub_publish_finance_snapshots',{p_period:month+'-01',p_source:source,p_phase:phase,p_actor:'hub-email:'+actor,p_refresh:false,p_courier:null,p_rows:rows});
+    return {...published,skippedOverrides:couriers.length-target.length};
+  }
   if(source!=='devtest'&&phase!=='hidden'){
     const response=await monthlyFinancialOverview(env,month,true,source,courier,false);
     if(!response.ok)throw Error('A számítás nem tölthető be.');
@@ -1549,6 +1572,19 @@ function monthlyExcelUsageDetails(routes, includeRouteRows=false) {
 }
 
 async function monthlyExcelRoutes(env, first, courier=null) {
+  if(courier){
+    const book=await readHubWorkbookCourier(env,first,courier);
+    if(!book)return {rows:[],adjustments:[],warnings:[],workbookId:null,sessionId:null,fileName:null,updatedAt:null};
+    let routes=book.routes||[];
+    const warnings=[...(book.warnings||[])];
+    if(book.filtered_archive){
+      const fees=monthlyWorkbookUsageFees(book.filtered_archive);
+      routes=routes.map(route=>({...route,sourceVehicleUsageFeeHuf:route.sourceVehicleUsageFeeHuf??fees.get(String(route.routeId))?.vehicle??null,
+        sourceDeviceFeeHuf:route.sourceDeviceFeeHuf??fees.get(String(route.routeId))?.device??null}));
+    }
+    if(routes.some(route=>route.sourceVehicleUsageFeeHuf==null))warnings.push('Hiányzó Excel Vehicle Fee: a járműhasználati díj ellenőrizendő.');
+    return {rows:routes,adjustments:book.adjustments||[],warnings,workbookId:book.id,sessionId:book.session_id,fileName:book.source_file_name,updatedAt:book.created_at};
+  }
   const [book]=await supabaseFetch(env,PUBLIC_SCHEMA,'hub_finance_workbook',{
     settlement_month:'eq.'+first,select:'id,session_id,source_file_name,routes,adjustments,warnings,created_at,HUB_INVOICE_RAW!inner(deleted_at)',
     'HUB_INVOICE_RAW.deleted_at':'is.null',
@@ -1568,6 +1604,33 @@ async function monthlyExcelRoutes(env, first, courier=null) {
   if(routes.some(route=>route.sourceVehicleUsageFeeHuf==null))warnings.push('Hiányzó Excel Vehicle Fee: a járműhasználati díj ellenőrizendő.');
   return {rows:routes,adjustments:(book?.adjustments||[]).filter(row=>!courier||String(row.courierId)===String(courier)),warnings,
     workbookId:book?.id||null,sessionId:book?.session_id||null,fileName:book?.source_file_name||null,updatedAt:book?.created_at||null};
+}
+
+async function readHubWorkbookCourier(env,period,courier){
+  const serviceKey=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/rpc/hub_finance_workbook_courier',{
+    method:'POST',headers:{apikey:serviceKey,authorization:'Bearer '+serviceKey,'content-type':'application/json','content-profile':PUBLIC_SCHEMA},
+    body:JSON.stringify({p_period:period,p_courier:courier})});
+  if(!response.ok)throw Error('A szűrt Excel-adatok nem érhetők el.');
+  return response.json();
+}
+
+async function hubFinanceEligibleCouriers(env,month,source){
+  if(source==='excel'){
+    const book=await readHubWorkbookCourier(env,month+'-01',null);
+    if(!book)throw Error('Nincs feltöltött Excel a kiválasztott hónaphoz.');
+    return book.couriers;
+  }
+  const [year,number]=month.split('-').map(Number),first=month+'-01',next=new Date(Date.UTC(year,number,1)).toISOString().slice(0,10);
+  const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+  const groups=await Promise.all([1,2].map(warehouse=>supabaseFetch(sourceEnv,PUBLIC_SCHEMA,'courier_financial_overview_raw_bud'+warehouse,{
+    year:'eq.'+year,month:'eq.'+number,dsp_id:'eq.8',status_code:'eq.200',select:'courier_id,response_json',limit:2000})));
+  if(groups.some(group=>group.length>=2000))throw Error('A túrával rendelkező futárok listája nem teljes.');
+  const ids=new Set();for(const row of groups.flat()){
+    const payload=courier360Json(row.response_json)||{};
+    if(Array.isArray(payload.routes)&&payload.routes.some(route=>{const day=key(route.deliveryDate).slice(0,10);return day>=first&&day<next&&/^\d+$/.test(key(route.routeId||route.route_id||route.id));}))ids.add(String(row.courier_id));
+  }
+  return [...ids];
 }
 
 async function monthlyFinancialOverview(env,month,summary=false,selectedSource='api',courier=null,includeManual=true) {
@@ -4455,6 +4518,17 @@ async function hubFetch(request, env, executionContext) {
         row.atmEffectHuf=values.atm_effect??null;row.total=values.routes;
         return jsonResponse({...config,row});
       }catch(error){return jsonResponse({error:error.message||'Az elszámolás nem tölthető be.'},503);}
+    }
+
+    if(url.pathname==='/api/hub-finance-couriers'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak GET kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const month=url.searchParams.get('month')||'',source=url.searchParams.get('source')||'';
+      if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||!['excel','api'].includes(source))return jsonResponse({error:'Érvénytelen hónap vagy forrás.'},400);
+      try{
+        return jsonResponse({couriers:await hubFinanceEligibleCouriers(env,month,source)});
+      }catch(error){return jsonResponse({error:error.message||'A túrával rendelkező futárok nem tölthetők be.'},503);}
     }
 
     if(url.pathname==='/api/hub-finance-prepare'){

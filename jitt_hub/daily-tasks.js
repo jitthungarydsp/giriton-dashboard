@@ -334,9 +334,9 @@ async function loadHubPwaSettings(month){
 document.querySelector('[data-hub-pwa-save]')?.addEventListener('click',async event=>{
   const panel=event.target.closest('[data-hub-pwa-settings]'),status=panel.querySelector('[data-hub-pwa-status]');
   event.target.disabled=true;
-  try{await api('/api/pwa-finance-source',{method:'POST',body:JSON.stringify({month:panel.dataset.month,
+  try{const result=await api('/api/pwa-finance-source',{method:'POST',body:JSON.stringify({month:panel.dataset.month,
     source:panel.querySelector('[data-hub-pwa-source]').value,phase:panel.querySelector('[data-hub-pwa-phase]').value})});
-    status.textContent=panel.querySelector('[data-hub-pwa-phase]').value==='hidden'?'Rejtett állapot mentve.':'Snapshotok mentve, megjelenítési fázis beállítva.';
+    status.textContent=panel.querySelector('[data-hub-pwa-phase]').value==='hidden'?'Rejtett állapot mentve.':`Snapshotok publikálva; megjelenítési fázis beállítva.${result.publication?.skippedOverrides?' Egyedi beállítás miatt kimaradt: '+result.publication.skippedOverrides+' futár.':''}`;
   }catch(error){status.textContent=error.message;}finally{event.target.disabled=false;}
 });
 
@@ -352,6 +352,15 @@ document.querySelector('[data-hub-pwa-bulk]')?.addEventListener('click',async ev
   for(const row of [...payload.roster.rows,...payload.statuses.rows]){
     const id=String(row.courier_id??'');if(/^\d+$/.test(id)&&!couriers.has(id))couriers.set(id,row.courier_name||id);
   }
+  button.disabled=true;status.textContent='Túrával rendelkező futárok ellenőrzése…';
+  try{
+    const eligible=await api('/api/hub-finance-couriers?'+new URLSearchParams({month,source}));
+    if(!Array.isArray(eligible.couriers))throw Error('A futárlista nem teljes.');
+    const ids=new Set(eligible.couriers.map(String));
+    for(const id of couriers.keys())if(!ids.has(id))couriers.delete(id);
+    for(const id of ids)if(/^\d+$/.test(id)&&!couriers.has(id))couriers.set(id,id);
+  }catch(error){status.textContent=error.message;button.disabled=false;return;}
+  button.disabled=false;
   if(!couriers.size){status.textContent='Nincs feldolgozható futár a listában.';return;}
   if(!window.confirm(`${month}: ${couriers.size} futár pénzügyi snapshotját készíted el a kiválasztott forrásból. A futárok megjelenítési beállítása nem változik. Folytatod?`))return;
   const controls=[button,panel.querySelector('[data-hub-pwa-save]'),panel.querySelector('[data-hub-pwa-source]'),panel.querySelector('[data-hub-pwa-phase]'),document.querySelector('#daily-task-settlement-month'),document.querySelector('#daily-task-operational-month'),document.querySelector('#daily-task-refresh')].filter(Boolean);
