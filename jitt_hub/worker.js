@@ -3268,7 +3268,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     if (!month) throw new Error('Nincs elérhető elszámolási időszak.');
     return read(`${month}-01`);
   });
-  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses] = await Promise.allSettled([
+  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses, preparedSnapshots] = await Promise.allSettled([
     canManageQuality ? dailyWrittenComplaints(sourceEnv, operationalMonth) : null,
     forSettlement(periodStart => supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_complaints', {
       select: 'id,courier_id,courier_name,document_month,document_type,status,created_at',
@@ -3300,6 +3300,12 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     forSettlement(periodStart=>supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'vw_admin_settlement_dashboard_fast',{
       select:'courier_id,courier_name,period_start,dashboard_status_label,dashboard_status_detail,dashboard_status_sort,updated_at',
       period_start:'eq.'+periodStart,order:'courier_name.asc,courier_id.asc',limit:10000})),
+    forSettlement(async periodStart=>{
+      const rows=await supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_prepared_snapshot',{
+        select:'courier_id,created_at',period_start:'eq.'+periodStart,order:'created_at.desc,id.desc',limit:10000});
+      if(rows.length>=10000)throw new Error('A snapshotlista nem teljes.');
+      return rows;
+    }),
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
   const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
@@ -3319,6 +3325,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     roster: section(roster),
     workflows: section(workflows),
     statuses: section(statuses),
+    preparedSnapshots: section(preparedSnapshots),
   });
 }
 

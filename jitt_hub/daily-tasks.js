@@ -376,6 +376,9 @@ function renderDailyCourierStatuses(root,query,hubId){
   const section=dailyTasksPayload.statuses;
   if(!section?.rows){root.innerHTML=`<p>${esc(section?.error||'A státuszadatok nem tölthetők be.')}</p>`;return;}
   const statuses=new Map(section.rows.map(row=>[String(row.courier_id),row]));
+  const preparedRows=dailyTasksPayload.preparedSnapshots?.rows;
+  const prepared=new Map();
+  for(const item of preparedRows||[])if(!prepared.has(String(item.courier_id)))prepared.set(String(item.courier_id),item);
   const couriers=new Map((dailyTasksPayload.roster?.rows||[]).map(row=>[String(row.courier_id),row]));
   for(const row of section.rows)if(!couriers.has(String(row.courier_id)))couriers.set(String(row.courier_id),row);
   const label=row=>statuses.get(String(row.courier_id))?.dashboard_status_label||'Nincs rögzített elszámolás';
@@ -391,9 +394,11 @@ function renderDailyCourierStatuses(root,query,hubId){
     .sort((a,b)=>String(a.courier_name||'').localeCompare(String(b.courier_name||''),'hu',{numeric:true}));
   const mailable=['Elszámolásra vár','Elszámolás elfogadásra vár','Elszámolás elfogadására vár','Teljesítés-összesítő elfogadására vár','Teljesítés-összesítőre vár','Teljesítés-összesítő áttekintésre vár','Számlafeltöltésre vár','Számlaellenőrzésre vár','Reklamáció','Bejelentések','Kifizetésre vár','Kifizetve','Új fizetés előleg','Kifizetésre vár (Fizetés előleg)','Kifizetve (Fizetés előleg)'].includes(dailyStatusFilter);
   const emailButton=mailable&&rows.length?`<p><button type="button" class="c360-button" data-daily-status-email>Státuszlevél küldése · ${rows.length} futár</button> <span role="status" data-daily-email-result></span></p>`:'';
-  root.innerHTML=emailButton+(rows.length?`<div class="daily-roster-scroll"><table class="daily-roster-table" aria-label="Futárok aktuális elszámolási státusza"><thead><tr><th>Futár</th><th>Aktuális státusz</th><th>Részletek</th><th>Frissítve</th><th></th></tr></thead><tbody>${rows.map(row=>{
+  root.innerHTML=emailButton+(rows.length?`<div class="daily-roster-scroll"><table class="daily-roster-table" aria-label="Futárok aktuális elszámolási státusza"><thead><tr><th>Futár</th><th>Aktuális státusz</th><th>Pénzügyi snapshot</th><th>Részletek</th><th>Frissítve</th><th></th></tr></thead><tbody>${rows.map(row=>{
     const status=statuses.get(String(row.courier_id));
-    return `<tr><th><button type="button" class="c360-button" data-daily-finance-toggle="${esc(row.courier_id)}" aria-expanded="false">${esc(row.courier_name||'Ismeretlen futár')} #${esc(row.courier_id)}</button></th><td><strong>${esc(status?.dashboard_status_label||'Nincs rögzített elszámolás')}</strong></td><td>${esc(status?.dashboard_status_detail||'—')}</td><td>${status?.updated_at?c360Date(status.updated_at):'—'}</td><td><button type="button" class="c360-button" data-daily-status-courier="${esc(row.courier_id)}">Elszámolás megnyitása</button><button type="button" class="c360-button daily-publish-button" data-daily-publish="${esc(row.courier_id)}" data-courier-name="${esc(row.courier_name||row.courier_id)}">Mentés és Publikálás</button></td></tr><tr class="daily-inline-finance-row" data-daily-finance-row="${esc(row.courier_id)}" hidden><td colspan="5"><div class="daily-inline-finance" data-daily-finance-preview="${esc(row.courier_id)}"></div></td></tr>`;
+    const snapshot=prepared.get(String(row.courier_id));
+    const snapshotLabel=!Array.isArray(preparedRows)?'Nem tölthető be':snapshot?'Elmentve · '+c360Date(snapshot.created_at):'Nincs mentett snapshot';
+    return `<tr><th><button type="button" class="c360-button" data-daily-finance-toggle="${esc(row.courier_id)}" aria-expanded="false">${esc(row.courier_name||'Ismeretlen futár')} #${esc(row.courier_id)}</button></th><td><strong>${esc(status?.dashboard_status_label||'Nincs rögzített elszámolás')}</strong></td><td>${esc(snapshotLabel)}</td><td>${esc(status?.dashboard_status_detail||'—')}</td><td>${status?.updated_at?c360Date(status.updated_at):'—'}</td><td><button type="button" class="c360-button" data-daily-status-courier="${esc(row.courier_id)}">Elszámolás megnyitása</button><button type="button" class="c360-button daily-publish-button" data-daily-publish="${esc(row.courier_id)}" data-courier-name="${esc(row.courier_name||row.courier_id)}">Mentés és Publikálás</button></td></tr><tr class="daily-inline-finance-row" data-daily-finance-row="${esc(row.courier_id)}" hidden><td colspan="6"><div class="daily-inline-finance" data-daily-finance-preview="${esc(row.courier_id)}"></div></td></tr>`;
   }).join('')}</tbody></table></div>`:`<p>${esc(query?'Nincs találat a keresésre.':'Nincs futár a kiválasztott hónaphoz.')}</p>`);
 }
 document.addEventListener('click',async event=>{
