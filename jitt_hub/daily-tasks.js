@@ -19,6 +19,7 @@ let dailyTaskGroup = 'roster';
 let dailyTasksSequence = 0;
 let dailySettlementMonthOverride = '';
 let dailyStatusFilter = '';
+let dailyPreparedOnly = false;
 let dailyRosterSort = {column: 'name', direction: 'ascending'};
 const dailyRosterExpanded = new Set();
 
@@ -48,6 +49,9 @@ function clearDailyTasks() {
   $('#daily-task-refresh').disabled = false;
   $('#daily-task-search').value = '';
   dailyStatusFilter = '';
+  dailyPreparedOnly = false;
+  const preparedFilter=document.querySelector('#daily-prepared-only');
+  if(preparedFilter)preparedFilter.checked=false;
   $('#daily-task-operational-month').value = '';
   $('#daily-task-settlement-month').value = '';
   $('#daily-task-status').textContent = '';
@@ -386,12 +390,13 @@ function renderDailyCourierStatuses(root,query,hubId){
   if(!section?.rows){root.innerHTML=`<p>${esc(section?.error||'A státuszadatok nem tölthetők be.')}</p>`;return;}
   const statuses=new Map(section.rows.map(row=>[String(row.courier_id),row]));
   const preparedRows=dailyTasksPayload.preparedSnapshots?.rows;
+  if(dailyPreparedOnly&&!Array.isArray(preparedRows)){root.innerHTML='<p>A mentett snapshotok listája nem tölthető be.</p>';return;}
   const prepared=new Map();
   for(const item of preparedRows||[])if(!prepared.has(String(item.courier_id)))prepared.set(String(item.courier_id),item);
   const couriers=new Map((dailyTasksPayload.roster?.rows||[]).map(row=>[String(row.courier_id),row]));
   for(const row of section.rows)if(!couriers.has(String(row.courier_id)))couriers.set(String(row.courier_id),row);
   const label=row=>statuses.get(String(row.courier_id))?.dashboard_status_label||'Nincs rögzített elszámolás';
-  const matching=[...couriers.values()].filter(row=>hubId?String(row.courier_id)===hubId:rekiText(`${row.courier_name||''} ${row.courier_id}`).includes(query));
+  const matching=[...couriers.values()].filter(row=>(!dailyPreparedOnly||prepared.has(String(row.courier_id)))&&(hubId?String(row.courier_id)===hubId:rekiText(`${row.courier_name||''} ${row.courier_id}`).includes(query)));
   const counts=new Map([...new Set([...couriers.values()].map(label))].sort((a,b)=>a.localeCompare(b,'hu')).map(label=>[label,0]));
   for(const row of matching)counts.set(label(row),counts.get(label(row))+1);
   if(dailyStatusFilter&&!counts.has(dailyStatusFilter))dailyStatusFilter='';
@@ -427,6 +432,7 @@ document.addEventListener('click',event=>{
 });
 
 document.addEventListener('change',event=>{
+  if(event.target.id==='daily-prepared-only'){dailyPreparedOnly=event.target.checked;renderDailyTasks();}
   if(event.target.id==='daily-status-select'){dailyStatusFilter=event.target.value;renderDailyTasks();}
 });
 document.addEventListener('click',event=>{
