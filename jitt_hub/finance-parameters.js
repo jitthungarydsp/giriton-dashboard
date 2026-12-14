@@ -15,7 +15,7 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
   const select = dialog.querySelector('[data-table]');
   const body = dialog.querySelector('tbody');
-  const status = dialog.querySelector('[role="status"]');
+  const status = dialog.querySelector(':scope > p[role="status"]');
   const form = dialog.querySelector('form:not([data-loyalty-upload])');
   const loyaltyForm = dialog.querySelector('[data-loyalty-upload]');
   loyaltyForm.onsubmit = async event => {
@@ -38,6 +38,9 @@ function createFinanceParameters(button, {api, esc, onSave}) {
     threshold_min:'Mutató alsó határa',threshold_max:'Mutató felső határa',
     threshold_min_inclusive:'Alsó határ beleértendő',threshold_max_inclusive:'Felső határ beleértendő',
     rating_min_percent:'Értékelés alsó határa',rating_max_percent:'Értékelés felső határa',
+    loyalty_months_required:'Szükséges teljes hónapok',previous_normal_routes_min:'Előző havi normál körök minimuma',
+    bonus_amount_huf:'Bónusz (Ft / kör)',require_advance_booking:'Előfoglalás szükséges',
+    require_active_relationship:'Aktív jogviszony szükséges',
   };
   const names = {normal:'City',regional:'Régió',express:'Expressz',any:'Minden',highlighted:'Kiemelt nap',
     kifli:'Kiflis autó',l1_passive:'L1 passzív',l2_passive:'L2 passzív',
@@ -204,8 +207,8 @@ function createFinanceParameters(button, {api, esc, onSave}) {
     header.innerHTML='<th>Szabály</th><th>Érvényesség</th><th>Összeg</th><th></th>';
     body.innerHTML = (table?.rows || []).map((row, index) => {
       if(table.key==='vehicle'&&(search.value && !normalizePlate(row.vehicle_plate).includes(normalizePlate(search.value))))return '';
-      const description = [row.vehicle_plate,row.vehicle_band,row.route_type,row.day_type,row.level_code,row.fee_name].filter(Boolean).map(value=>names[value]||value).join(' · ');
-      const amount = row.base_amount_huf != null ? row.base_amount_huf + ' Ft alap / ' + row.vehicle_fee_huf + ' Ft autó / ' + (row.base_amount_huf-row.vehicle_fee_huf) + ' Ft marad' : (row.courier_amount_huf != null ? row.courier_amount_huf + ' Ft' : '—');
+      const description = table.key==='loyalty' ? `Előző havi legalább ${row.previous_normal_routes_min} normál kör · ${row.loyalty_months_required} teljes hónap` : [row.vehicle_plate,row.vehicle_band,row.route_type,row.day_type,row.level_code,row.fee_name].filter(Boolean).map(value=>names[value]||value).join(' · ');
+      const amount = row.base_amount_huf != null ? row.base_amount_huf + ' Ft alap / ' + row.vehicle_fee_huf + ' Ft autó / ' + (row.base_amount_huf-row.vehicle_fee_huf) + ' Ft marad' : (row.bonus_amount_huf != null ? row.bonus_amount_huf + ' Ft / kör' : row.courier_amount_huf != null ? row.courier_amount_huf + ' Ft' : '—');
       return `<tr><td>${esc(description)}${row.is_active?'':' · Inaktív'}</td><td>${esc(row.valid_from)} – ${esc(row.valid_to||'folyamatos')}</td><td>${esc(amount)}</td><td><button class="c360-button" type="button" data-edit="${index}">Szerkesztés</button></td></tr>`;
     }).join('');
   }

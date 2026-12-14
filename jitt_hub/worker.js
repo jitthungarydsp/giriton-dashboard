@@ -3329,7 +3329,7 @@ async function hubInvoiceWizard(request,url,env,user) {
         fridge_capacity_l:Number.isFinite(liters)&&liters>0?liters:null,
       });
     }
-    const definitions=[['vehicle','cfg_jitt_vehicle_rates','Rendszámonkénti alapdíjak'],['base','cfg_jitt_base_rates','Korábbi alapdíjak'],['delay','cfg_jitt_delay_bonus_rules','Késési bónusz'],['compliance','cfg_jitt_compliance_bonus_rules','Túramegfelelési bónusz'],['days','cfg_jitt_day_definitions','Naptípusok'],['rating','cfg_jitt_customer_rating_rules','Ügyfélértékelés'],['periodic','cfg_jitt_periodic_fees','Időszakos díjak']];
+    const definitions=[['vehicle','cfg_jitt_vehicle_rates','Rendszámonkénti alapdíjak'],['base','cfg_jitt_base_rates','Korábbi alapdíjak'],['delay','cfg_jitt_delay_bonus_rules','Késési bónusz'],['compliance','cfg_jitt_compliance_bonus_rules','Túramegfelelési bónusz'],['days','cfg_jitt_day_definitions','Naptípusok'],['rating','cfg_jitt_customer_rating_rules','Ügyfélértékelés'],['periodic','cfg_jitt_periodic_fees','Időszakos díjak'],['loyalty','cfg_jitt_loyalty_bonus_rules','Lojalitási bónusz']];
     const selected=url.searchParams.get('table')||'vehicle',definition=definitions.find(([key])=>key===selected);
     if(!definition)return jsonResponse({error:'Ismeretlen paramétertábla.'},422);
     const rows=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,definition[1],{deleted_at:'is.null',select:'*',order:'valid_from.desc,priority,id',limit:10000});

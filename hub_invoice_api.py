@@ -43,6 +43,7 @@ PARAMETER_TABLES = {
     "days": ("cfg_jitt_day_definitions", "Naptípusok", settlement_parameters.validate_day_definition),
     "rating": ("cfg_jitt_customer_rating_rules", "Ügyfélértékelés", settlement_parameters.validate_customer_rating_rule),
     "periodic": ("cfg_jitt_periodic_fees", "Időszakos díjak", settlement_parameters.validate_periodic_fee),
+    "loyalty": ("cfg_jitt_loyalty_bonus_rules", "Lojalitási bónusz", settlement_parameters.validate_loyalty_bonus_rule),
 }
 BUCKET = "hub-invoice-archive"
 TABLE_NAMES = {"PWA_INVOICE_RAW": "HUB_INVOICE_RAW", "PWA_INVOICE_WORK": "HUB_INVOICE_WORK"}
