@@ -30,6 +30,7 @@ from resources.customer_rating_import import _normalized_field_key, _courier_id_
 from resources.hub_finance_workbook import normalize_finance_workbook
 from resources import settlement_parameters
 from resources.vehicle_rate_rules import validate_vehicle_rate, sync_vehicle_rates
+from resources.loyalty_excel_import import read_booking_workbook
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -216,6 +217,38 @@ def save_parameter_vehicle(payload: VehicleRatesEdit, actor: str = Depends(hub_a
 def sync_parameter_vehicles(actor: str = Depends(hub_admin)):
     db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     return {"ok":True,"added":sync_vehicle_rates(db,actor)}
+
+
+@app.post(PREFIX + "/loyalty-bookings/excel")
+async def upload_loyalty_bookings(month: str = Form(...), excel_file: UploadFile = File(...), actor: str = Depends(hub_admin)):
+    filename = excel_file.filename or ""
+    if not filename.lower().endswith(".xlsx") or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        raise HTTPException(422, "Érvényes hónapot és .xlsx fájlt adj meg.")
+    content = await excel_file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, "A fájl túl nagy.")
+    try:
+        rows, errors = await run_in_threadpool(read_booking_workbook, BytesIO(content))
+    except Exception as exc:
+        raise HTTPException(422, f"Az Excel nem olvasható: {exc}") from exc
+    if errors:
+        raise HTTPException(422, "Az Excel hibás sorokat tartalmaz: " + "; ".join(errors[:10]))
+    if not rows or any(row["period_start"] != month + "-01" for row in rows):
+        raise HTTPException(422, "A munkalap hónapja nem egyezik a kiválasztott hónappal.")
+    identified = [row for row in rows if row["courier_id"]]
+    ids = [row["courier_id"] for row in identified]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(422, "Az Excelben többször szerepel ugyanaz a futárazonosító.")
+    if not identified:
+        raise HTTPException(422, "Nem található azonosítható futár.")
+    entries = [{"period_start": row["period_start"], "courier_id": row["courier_id"],
+                "courier_name": row["courier_name"], "advance_bookings": row["advance_bookings"],
+                "source_filename": filename, "source_row": row["source_row"],
+                "review_status": row["review_status"], "imported_by": actor,
+                "imported_at": datetime.utcnow().isoformat() + "Z"} for row in identified]
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    db.schema("settlement").table("hub_loyalty_booking_import").upsert(entries, on_conflict="period_start,courier_id").execute()
+    return {"ok": True, "imported": len(entries), "skipped": len(rows)-len(entries)}
 
 
 @app.post(PREFIX + "/parameters")

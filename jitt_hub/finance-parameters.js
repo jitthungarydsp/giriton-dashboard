@@ -3,6 +3,11 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   dialog.className = 'c360-profile-dialog finance-parameters-dialog';
   dialog.innerHTML = `<header><h2>Paraméterértékek 2.0</h2><button type="button" class="c360-button" data-close>Bezárás</button></header>
     <p>A módosítások a közös adatbázistáblákba mentődnek. Az érvényességi dátum dönti el, mely elszámolásokra vonatkoznak.</p>
+    <section><h3>Lojalitás: előfoglalások feltöltése</h3>
+      <p>Az Excel I oszlopának nettó előfoglalási értékét menti. Az azonosító nélküli futárokat kihagyja.</p>
+      <form data-loyalty-upload><label>Hónap <input name="month" type="month" required></label>
+      <label>Excel <input name="excel_file" type="file" accept=".xlsx" required></label>
+      <button class="c360-button" type="submit">Előfoglalások feltöltése</button><p data-loyalty-status role="status"></p></form></section>
     <button type="button" class="c360-button" data-sync-vehicles>Összes autó felvétele / autótörzs szinkronizálása</button><label>Rendszám keresése <input type="search" data-plate-search></label><label>Szabálycsoport <select data-table></select></label>
     <p role="status"></p><div class="table-wrap"><table class="attendance-table"><thead><tr><th>Szabály</th><th>Érvényesség</th><th>Összeg</th><th></th></tr></thead><tbody></tbody></table></div>
     <form hidden><h3>Szabály szerkesztése</h3><div data-fields></div><button class="c360-button" type="submit">Mentés a közös paramétertáblába</button></form>`;
@@ -11,7 +16,20 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   const select = dialog.querySelector('[data-table]');
   const body = dialog.querySelector('tbody');
   const status = dialog.querySelector('[role="status"]');
-  const form = dialog.querySelector('form');
+  const form = dialog.querySelector('form:not([data-loyalty-upload])');
+  const loyaltyForm = dialog.querySelector('[data-loyalty-upload]');
+  loyaltyForm.onsubmit = async event => {
+    event.preventDefault();
+    const output = dialog.querySelector('[data-loyalty-status]');
+    const submit = loyaltyForm.querySelector('button');
+    submit.disabled = true;
+    output.textContent = 'Feltöltés folyamatban…';
+    try {
+      const result = await api('/api/hub/invoice/loyalty-bookings/excel', {method:'POST', body:new FormData(loyaltyForm)});
+      output.textContent = `${result.imported} futár előfoglalása mentve, ${result.skipped} azonosító nélkül kihagyva.`;
+    } catch (error) { output.textContent = error.message; }
+    finally { submit.disabled = false; }
+  };
   const fields = dialog.querySelector('[data-fields]');
   const labels = {
     base_amount_huf:'Alapdíj lojalitás nélkül (Ft)',vehicle_fee_huf:'Autóhasználati díj (Ft)',

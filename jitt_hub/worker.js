@@ -3298,6 +3298,7 @@ const invoiceWizardMethods=new Map([
   ['/api/hub/invoice/parameters/vehicles',['POST']],
   ['/api/hub/invoice/parameters/vehicles/sync',['POST']],
   ['/api/hub/invoice/customer-rating/excel',['POST']],
+  ['/api/hub/invoice/loyalty-bookings/excel',['POST']],
   ['/api/hub/invoice/raw',['GET']],
   ['/api/hub/invoice/raw/excel',['POST']],
   ['/api/hub/invoice/raw/compare',['POST']],
