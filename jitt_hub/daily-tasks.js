@@ -345,16 +345,15 @@ document.querySelector('[data-hub-pwa-bulk]')?.addEventListener('click',async ev
   const button=event.currentTarget,panel=button.closest('[data-hub-pwa-settings]');
   const status=panel.querySelector('[data-hub-pwa-bulk-status]');
   const month=panel.dataset.month,source=panel.querySelector('[data-hub-pwa-source]').value;
-  const phase=panel.querySelector('[data-hub-pwa-phase]').value;
   const payload=dailyTasksPayload;
   if(!month||payload?.settlementMonth!==month||!Array.isArray(payload.roster?.rows)||payload.roster.error||!Array.isArray(payload.statuses?.rows)||payload.statuses.error){status.textContent='A teljes futárlista nem érhető el. Frissítsd az oldalt, és próbáld újra.';return;}
-  if(!['excel','api'].includes(source)||!['original','settlement_and_tig'].includes(phase)){status.textContent='Válassz Hub Excel vagy Hub API forrást és elfogadást engedő fázist a számlázás indításához.';return;}
+  if(!['excel','api'].includes(source)){status.textContent='A snapshot mentéséhez válassz Hub Excel vagy Hub API forrást.';return;}
   const couriers=new Map();
   for(const row of [...payload.roster.rows,...payload.statuses.rows]){
     const id=String(row.courier_id??'');if(/^\d+$/.test(id)&&!couriers.has(id))couriers.set(id,row.courier_name||id);
   }
   if(!couriers.size){status.textContent='Nincs feldolgozható futár a listában.';return;}
-  if(!window.confirm(`${month}: ${couriers.size} futár friss elszámolását mented és publikálod a kiválasztott forrással és fázisban. Az új snapshot visszanyitja az elszámolási folyamatot, és érvénytelenítheti a korábbi automatikus TIG-et. Folytatod?`))return;
+  if(!window.confirm(`${month}: ${couriers.size} futár pénzügyi snapshotját készíted el a kiválasztott forrásból. A futárok megjelenítési beállítása nem változik. Folytatod?`))return;
   const controls=[button,panel.querySelector('[data-hub-pwa-save]'),panel.querySelector('[data-hub-pwa-source]'),panel.querySelector('[data-hub-pwa-phase]'),document.querySelector('#daily-task-settlement-month'),document.querySelector('#daily-task-operational-month'),document.querySelector('#daily-task-refresh')].filter(Boolean);
   controls.forEach(control=>control.disabled=true);
   let done=0,saved=0,unchanged=0;const failures=[];
@@ -362,8 +361,8 @@ document.querySelector('[data-hub-pwa-bulk]')?.addEventListener('click',async ev
     for(const [courier,name] of couriers){
       status.textContent=`Snapshotok mentése: ${done}/${couriers.size} · ${name} #${courier}`;
       try{
-        const result=await api('/api/pwa-finance-source',{method:'POST',body:JSON.stringify({month,courier,source,phase})});
-        saved+=Number(result.publication?.saved||0);unchanged+=Number(result.publication?.unchanged||0);
+        const result=await api('/api/hub-finance-prepare',{method:'POST',body:JSON.stringify({month,courier,source})});
+        saved+=Number(result.saved||0);unchanged+=Number(result.unchanged||0);
       }catch(error){failures.push(`${name} #${courier}: ${error.message}`);}
       done++;
     }

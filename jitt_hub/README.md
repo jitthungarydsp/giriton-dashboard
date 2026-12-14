@@ -95,12 +95,13 @@ Napi feladatok → elszámolási hónap → PWA havi elszámolás:
   Megnyitott oldalon kétpercenként, illetve visszatéréskor tölti újra.
 
 
-A „Friss snapshot és számlázás indítása mindenkinek” gomb a teljes futárnévsort
-és státuszlistát dolgozza fel, a keresési szűrőtől függetlenül, a kiválasztott
-Hub-forrással és elfogadást engedő fázissal. Futáronként külön ment, ezért a
-hibák nem akadályozzák a többi futárt; az eredmény felsorolja a sikerteleneket.
-A szerkesztett munkapéldányokat és lezárt kifizetéseket a meglévő védelem őrzi.
-A gomb nem állít ki számlát: az elszámolási folyamatot nyitja meg a PWA-ban.
+A „Pénzügyi snapshot mentése mindenkinek” gomb a teljes futárnévsort a kiválasztott
+Hub Excel vagy API forrásból, futáronként külön menti az admin számára fenntartott
+`hub_finance_prepared_snapshot` táblába. A futár PWA-megjelenítése, a korábban
+publikált snapshot és a munkafolyamat státusza nem változik. A mentett előkészítés
+a futár pénzügyi munkalapján látható; a későbbi publikálás az aktuális adatokat
+újraszámolja. A sikertelen futárok a művelet végén megjelennek. A telepítéshez a
+`sql/hub_finance_prepared_snapshot.sql` migráció szükséges.
 
 Futár státuszok: a futár neve helyben nyitja le a vízszintes kártyarácsot.
 A kiválasztott kártya részletei felugró ablakban jelennek meg. A sor Publikálás gombja

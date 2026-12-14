@@ -34,5 +34,6 @@ jobs:
               connection.autocommit = True
               with connection.cursor() as cursor:
                   cursor.execute(Path('sql/hub_finance_workbench.sql').read_text(encoding='utf-8'))
+                  cursor.execute(Path('sql/hub_finance_prepared_snapshot.sql').read_text(encoding='utf-8'))
           print('Hub workbench migration installed.')
           PY

@@ -1320,9 +1320,21 @@ async function hubFinanceWorkbench(request,env,user){
     reference=`JITT_${courier}_${digits}_${String(suffix).padStart(6,'0')}`;
   }
   if(draft)return jsonResponse({row:draft.preview_row,state:'draft',hasChanges:true,revision:draft.revision,source:draft.source_mode,defaultMonth,month,courier,reference,installmentsAvailable});
+  const [prepared]=await supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_prepared_snapshot',{period_start:'eq.'+month+'-01',courier_id:'eq.'+courier,select:'id,source_mode,snapshot_row,created_at',order:'created_at.desc,id.desc',limit:1}).catch(()=>[]);
   const [snapshot]=await loadLatestFinanceSnapshots(sourceEnv,month+'-01',courier);
+  if(prepared?.snapshot_row?.metadata?.hub_row&&(!snapshot?.created_at||prepared.created_at>snapshot.created_at))return jsonResponse({row:prepared.snapshot_row.metadata.hub_row,state:'prepared',hasChanges:false,revision:null,snapshotId:prepared.id,source:prepared.source_mode,defaultMonth,month,courier,reference,installmentsAvailable});
   if(snapshot?.metadata?.hub_row)return jsonResponse({row:snapshot.metadata.hub_row,state:'snapshot',hasChanges:false,revision:null,snapshotId:snapshot.id,defaultMonth,month,courier,reference,installmentsAvailable});
   const base=await readBase();return jsonResponse({row:base.row,state:'calculation',hasChanges:false,revision:null,defaultMonth,month,courier,reference,installmentsAvailable});
+}
+
+async function prepareHubFinanceSnapshot(env,month,source,courier,actor){
+  const response=await monthlyFinancialOverview(env,month,true,source,courier,false);
+  if(!response.ok)throw Error('A számítás nem tölthető be.');
+  const result=await response.json();
+  result.rows=(result.rows||[]).filter(row=>String(row.courierId)===courier);
+  if(result.rows.length!==1||result.rows[0].finalAmountHuf==null)throw Error('Nincs teljes elszámolás ehhez a futárhoz.');
+  result.rows=await hubFinanceRpc(env,'hub_apply_published_rows',{p_period:month+'-01',p_rows:result.rows});
+  return hubFinanceRpc(env,'hub_prepare_finance_snapshot',{p_period:month+'-01',p_courier:courier,p_source:source,p_actor:actor,p_row:hubFinanceSnapshotRows(result)[0]});
 }
 
 async function saveHubFinancePublication(env,month,source,phase,actor,refresh=false,courier=null){
@@ -4445,6 +4457,16 @@ async function hubFetch(request, env, executionContext) {
       }catch(error){return jsonResponse({error:error.message||'Az elszámolás nem tölthető be.'},503);}
     }
 
+    if(url.pathname==='/api/hub-finance-prepare'){
+      if(request.method!=='POST')return jsonResponse({error:'Csak POST kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const body=await request.json().catch(()=>null);
+      if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(body?.month||'')||!/^\d{1,12}$/.test(body?.courier||'')||!['excel','api'].includes(body?.source))return jsonResponse({error:'Érvénytelen hónap, futár vagy forrás.'},400);
+      try{return jsonResponse(await prepareHubFinanceSnapshot(env,body.month,body.source,body.courier,access.user.username));}
+      catch(error){return jsonResponse({error:error.message||'A snapshot mentése nem sikerült.'},503);}
+    }
+
     if(url.pathname==='/api/pwa-finance-source'){
       if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Nem támogatott kérés.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
@@ -4991,7 +5013,7 @@ export default {
       if(wakeUrl.protocol==='http:')wakeUrl.protocol='https:';
       ctx.waitUntil(fetch(wakeUrl,{headers:{accept:'application/json'},signal:AbortSignal.timeout(60000)}).catch(()=>{}));
     }
-    if(request.method!=='GET'&&response.ok&&ctx?.waitUntil&&new URL(request.url).pathname.startsWith('/api/')&&!['/api/hub-finance-workbench','/api/courier360-finance-workflow'].includes(new URL(request.url).pathname))
+    if(request.method!=='GET'&&response.ok&&ctx?.waitUntil&&new URL(request.url).pathname.startsWith('/api/')&&!['/api/hub-finance-workbench','/api/courier360-finance-workflow','/api/hub-finance-prepare'].includes(new URL(request.url).pathname))
       ctx.waitUntil(refreshPublishedHubSnapshots(env).catch(error=>console.error('Hub snapshot background refresh',error.message)));
     return response;
   }
