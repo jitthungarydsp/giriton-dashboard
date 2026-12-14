@@ -49,6 +49,13 @@ def request_json(service, url, *, headers=None, data=None):
                     code = f" ({value})"
             except (ValueError, AttributeError):
                 pass
+        elif service == "Gmail":
+            try:
+                reason = json.load(exc).get("error", {}).get("errors", [{}])[0].get("reason", "")
+                if re.fullmatch(r"[A-Za-z0-9_]{1,60}", reason):
+                    code = f" ({reason})"
+            except (ValueError, AttributeError, IndexError, TypeError):
+                pass
         raise RuntimeError(f"{service}: HTTP {exc.code}{code}") from None
     except (URLError, TimeoutError) as exc:
         raise RuntimeError(f"{service}: connection failed") from exc
