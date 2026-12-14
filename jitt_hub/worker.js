@@ -57,6 +57,7 @@ function publicPwaUser(row) {
     courierId: key(row?.courier_id || row?.courierId),
     role,
     canViewSettlementDashboard: isDashboardAdmin,
+    canViewCoordinatorHub: role.toLowerCase() === 'supercoordinator',
   };
 }
 
@@ -131,7 +132,7 @@ async function readHubSession(request, env) {
 }
 
 function hasSettlementDashboardAccess(user) {
-  return Boolean(user && user.canViewSettlementDashboard);
+  return Boolean(user && (user.canViewSettlementDashboard || isHubSuperCoordinator(user)));
 }
 
 // A coordinator is granted access only to explicitly reviewed Hub endpoints.
@@ -147,7 +148,9 @@ function hubSuperCoordinatorEndpointAllowed(path, method) {
     '/api/courier-reki': ['GET'], '/api/hub-quality': ['POST'],
     '/api/courier360': ['GET'], '/api/courier360-active': ['GET'],
     '/api/courier360-profile': ['GET'], '/api/courier360-portrait': ['GET'],
-    '/api/courier-attendance': ['GET'],
+    '/api/courier360-document': ['GET'],
+    '/api/courier-attendance': ['GET'], '/api/courier360-route-search':['GET'],
+    '/api/courier360-courier-routes':['GET'], '/api/courier360-vehicle-search':['GET'],
   };
   return Boolean(allowed[path]?.includes(method));
 }
@@ -178,6 +181,13 @@ const SUPER_COORDINATOR_FIELDS = new Set(`
   forwarded_at closed_at affected_items routeId signalKind signalId signalCreatedAt signalOrigin courierWritten
   title category text work_date day shift_key late_start_minutes late_stop_count late_stop_minutes
   partial dates error
+  couriers courier_id courierName courier_name profile canUploadPortrait warehouseCode statusLabel
+  routeIds routeCount activeRows today isActive fetchedAt deliveryDate workDate arrival departure
+  shifts status fresh directWarehouses searchText routeIds dateFrom dateTo activeWork registered
+  noShowCount lateShiftCount late_start_minutes late_stop_count late_stop_minutes qualitySummary
+  syncedAt attendanceFresh unmatchedShifts checkin checkout totalCount lastUpdated initial statusReason
+  complaintsComplete respondedAt forwardedAt closedAt openedAt signalTopic signal_type message_type
+  documents document_type file_name uploaded_at uploaded_by
 `.trim().split(/\s+/));
 
 function superCoordinatorOperationalProjection(value) {
@@ -2854,11 +2864,12 @@ async function courier360Portrait(request,env,user) {
   }});
 }
 
-async function courier360Document(request,env) {
+async function courier360Document(request,env,user=null) {
   const url=new URL(request.url),id=key(url.searchParams.get('id')),courier=key(url.searchParams.get('courier'));
   if(!/^[0-9a-f-]{36}$/i.test(id)||!/^\d{1,12}$/.test(courier))return jsonResponse({error:'Érvénytelen dokumentumazonosító.'},400);
-  const rows=await supabaseFetch(env,PUBLIC_SCHEMA,'peopleforce_documents',{select:'file_name,mime_type,file_size,file_content_base64',id:`eq.${id}`,courier_id:`eq.${courier}`,limit:1});
+  const rows=await supabaseFetch(env,PUBLIC_SCHEMA,'peopleforce_documents',{select:'document_type,file_name,mime_type,file_size,file_content_base64',id:`eq.${id}`,courier_id:`eq.${courier}`,limit:1});
   const row=rows[0];if(!row?.file_content_base64)return jsonResponse({error:'A dokumentum tartalma nem elérhető.'},404);
+  if(isHubSuperCoordinator(user)&&row.document_type!=='complaint_response')return jsonResponse({error:'Ehhez a dokumentumhoz nincs jogosultság.'},403);
   if(Number(row.file_size)>20000000||row.file_content_base64.length>28000000)return jsonResponse({error:'A dokumentum túl nagy a megnyitáshoz.'},413);
   const bytes=Uint8Array.from(atob(row.file_content_base64),c=>c.charCodeAt(0));
   const mime=['application/pdf','image/png','image/jpeg','text/plain'].includes(row.mime_type)?row.mime_type:'application/octet-stream';
@@ -4448,6 +4459,12 @@ async function hubFetch(request, env, executionContext) {
       return logoutHub();
     }
 
+    if(url.pathname.startsWith('/api/')) {
+      const current = await currentPwaUser(request,env);
+      if(isHubSuperCoordinator(current) && !hubSuperCoordinatorEndpointAllowed(url.pathname,request.method))
+        return jsonResponse({error:'Ehhez a művelethez nincs jogosultság.'},403);
+    }
+
     if (url.pathname === '/api/jobs') {
       if (!['GET', 'POST'].includes(request.method)) return jsonResponse({ error: 'Csak GET vagy POST kérés támogatott.' }, 405);
       const access = await requireDashboardUser(request, env);
@@ -4700,7 +4717,7 @@ async function hubFetch(request, env, executionContext) {
       if (request.method !== 'POST') return jsonResponse({error: 'Csak POST kérés támogatott.'}, 405);
       const access = await requireDashboardUser(request, env);
       if (access.error) return access.error;
-      if (!['admin', 'superadmin'].includes(access.user.role.toLowerCase()) ||
+      if (!['admin', 'superadmin', 'supercoordinator'].includes(access.user.role.toLowerCase()) ||
           request.headers.get('origin') !== url.origin) {
         return jsonResponse({error: 'Reklamációkezelő jogosultság szükséges.'}, 403);
       }
@@ -4711,7 +4728,7 @@ async function hubFetch(request, env, executionContext) {
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);
       if(access.error)return access.error;
-      if(!['admin','superadmin'].includes(access.user.role.toLowerCase()))return jsonResponse({error:'Reklamációkezelő jogosultság szükséges.'},403);
+      if(!['admin','superadmin','supercoordinator'].includes(access.user.role.toLowerCase()))return jsonResponse({error:'Reklamációkezelő jogosultság szükséges.'},403);
       const month=url.searchParams.get('month')||'';
       if(!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen hónap.'},400);
       const start=month+'-01';
@@ -5085,8 +5102,8 @@ async function hubFetch(request, env, executionContext) {
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
       try{
         if(url.pathname.endsWith('-portrait'))return await courier360Portrait(request,env,access.user);
-        if(url.pathname.endsWith('-document'))return await courier360Document(request,env);
-        const canManageQuality=['admin','superadmin'].includes(String(access.user.role||'').toLowerCase());
+        if(url.pathname.endsWith('-document'))return await courier360Document(request,env,access.user);
+        const canManageQuality=['admin','superadmin','supercoordinator'].includes(String(access.user.role||'').toLowerCase());
         return await courier360Data(request,env,undefined,canManageQuality);
       }
       catch(error){return jsonResponse({error:error instanceof Error?error.message:String(error)},error.status===400?400:500)}
@@ -5135,14 +5152,29 @@ async function wakePendingCourierEmail(env){
 export default {
   async scheduled(event,env,ctx){ctx.waitUntil(refreshPublishedHubSnapshots(env));ctx.waitUntil(wakePendingCourierEmail(env).catch(error=>console.error('Courier email wake failed',error.name)));},
   async fetch(request,env,ctx){
-    const response=await hubFetch(request,env,ctx);
+    let response=await hubFetch(request,env,ctx);
     const path=new URL(request.url).pathname;
+    const scopedUser=path.startsWith('/api/') ? isHubSuperCoordinator(await currentPwaUser(request,env)) : false;
+    if(request.method==='GET' && response.ok && path.startsWith('/api/courier') && path!=='/api/courier-reki' && path!=='/api/courier360-portrait' && path!=='/api/courier360-document'){
+      if(scopedUser){
+        const content=await response.json();
+        if(path==='/api/courier360'&&Array.isArray(content.documents))
+          content.documents=content.documents.filter(doc=>doc.document_type==='complaint_response');
+        const clean=superCoordinatorOperationalProjection(content);
+        if(path==='/api/courier360'&&!new URL(request.url).searchParams.get('scope')){
+          clean.documents ||= [];clean.eventLog=clean.operational?.logs||[];clean.workflowStates={};
+          clean.complaints ||= [];clean.sources ||= [];clean.complaintAssignments={};
+          clean.performanceAdjustments=null;clean.finance=null;clean.financeSnapshot=null;clean.payment=null;
+        }
+        response=jsonResponse(clean,response.status);
+      }
+    }
     if(request.method==='POST'&&response.ok&&ctx?.waitUntil&&['/api/courier360-complaint','/api/courier360-payment-close','/api/hub-finance-workbench','/api/pwa-finance-source','/api/hub-status-email','/api/hub-courier-email','/api/courier360-expense-invoices'].includes(path)){
       const wakeUrl=new URL('/api/health',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
       if(wakeUrl.protocol==='http:')wakeUrl.protocol='https:';
       ctx.waitUntil(fetch(wakeUrl,{headers:{accept:'application/json'},signal:AbortSignal.timeout(60000)}).catch(()=>{}));
     }
-    if(request.method!=='GET'&&response.ok&&ctx?.waitUntil&&new URL(request.url).pathname.startsWith('/api/')&&!['/api/hub-finance-workbench','/api/courier360-finance-workflow','/api/hub-finance-prepare'].includes(new URL(request.url).pathname))
+    if(!scopedUser&&request.method!=='GET'&&response.ok&&ctx?.waitUntil&&new URL(request.url).pathname.startsWith('/api/')&&!['/api/hub-finance-workbench','/api/courier360-finance-workflow','/api/hub-finance-prepare'].includes(new URL(request.url).pathname))
       ctx.waitUntil(refreshPublishedHubSnapshots(env).catch(error=>console.error('Hub snapshot background refresh',error.message)));
     return response;
   }

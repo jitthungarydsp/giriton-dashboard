@@ -23641,9 +23641,14 @@ async def hub_quality_complaint_action(request: Request):
         operation = body["operation"]
         identifier = body["id"]
         remaining = body["expires"] - time.time()
-        user = {"username": actor, "role": body["role"]}
-        if not isinstance(actor, str) or not actor.strip() or not 0 < remaining <= 60 or not quality_complaint_manager(user):
+        role = str(body["role"]).strip().lower()
+        user = {"username": actor, "role": role}
+        if not isinstance(actor, str) or not actor.strip() or not 0 < remaining <= 60 or not (quality_complaint_manager(user) or role == "supercoordinator"):
             raise HTTPException(status_code=403, detail="Érvénytelen Hub-jogosultság.")
+        # This account is used only inside this signed, operation-limited Hub
+        # bridge. It does not change the user's PWA session or general role.
+        if role == "supercoordinator":
+            user = {"username": actor, "role": "admin"}
         if operation == "record":
             prefix, kind, signal_id = identifier.split(":", 2)
             if prefix != "signal" or kind not in {"route", "note"}:

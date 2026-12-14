@@ -67,7 +67,8 @@
   <link rel="stylesheet" href="/vehicle-calendar.css?v=vehicle-condition">
 </head>
 <body>
-  <section class="login" id="login-screen"><aside class="login-hero"><div class="brand"><span class="mark">J</span>JITT Hub</div><div class="hero-copy"><p class="eyebrow">VEZETŐI ÉS PÉNZÜGYI ÁTTEKINTŐ</p><h1>A működés fontos jelei, egy helyen.</h1><p>Elszámolási folyamatok, reklamációk, pénzügyi hatások és futárszintű részletek — valós adatok alapján.</p></div><div class="hero-points"><div><b>Folyamat</b><span>Megnyitás, elfogadás, TIG, számla, kifizetés.</span></div><div><b>Reklamáció</b><span>Darabszám, válaszidő és pénzügyi összefüggés.</span></div><div><b>Futár 360°</b><span>Havi összesítő egy futárra lebontva.</span></div></div></aside><main class="login-side"><form class="login-form" id="login-form"><p class="eyebrow" style="color:var(--blue)">BELSŐ HOZZÁFÉRÉS</p><h2>Üdv újra!</h2><p class="form-sub">A meglévő PWA felhasználóddal jelentkezz be a JITT Hubba.</p><div class="field"><label for="identity">Felhasználónév vagy e-mail-cím</label><input id="identity" autocomplete="username" placeholder="admin vagy nev@jitt.hu" required></div><div class="field"><label for="password">Jelszó</label><input id="password" type="password" autocomplete="current-password" placeholder="Add meg a jelszavad" required></div><div class="login-row"><label class="remember"><input type="checkbox">Emlékezzen rám</label><a href="#" aria-disabled="true">Elfelejtetted a jelszavad?</a></div><button class="primary" type="submit">Belépés a JITT Hubba</button><p class="login-error" id="login-error" role="alert"></p><div class="login-note"><i>i</i><span>A Hub csak admin jogosultságú PWA-fiókkal nyitható meg. Az értékek a Hub védett API-jából érkeznek.</span></div></form></main></section>
+  <section class="login" id="login-screen"><aside class="login-hero"><div class="brand"><span class="mark">J</span>JITT Hub</div><div class="hero-copy"><p class="eyebrow">VEZETŐI ÉS PÉNZÜGYI ÁTTEKINTŐ</p><h1>A működés fontos jelei, egy helyen.</h1><p>Elszámolási folyamatok, reklamációk, pénzügyi hatások és futárszintű részletek — valós adatok alapján.</p></div><div class="hero-points"><div><b>Folyamat</b><span>Megnyitás, elfogadás, TIG, számla, kifizetés.</span></div><div><b>Reklamáció</b><span>Darabszám, válaszidő és pénzügyi összefüggés.</span></div><div><b>Futár 360°</b><span>Havi összesítő egy futárra lebontva.</span></div></div></aside><main class="login-side"><form class="login-form" id="login-form"><p class="eyebrow" style="color:var(--blue)">BELSŐ HOZZÁFÉRÉS</p><h2>Üdv újra!</h2><p class="form-sub">A meglévő PWA felhasználóddal jelentkezz be a JITT Hubba.</p><div class="field"><label for="identity">Felhasználónév vagy e-mail-cím</label><input id="identity" autocomplete="username" placeholder="admin vagy nev@jitt.hu" required></div><div class="field"><label for="password">Jelszó</label><input id="password" type="password" autocomplete="current-password" placeholder="Add meg a jelszavad" required></div><div class="login-row"><label class="remember"><input type="checkbox">Emlékezzen rám</label><a href="#" aria-disabled="true">Elfelejtetted a jelszavad?</a></div><button class="primary" type="submit">Belépés a JITT Hubba</button><p class="login-error" id="login-error" role="alert"></p><div class="login-note"><i>i</i><span>A Hub adminisztrátori és jogosult koordinátori PWA-fiókkal érhető el.</span></div></form></main></section>
+  <style>body.hub-supercoordinator .nav button[hidden],body.hub-supercoordinator [data-c360-overview][hidden]{display:none!important}</style>
   <div class="shell" id="app" hidden><aside class="sidebar"><div class="brand"><span class="mark">J</span>JITT Hub</div><p class="nav-title">VEZETŐI NÉZET</p><nav class="nav" aria-label="Hub boardok"><button class="active" aria-current="page" data-board="overview"><i aria-hidden="true">◫</i>Áttekintő</button><button data-board="daily"><i aria-hidden="true">✓</i>Napi feladatok</button><button data-board="schedule"><i aria-hidden="true">▦</i>Beosztás</button><button data-board="process"><i aria-hidden="true">↗</i>Elszámolási folyamat</button><button data-board="complaints"><i aria-hidden="true">!</i>Reklamációk</button><button data-board="monthly-finance"><i aria-hidden="true">▦</i>Havi pénzügyi összesítő</button><button data-board="finance"><i aria-hidden="true">₣</i>Pénzügyi hatás</button><button data-board="trends"><i aria-hidden="true">↔</i>3 havi tendenciák</button><button data-board="attendance"><i aria-hidden="true">⌁</i>Futár 360°</button><button data-board="car360"><i aria-hidden="true">▤</i>360 Car</button><button data-board="couriers"><i aria-hidden="true">≡</i>Futárlista és adatlapok</button><button data-board="reki"><i aria-hidden="true">✉</i>Futár 360 Reki</button><button data-board="database"><i>⌕</i>Adatbázis-kereső</button><button data-board="jobs"><i aria-hidden="true">▶</i>Jobok</button></nav><div class="side-foot"><strong id="side-month">–</strong><span><i></i><span id="side-summary">Adatok betöltése…</span></span><br><button class="logout" id="logout">Kijelentkezés</button></div></aside><main class="content"><div class="attendance-tools" data-c360-search-area>
         <div id="attendance-courier-search"></div>
         <select id="attendance-warehouse" aria-label="Raktár"><option value="">Minden raktár</option><option>BUD1</option><option>BUD2</option></select>
@@ -537,7 +538,7 @@
   <script src="/finance-breakdown.js"></script>
   <script src="/status-dialog.js"></script>
   <script src="/trends.js"></script>
-  <script src="/courier360.js?v=pwa-settlement-14"></script>
+  <script src="/courier360.js?v=supercoordinator-15"></script>
   <script src="/invoice_raw.js?v=review-workbook-removal"></script>
   <script src="/invoice-wizard.js"></script>
   <script defer src="/courier-attendance.js?v=courier-id-search"></script>
@@ -772,7 +773,16 @@
       button.disabled=true;
       try{await load()}finally{button.disabled=false}
     };
-    $('#login-form').onsubmit=async e=>{e.preventDefault();const b=$('#login-form button');b.disabled=true;b.textContent='Belépés…';$('#login-error').textContent='';try{await api('/api/login',{method:'POST',body:JSON.stringify({username:$('#identity').value.trim(),password:$('#password').value})});showApp();await load()}catch(x){$('#login-error').textContent=x.message}finally{b.disabled=false;b.textContent='Belépés a JITT Hubba'}};$('#month').onchange=()=>{if(!$('[data-view=reki]').hidden)loadReki();return load()};$('#status-filter').onchange=()=>{courierExactStatus='';renderCouriers()};
+    async function startHubSession(user){
+      window.hubSuperCoordinator=String(user?.role||'').toLowerCase()==='supercoordinator';
+      document.body.classList.toggle('hub-supercoordinator',window.hubSuperCoordinator);
+      $$('.nav button[data-board]').forEach(button=>button.hidden=window.hubSuperCoordinator&&!['attendance','reki'].includes(button.dataset.board));
+      $$('[data-c360-overview]').forEach(button=>button.hidden=window.hubSuperCoordinator&&!['attendance','reki'].includes(button.dataset.c360Overview));
+      showApp();
+      if(window.hubSuperCoordinator){updateHubMonthOptions();$('#month').value=c360Today().slice(0,7);openHubBoard('reki');sync('','Adatok betöltve');return;}
+      await load();
+    }
+    $('#login-form').onsubmit=async e=>{e.preventDefault();const b=$('#login-form button');b.disabled=true;b.textContent='Belépés…';$('#login-error').textContent='';try{const session=await api('/api/login',{method:'POST',body:JSON.stringify({username:$('#identity').value.trim(),password:$('#password').value})});await startHubSession(session.user)}catch(x){$('#login-error').textContent=x.message}finally{b.disabled=false;b.textContent='Belépés a JITT Hubba'}};$('#month').onchange=()=>{if(!$('[data-view=reki]').hidden)loadReki();if(!window.hubSuperCoordinator)return load()};$('#status-filter').onchange=()=>{courierExactStatus='';renderCouriers()};
     $('#courier-list-mode').onclick=()=>{
       if(!courierListOpen||courierExactStatus)openCourierList();
     };
@@ -801,6 +811,7 @@
     };
     let courierOverviewView = 'attendance';
     function openHubBoard(board) {
+      if(window.hubSuperCoordinator&&!['attendance','reki'].includes(board))return;
       if ($('#app').classList.contains('courier360-open')) closeCourier360();
       const overview = board === 'attendance';
       const view = overview ? courierOverviewView : board;
@@ -842,7 +853,7 @@
         openHubBoard('attendance');
       };
     });
-    $('#logout').onclick=async()=>{await fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});$('#password').value='';if($('#app').classList.contains('courier360-open'))closeCourier360();courier360State.payload=null;showLogin()};(async()=>{try{await api('/api/me');showApp();await load()}catch{showLogin()}})();
+    $('#logout').onclick=async()=>{await fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});$('#password').value='';if($('#app').classList.contains('courier360-open'))closeCourier360();courier360State.payload=null;showLogin()};(async()=>{try{const session=await api('/api/me');await startHubSession(session.user)}catch{showLogin()}})();
   </script>
 </body>
 </html>

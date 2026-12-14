@@ -4,7 +4,8 @@ test('supercoordinator policy denies finance, unrelated APIs and privileged meth
  vm.runInContext(fs.readFileSync('jitt_hub/worker.js','utf8').replace('export default','const worker ='),ctx);
  assert.equal(ctx.isHubSuperCoordinator({role:'supercoordinator'}),true);
  assert.equal(ctx.isHubSuperCoordinator({role:'coordinator'}),false);
- for(const path of ['/api/settlement-dashboard','/api/courier360-finance-details','/api/hub-finance-workbench','/api/courier360-document','/api/jobs','/api/pwa-finance-source'])assert.equal(ctx.hubSuperCoordinatorEndpointAllowed(path,'GET'),false,path);
+ for(const path of ['/api/settlement-dashboard','/api/courier360-finance-details','/api/hub-finance-workbench','/api/jobs','/api/pwa-finance-source'])assert.equal(ctx.hubSuperCoordinatorEndpointAllowed(path,'GET'),false,path);
+ assert.equal(ctx.hubSuperCoordinatorEndpointAllowed('/api/courier360-document','GET'),true);
  assert.equal(ctx.hubSuperCoordinatorEndpointAllowed('/api/courier360-portrait','PUT'),false);
  assert.equal(ctx.hubSuperCoordinatorEndpointAllowed('/api/courier-reki','GET'),true);
  assert.equal(ctx.hubSuperCoordinatorEndpointAllowed('/api/hub-quality','POST'),true);

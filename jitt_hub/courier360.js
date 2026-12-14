@@ -235,6 +235,7 @@ function c360OpenPerformance(kind){
 }
 function c360Performance(p) {
   const month=esc(monthLabel(p.performancePeriodStart?.slice(0,7)||c360OperationalMonth())),routes=p.monthlyPerformance;
+  if(window.hubSuperCoordinator)return `<p class="c360-source">${month}</p>${routes?`<p>Teljesített túrák: ${nf.format(routes.completed||0)} / ${nf.format(routes.total||0)}</p><p>Express: ${nf.format(routes.express||0)} · City: ${nf.format(routes.city||0)} · Egyéb: ${nf.format(routes.other||0)}</p>`:'<p>A havi túraadatok jelenleg nem érhetők el.</p>'}`;
   const finance=p.performanceAdjustments;
   const bar=(label,value,total,format,tone)=>`<div class="c360-performance-row">
     <div><span>${label}</span><strong>${format(value)}</strong></div>
@@ -352,7 +353,7 @@ function c360StatisticsCards(current,previous,month){
     ['Borravaló','Összes borravaló','summary','tipsTotalHuf',huf],
     ['Várható bevétel','Havi várható kifizetés',null,null,huf],
   ];
-  const cards=metrics.map(([label,note,group,key,format])=>{
+  const cards=metrics.filter(([label])=>!window.hubSuperCoordinator||!['Borravaló','Várható bevétel'].includes(label)).map(([label,note,group,key,format])=>{
     const value=current?.[group]?.[key], before=previous?.[group]?.[key];
     const percent=value==null?0:Math.max(8,Math.min(92,Math.round(100*value/Math.max(value,before||0,1))));
     const delta=value==null||before==null?'—':value===before?'Nincs változás':before===0?'Előző hónap: 0':
@@ -737,7 +738,7 @@ async function openCourierProfile() {
     const initials=courier.name?.trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toLocaleUpperCase('hu')||'';
     body.innerHTML = `<div class="c360-profile-photo">${c360Portrait(courier.id,initials)}${canUploadPortrait?
       '<form><label>Profilkép <input type="file" name="portrait" accept="image/jpeg,image/png,image/webp" required></label><button type="submit" class="c360-button">Kép mentése</button><p role="status"></p></form>':''}</div>` +
-      c360ProfileGroups.map(([title, fields]) => `<section><h3>${title}</h3><dl>${fields.map(([label, field]) =>
+      c360ProfileGroups.filter(([title])=>!window.hubSuperCoordinator||title!=='Számlázási adatok').map(([title, fields]) => `<section><h3>${title}</h3><dl>${fields.map(([label, field]) =>
       `<div><dt>${label}</dt><dd>${esc(profile[field] || 'Nincs megadva')}</dd></div>`).join('')}</dl></section>`).join('') +
       (profile.billing_data_updated_at ? `<p class="c360-source">Számlázási adatok frissítve · ${c360Date(profile.billing_data_updated_at)}</p>` : '');
     c360LoadPortrait(body);
@@ -1135,7 +1136,7 @@ async function c360OpenRoute(id,date,courier=courier360State.id,summary={}) {
       ${c360Pair('Indulás',c360Time(route.departedAt))}${c360Pair('Tervezett visszaérkezés',c360Time(route.plannedReturn))}
       ${c360Pair('Visszaérkezés',c360Time(route.returnedAt))}
       ${c360Pair('Teljesített / összes cím',`${route.completedStops??'—'} / ${route.totalStops??'—'}`)}
-      ${c360Pair('Borravaló',route.tipHuf==null?'—':huf(route.tipHuf))}
+      ${window.hubSuperCoordinator?'':c360Pair('Borravaló',route.tipHuf==null?'—':huf(route.tipHuf))}
       </div><section class="c360-gap"><h3>Címek és rendelésazonosítók</h3>${c360RouteStops(route)}</section>`;
   } catch(error) {
     if(sequence===courier360State.sequence&&dialog.open&&request===c360RouteRequest)body.innerHTML=profile+`<p role="alert">${esc(error.message)}</p>`;
@@ -1221,6 +1222,7 @@ async function c360SwitchCourier(id, form, vehicle = false) {
 const c360TabContent = {live:c360Live,cars:c360Cars,routes:c360Routes,statistics:c360Statistics,finance:c360Finance,complaints:c360Complaints,logs:c360Logs};
 
 function c360SelectTab(tab) {
+  if(window.hubSuperCoordinator&&tab==='finance')return;
   if (!Object.hasOwn(c360TabContent,tab) || !courier360State.payload) return;
   $('#c360-day-dialog')?.close();
   c360DayOpener=null;
@@ -1252,7 +1254,7 @@ function renderCourier360(){
   root.innerHTML=`<div class="c360-sticky-heading">${c360Header(false,true)}
     <header class="c360-identity"><div><p class="crumb">FUTÁR 360°</p><h2><button type="button" class="c360-name-button" data-c360-profile aria-haspopup="dialog" title="Futár adatlapja">${esc(p.courier.name)}</button></h2></div>
       <div class="c360-controls"><label>Operatív nap <input type="date" id="c360-date" value="${esc(courier360State.date)}"></label><button type="button" class="c360-button" data-c360-yesterday>Tegnap</button><label>Operatív hónap <input type="month" id="c360-operational-month" value="${esc(c360OperationalMonth())}"></label><label>Elszámolási hónap <input type="month" id="c360-month" value="${esc(courier360State.month)}"></label></div></header>
-    <nav class="c360-tabs" aria-label="Futáradatok">${c360Tabs.map(([key,label])=>`<button type="button" class="c360-tab ${courier360State.tab===key?'active':''}" aria-pressed="${courier360State.tab===key}" data-c360-go="${key}">${label}</button>`).join('')}</nav></div>
+    <nav class="c360-tabs" aria-label="Futáradatok">${c360Tabs.filter(([key])=>!window.hubSuperCoordinator||key!=='finance').map(([key,label])=>`<button type="button" class="c360-tab ${courier360State.tab===key?'active':''}" aria-pressed="${courier360State.tab===key}" data-c360-go="${key}">${label}</button>`).join('')}</nav></div>
     <small id="c360-live-checked" aria-live="polite" ${courier360State.tab==='live' && p.date===c360Today() ? '' : 'hidden'}></small>
     ${p.sources.some(s=>!s.available)?'<div class="notice">Egyes források nem érhetők el. A hiányzó adatokat külön jelöljük; részletek a Dokumentumok és napló fülön.</div>':''}
     <div class="c360-notice" id="c360-freshness-note" ${courier360State.tab==='live'&&!p.operational.fresh ? '' : 'hidden'}>A régebbi túra- és címadatok az utolsó ismert állapotot mutatják.</div>
