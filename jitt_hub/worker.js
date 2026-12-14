@@ -3054,12 +3054,27 @@ async function hubQualityAction(request, env, user) {
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const signal = /^signal:(note:[1-9][0-9]{0,18}|route:(?:[0-9]{1,20}|[0-9a-f-]{36}))$/i;
   const note = /^signal:note:([1-9][0-9]{0,18})$/.exec(body?.id || '');
+  const routeSignal = /^signal:route:(?:[0-9]{1,20}|[0-9a-f-]{36})$/i.test(body?.id || '');
   if (!operations.includes(body?.operation) || typeof body.id !== 'string' ||
-      !(body.operation === 'confirm-google' && note) && !(body.operation === 'record' ? signal : uuid).test(body.id)) {
+      !(body.operation === 'confirm-google' && (note || routeSignal)) && !(body.operation === 'record' ? signal : uuid).test(body.id)) {
     return jsonResponse({error: 'Érvénytelen reklamációs művelet.'}, 400);
   }
-  if (body.operation === 'confirm-google') return note ? confirmHubTourNote(env, note[1], user.username)
-    : confirmHubGoogleSubmission(env, body.id.toLowerCase(), user.username);
+  if (body.operation === 'confirm-google') {
+    if (note) return confirmHubTourNote(env, note[1], user.username);
+    if (routeSignal) {
+      // Record the signal through the existing guarded workflow before marking
+      // the manually submitted Google form; never send the form from here.
+      const recordRequest = new Request(request.url, {method:'POST', headers:{'content-type':'application/json'},
+        body:JSON.stringify({id:body.id,operation:'record',data:{}})});
+      const response = await hubQualityAction(recordRequest, env, user);
+      if (!response.ok) return response;
+      const result = await response.json();
+      const id = String(result.item?.id || '');
+      if (!uuid.test(id)) return jsonResponse({error:'A jelzés mentve, de a reklamáció azonosítója nem érhető el. Frissítsd a listát.'},409);
+      return confirmHubGoogleSubmission(env, id.toLowerCase(), user.username);
+    }
+    return confirmHubGoogleSubmission(env, body.id.toLowerCase(), user.username);
+  }
   const secret = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
   if (!secret) return jsonResponse({error: 'A reklamációkezelés most nem érhető el.'}, 503);
   const payload = JSON.stringify({operation: body.operation, id: body.id, data: body.data,

@@ -536,7 +536,7 @@
   <script src="/invoice_raw.js?v=review-workbook-removal"></script>
   <script src="/invoice-wizard.js"></script>
   <script defer src="/courier-attendance.js?v=courier-id-search"></script>
-  <script src="/reki.js?v=google-note-confirmation"></script>
+  <script src="/reki.js?v=google-signal-confirmation"></script>
   <script src="/work-dock.js?v=monthly-absences"></script>
   <script src="/daily-tasks.js?v=bulk-snapshot-1"></script>
   <script src="/finance-parameters.js?v=vehicle-editor-3"></script>
@@ -713,6 +713,18 @@
       const matching=filterCourierRows($('#status-filter').value);
       const rows=sortCourierRows(courierExactStatus?matching.filter(row=>courierStatusOf(row)===courierExactStatus):matching),sel=rows.find(r=>String(r.courierId)===String(chosen));$('#courier-detail').hidden=!sel;$('#courier-list-view').classList.toggle('courier-list-only',!sel);$('#courier-count').textContent=`${nf.format(rows.length)} futár a listában${courierSort.key==='status'&&rows.length?` · Elöl: ${courierStatusOf(rows[0])}`:''}`;$('#courier-rows').innerHTML=rows.length?rows.map((r,i)=>`<tr data-index="${i}" class="${String(r.courierId)===String(chosen)?'selected':''}"><td><b>${esc(r.courierName||'Ismeretlen')}</b><br><small>#${esc(r.courierId||'–')}</small></td><td>${esc(r.warehouse||'–')}</td><td><button type="button" class="status status-button ${esc(r.status||'')}" data-status-courier="${esc(r.courierId)}" data-status-label="${esc(r.status||'')}" aria-haspopup="dialog">${esc(r.status||'–')}</button></td><td class="courier-assignee">${esc(r.complaintAssignee||(r.complaintStateAvailable===false?'Nem elérhető':'—'))}</td><td>${huf(r.deductionImpact)}</td><td><b>${huf(r.payable)}</b></td></tr>`).join(''):'<tr><td colspan="6" class="empty">Nincs találat.</td></tr>';$$('#courier-rows tr[data-index]').forEach(e=>e.onclick=()=>{chosen=rows[+e.dataset.index].courierId;renderCouriers()});detail(sel)}function render(){const c=$('#month').value,l=monthLabel(c);$('#side-month').textContent=l;$('#side-summary').textContent=`${nf.format(tot().couriers||0)} futár · havi DB összesítő`;$('#footer').textContent=`Adatforrás: ${data?.source||'supabase'} · ${l}`;renderOverview();renderProcess();renderComplaints();renderFinance();renderCouriers()}
     let dashboardLoadSequence=0;
+    function updateHubMonthOptions(availableMonths=[]){
+      const picker=$('#month'),selected=picker.value;
+      const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+      const year=Number(parts.find(part=>part.type==='year').value),month=Number(parts.find(part=>part.type==='month').value);
+      const current=`${year}-${String(month).padStart(2,'0')}`;
+      const previousDate=new Date(Date.UTC(year,month-2,1));
+      const previous=`${previousDate.getUTCFullYear()}-${String(previousDate.getUTCMonth()+1).padStart(2,'0')}`;
+      const months=[...picker.options].map(option=>option.value).concat(availableMonths,[selected,current,previous]);
+      picker.innerHTML=[...new Set(months.filter(value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(value)))].sort().reverse().map(value=>`<option value="${esc(value)}">${esc(monthLabel(value))}</option>`).join('');
+      picker.value=selected;
+    }
+    updateHubMonthOptions();
     let hubComplaintLink=null,hubComplaintLinkOpened=false;
     if(typeof window!=='undefined'&&window.location){
       const params=new URL(window.location.href).searchParams,courier=params.get('courier'),month=params.get('month'),complaint=params.get('complaint');
@@ -730,7 +742,7 @@
         const payload=await api(`/api/settlement-dashboard?month=${encodeURIComponent(selectedMonth)}&limit=500`);
         if(sequence!==dashboardLoadSequence||$('#month').value!==selectedMonth)return;
         data=payload;
-        if(data.availableMonths?.length){$('#month').innerHTML=[...new Set([selectedMonth,...data.availableMonths])].sort().reverse().map(month=>`<option value="${esc(month)}">${esc(monthLabel(month))}</option>`).join('');$('#month').value=selectedMonth}
+        updateHubMonthOptions(data.availableMonths||[]);
         render();
         if(hubComplaintLink&&!hubComplaintLinkOpened&&hubComplaintLink.month===selectedMonth){
           hubComplaintLinkOpened=true;$('.nav button[data-board="couriers"]').click();
