@@ -824,7 +824,7 @@
             "username": "Herr Zsanna",
             "trainer": "trainer_name",
             "password": "opLC9Jsa",
-            "role": "user",
+            "role": "supercoordinator",
             "courierId": 7958,
             "active": true,
             "token": ""
