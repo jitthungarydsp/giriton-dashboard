@@ -2974,7 +2974,7 @@ function qualityAwaitingReview(row) {
 
 const hubGoogleConfirmation = 'Google-űrlap: kézi beküldést megerősítette a Hub ügykezelője.';
 
-async function confirmHubTourNote(env, noteId, actor) {
+async function confirmHubTourNote(env, noteId, actor, kind = 'note') {
   const serviceKey = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_READ_KEY);
   const source = {...env, SUPABASE_READ_KEY: serviceKey};
   const url = cleanEnv(env.SUPABASE_URL) + '/rest/v1/';
@@ -2983,11 +2983,15 @@ async function confirmHubTourNote(env, noteId, actor) {
     'content-profile': PUBLIC_SCHEMA, prefer: 'return=representation',
   }, body: JSON.stringify(body)});
   try {
-    const [note] = await supabaseFetch(source, PUBLIC_SCHEMA, 'pwa_courier_route_notes', {
-      select: 'id,courier_id,courier_name,route_id,work_date,note,created_at', id: 'eq.' + noteId, limit: 1,
+    const isRoute = kind === 'route';
+    const [note] = await supabaseFetch(source, PUBLIC_SCHEMA, isRoute ? 'courier_route_alerts' : 'pwa_courier_route_notes', {
+      select: isRoute ? 'id,courier_id,courier_name,route_id,alert_type,message,status,created_at' : 'id,courier_id,courier_name,route_id,work_date,note,created_at', id: 'eq.' + noteId, limit: 1,
     });
-    if (!note) return jsonResponse({error: 'A túramegjegyzés nem található.'}, 404);
-    const message = String(note.note ?? '').trim();
+    if (!note) return jsonResponse({error: 'A futárjelzés nem található.'}, 404);
+    if (isRoute && (note.status === 'auto' || !['delay','bag_missing','problem'].includes(note.alert_type)))
+      return jsonResponse({error: 'Ez a jelzés nem rögzíthető kézi beküldésként.'}, 422);
+    if (isRoute) note.work_date = budapestDay(new Date(note.created_at));
+    const message = String(isRoute ? note.message ?? '' : note.note ?? '').trim();
     const route = String(note.route_id ?? '').trim();
     if (!route || /[,;\s]/.test(route) || !note.work_date || !String(note.courier_id ?? '') || message.length < 5) {
       return jsonResponse({error: 'A rögzítéshez túraszám, dátum, futárazonosító és legalább öt karakteres megjegyzés szükséges.'}, 422);
@@ -3012,8 +3016,8 @@ async function confirmHubTourNote(env, noteId, actor) {
       message: message.slice(0, 5000), created_by: actor, status: 'forwarded', forwarded_at: at,
       forwarding_reference: hubGoogleConfirmation,
       history: [{action: 'forward', status: 'forwarded', actor, at, message: '', reference: hubGoogleConfirmation}],
-      affected_items: [{date: note.work_date, label: 'Túramegjegyzés', note: message.slice(0, 500), routeId: route,
-        category: 'Túra alatti késés', signalKind: 'note', signalId: String(note.id),
+      affected_items: [{date: note.work_date, label: isRoute ? 'Menet közbeni jelzés' : 'Túramegjegyzés', note: message.slice(0, 500), routeId: route,
+        category: note.alert_type === 'bag_missing' ? 'Futárbüntetés' : 'Túra alatti késés', signalKind: kind, signalId: String(note.id),
         signalCreatedAt: note.created_at, signalOrigin: 'courier', courierWritten: true}],
     });
     const [saved] = response.ok ? await response.json() : [];
@@ -3073,18 +3077,7 @@ async function hubQualityAction(request, env, user) {
   }
   if (body.operation === 'confirm-google') {
     if (note) return confirmHubTourNote(env, note[1], user.username);
-    if (routeSignal) {
-      // Record the signal through the existing guarded workflow before marking
-      // the manually submitted Google form; never send the form from here.
-      const recordRequest = new Request(request.url, {method:'POST', headers:{'content-type':'application/json'},
-        body:JSON.stringify({id:body.id,operation:'record',data:{}})});
-      const response = await hubQualityAction(recordRequest, env, user);
-      if (!response.ok) return response;
-      const result = await response.json();
-      const id = String(result.item?.id || '');
-      if (!uuid.test(id)) return jsonResponse({error:'A jelzés mentve, de a reklamáció azonosítója nem érhető el. Frissítsd a listát.'},409);
-      return confirmHubGoogleSubmission(env, id.toLowerCase(), user.username);
-    }
+    if (routeSignal) return confirmHubTourNote(env, body.id.slice('signal:route:'.length), user.username, 'route');
     return confirmHubGoogleSubmission(env, body.id.toLowerCase(), user.username);
   }
   const secret = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
