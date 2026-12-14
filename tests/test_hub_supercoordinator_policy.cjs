@@ -1,0 +1,18 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+test('supercoordinator policy denies finance, unrelated APIs and privileged methods',()=>{
+ const ctx={URL,URLSearchParams,Request,Response,TextEncoder,TextDecoder,Intl,Date,AbortSignal,atob,btoa,console,crypto:require('node:crypto').webcrypto};vm.createContext(ctx);
+ vm.runInContext(fs.readFileSync('jitt_hub/worker.js','utf8').replace('export default','const worker ='),ctx);
+ assert.equal(ctx.isHubSuperCoordinator({role:'supercoordinator'}),true);
+ assert.equal(ctx.isHubSuperCoordinator({role:'coordinator'}),false);
+ for(const path of ['/api/settlement-dashboard','/api/courier360-finance-details','/api/hub-finance-workbench','/api/courier360-document','/api/jobs','/api/pwa-finance-source'])assert.equal(ctx.hubSuperCoordinatorEndpointAllowed(path,'GET'),false,path);
+ assert.equal(ctx.hubSuperCoordinatorEndpointAllowed('/api/courier360-portrait','PUT'),false);
+ assert.equal(ctx.hubSuperCoordinatorEndpointAllowed('/api/courier-reki','GET'),true);
+ assert.equal(ctx.hubSuperCoordinatorEndpointAllowed('/api/hub-quality','POST'),true);
+ const profile=ctx.superCoordinatorCourierProfile({courier_id:42,courier_name:'Teszt',email:'x@example.test',bank_account_number:'secret',tax_number:'secret',future_finance_field:'secret'});
+ assert.deepEqual(JSON.parse(JSON.stringify(profile)),{courier_id:42,courier_name:'Teszt',email:'x@example.test'});
+ const projected=ctx.superCoordinatorOperationalProjection({courier:{id:'42',name:'Teszt',bankAccount:'secret'},finance:{payable:100},
+  operational:{route:{id:'12',stops:[{address:'Teszt utca',tipHuf:300}],tipHuf:300},unknownFinance:200},
+  monthlyPerformance:{total:1,tipHuf:300,items:[{id:'12',date:'2026-12-01',tipHuf:300}]},
+  qualitySummary:{lateShiftCount:2,details:{lateShift:[{date:'2026-12-01',note:'Megjegyzés'}]}},payment:{amount:50}});
+ assert.deepEqual(JSON.parse(JSON.stringify(projected)),{courier:{id:'42',name:'Teszt'},operational:{route:{id:'12',stops:[{address:'Teszt utca'}]}},monthlyPerformance:{total:1,items:[{id:'12',date:'2026-12-01'}]},qualitySummary:{lateShiftCount:2,details:{lateShift:[{date:'2026-12-01',note:'Megjegyzés'}]}}});
+});

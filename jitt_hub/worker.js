@@ -134,6 +134,61 @@ function hasSettlementDashboardAccess(user) {
   return Boolean(user && user.canViewSettlementDashboard);
 }
 
+// A coordinator is granted access only to explicitly reviewed Hub endpoints.
+// Keep this policy separate from the admin authorization until each endpoint's
+// response has a non-financial coordinator projection.
+function isHubSuperCoordinator(user) {
+  return key(user?.role).toLowerCase() === 'supercoordinator';
+}
+
+function hubSuperCoordinatorEndpointAllowed(path, method) {
+  const allowed = {
+    '/api/me': ['GET'], '/api/logout': ['POST'],
+    '/api/courier-reki': ['GET'], '/api/hub-quality': ['POST'],
+    '/api/courier360': ['GET'], '/api/courier360-active': ['GET'],
+    '/api/courier360-profile': ['GET'], '/api/courier360-portrait': ['GET'],
+    '/api/courier-attendance': ['GET'],
+  };
+  return Boolean(allowed[path]?.includes(method));
+}
+
+// Select individual fields instead of returning a full courier_master row:
+// future database columns must not silently become visible to this role.
+function superCoordinatorCourierProfile(profile) {
+  if (!profile || typeof profile !== 'object') return null;
+  return Object.fromEntries(['courier_id','courier_name','phone_number','email','warehouse_name']
+    .filter(field => Object.hasOwn(profile, field)).map(field => [field, profile[field]]));
+}
+
+// Non-financial fields in the operational and quality views. Unknown fields are
+// omitted, so adding a new source field cannot widen coordinator access.
+const SUPER_COORDINATOR_FIELDS = new Set(`
+  courier courierId courier_id courierName courier_name id name warehouse warehouse_name warehouse_code email phone_number
+  date periodStart performancePeriodStart month generatedAt updatedAt created_at updated_at source sources table available count
+  operational currentWorking label fresh lastSourceAt hubStatus attendance attendanceFresh liveStatus liveDelay route routeHistory
+  shifts nextShift dayStatistics logs at detail actor route_id work_date status shift_status warehouse_id deliveries_completed stops_total
+  departed_at returned_at fetched_at start end active activity_status checkin_start checkin_end
+  totalStops completedStops nextStop lastKnownNextStop stopsFresh stopsUpdatedAt departedAt returnedAt plannedReturn vehiclePlate
+  position orderId address state windowFrom windowTo plannedArrival estimatedArrival actualArrival delayMinutes note
+  total completed express city other items type typeLabel stops orders routeType distanceKm durationMinutes
+  monthlyPerformance summary routes qualitySummary noShowCount lateShiftCount uncleanedTimeWindowLateCount
+  uncleanedTimeWindowLateMinutes cleanedTimeWindowLateCount cleanedTimeWindowLateMinutes ok details noShow lateShift
+  uncleanedTimeWindowLate cleanedTimeWindowLateCount cleanedTimeWindowLateMinutes cleanedTimeWindowLate
+  complaints complaintNote complaintAssignees complaintAssignments topic message created_by admin_response responded_at responded_by
+  forwarded_at closed_at affected_items routeId signalKind signalId signalCreatedAt signalOrigin courierWritten
+  title category text work_date day shift_key late_start_minutes late_stop_count late_stop_minutes
+  partial dates error
+`.trim().split(/\s+/));
+
+function superCoordinatorOperationalProjection(value) {
+  if(Array.isArray(value))return value.map(superCoordinatorOperationalProjection);
+  if(!value||typeof value!=='object')return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([field])=>SUPER_COORDINATOR_FIELDS.has(field))
+    .map(([field,item])=>[field,superCoordinatorOperationalProjection(item)]));
+}
+
+
 async function currentPwaUser(request, env) {
   return readHubSession(request, env);
 }
