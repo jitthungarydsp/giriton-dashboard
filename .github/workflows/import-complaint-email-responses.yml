@@ -32,12 +32,12 @@ jobs:
       max-parallel: 1
       matrix:
         source:
+          - source: form-receipts
+            arguments: '--form-receipts'
           - source: complaint-responses
             arguments: ''
           - source: coordinator-shifts
             arguments: '--coordinator-shifts'
-          - source: form-receipts
-            arguments: '--form-receipts'
         account:
           - mailbox: balazs.gurzo@jitt.hu
             client_id_secret: GMAIL_COMPLAINT_CLIENT_ID
