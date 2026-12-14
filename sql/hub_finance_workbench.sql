@@ -151,6 +151,14 @@ begin
    insert into settlement.hub_finance_card_item(courier_id,card_key,amount,note,valid_from,valid_to,draft_id,created_by)
     values(p_courier,v_key,(p_item->>'amount')::numeric,p_item->>'note',(p_item->>'validFrom')::date,(p_item->>'validTo')::date,d.id,p_actor);
   end if;
+ elsif p_action='remove_existing' then
+  if coalesce(p_item->>'id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then raise exception 'Érvénytelen tétel.';end if;
+  select * into v_original from settlement.hub_finance_card_item where id=(p_item->>'id')::uuid and courier_id=p_courier and (published or draft_id=d.id) for update;
+  if v_original.id is null or exists(select 1 from settlement.hub_finance_card_item_replacement where original_id=v_original.id) then raise exception 'A tétel megváltozott. Frissítsd az oldalt.';end if;
+  if v_original.card_key is distinct from p_item->>'key' or v_original.valid_from<p_period or v_original.valid_to >= (p_period+interval '1 month')::date then raise exception 'Csak az erre a hónapra érvényes kézi tétel törölhető.';end if;
+  if v_original.published then
+   insert into settlement.hub_finance_card_item_replacement(original_id,draft_id) values(v_original.id,d.id);
+  else delete from settlement.hub_finance_card_item where id=v_original.id and draft_id=d.id;end if;
  elsif p_action='split_existing' then
   if coalesce(p_item->>'id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then raise exception 'Érvénytelen tétel.';end if;
   select * into v_original from settlement.hub_finance_card_item where id=(p_item->>'id')::uuid and courier_id=p_courier and (published or draft_id=d.id) for update;

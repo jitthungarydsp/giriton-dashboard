@@ -6,7 +6,7 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.setContent('<style>body{margin:24px;background:#0c0d18;color:#f1f1fa;font:15px system-ui;--bg:#0c0d18;--card:#131520;--ink:#f1f1fa;--muted:#a2a5bd;--line:#2b2d43;--blue:#b4a7ff;--blue-soft:#242044}table{width:100%}.c360-button{padding:10px;border:1px solid var(--line);border-radius:8px;color:inherit;background:var(--card)}dialog{background:var(--card);color:inherit;border:1px solid var(--line);border-radius:16px;padding:24px}dialog header{display:flex;justify-content:space-between}</style><select id="daily-status-select"></select><div id="daily-status-counts"></div><div id="roster"></div>');
  await page.addStyleTag({content:fs.readFileSync('jitt_hub/courier360-dashboard.css','utf8')});
- await page.addScriptTag({content:`var dailyStatusFilter='';var dailyTasksPayload={settlementMonth:'2026-11',statuses:{rows:[{courier_id:6909,courier_name:'Bajorhegyi Ádám',dashboard_status_label:'Elszámolás elfogadására vár'}]},roster:{rows:[{courier_id:6909,courier_name:'Bajorhegyi Ádám'}]}};
+ await page.addScriptTag({content:`var dailyStatusFilter='',dailyPreparedOnly=false;var dailyTasksPayload={settlementMonth:'2026-11',statuses:{rows:[{courier_id:6909,courier_name:'Bajorhegyi Ádám',dashboard_status_label:'Elszámolás elfogadására vár'}]},roster:{rows:[{courier_id:6909,courier_name:'Bajorhegyi Ádám'}]}};
  window.saved=[];function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}function huf(v){return Number(v).toLocaleString('hu-HU')+' Ft';}function rekiText(v){return String(v).toLowerCase();}function c360Date(v){return v;}function loadDailyTasks(){}
  var workbench={month:'2026-11',courier:'6909',defaultMonth:'2026-11',installmentsAvailable:true,state:'snapshot',hasChanges:false,revision:null,source:'excel',row:{source:'Excel',courierId:6909,courierName:'Bajorhegyi Ádám',baseFeeHuf:20000,vehicleUsageFeeHuf:10000,finalAmountHuf:10000,tipHuf:0,bonus:0,malus:0,usageDetails:{counts:{routes:2},vehicle:[{label:'ABC123',quantity:2,unit:'túra',amount:-10000}],breakdowns:{base:[{label:'ABC123 · City',quantity:2,unit:'túra',amount:20000,note:'10 000 Ft / túra'}]}}}};
  const original=JSON.stringify(workbench);
@@ -16,6 +16,7 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
      if(body.action==='discard'){workbench=JSON.parse(original);return structuredClone(workbench);}
      if(body.action==='add'){workbench.hasChanges=true;workbench.state='draft';workbench.revision=(workbench.revision||0)+1;workbench.row.finalAmountHuf+=body.item.amount;if(body.item.key==='tip')workbench.row.tipHuf+=body.item.amount;workbench.row.manualCardItems=[{id:'00000000-0000-0000-0000-000000000001',key:body.item.key,label:body.item.note,amount:body.item.amount}];return structuredClone(workbench);}
      if(body.action==='split_existing'){workbench.revision++;return structuredClone(workbench);}
+     if(body.action==='remove_existing'){workbench.revision++;workbench.row.finalAmountHuf-=500;workbench.row.tipHuf-=500;workbench.row.manualCardItems=[];return structuredClone(workbench);}
      if(body.action==='recalculate'){workbench.hasChanges=true;workbench.revision=(workbench.revision||0)+1;return structuredClone(workbench);}
      if(body.action==='publish'){workbench.hasChanges=false;workbench.state='snapshot';workbench.revision=null;return structuredClone(workbench);}
      return {ok:true};
@@ -63,6 +64,12 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  await page.waitForFunction(()=>window.saved.some(x=>x.action==='split_existing'));
  const split=await page.evaluate(()=>window.saved.find(x=>x.action==='split_existing'));
  assert.equal(split.item.id,'00000000-0000-0000-0000-000000000001');assert.equal(split.item.installments,3);
+ await page.locator('[data-daily-finance-card="tip"]').click();
+ const deleteForm=page.locator('.daily-card-item-form').filter({hasText:'Kézi tétel törlése'});
+ await deleteForm.getByRole('button',{name:'Tétel törlése'}).click();
+ await page.waitForFunction(()=>window.saved.some(x=>x.action==='remove_existing'));
+ const removed=await page.evaluate(()=>window.saved.find(x=>x.action==='remove_existing'));
+ assert.equal(removed.item.id,'00000000-0000-0000-0000-000000000001');assert.equal(removed.item.key,'tip');
  await page.locator('[data-workbench-action="discard"]').click();await page.waitForFunction(()=>!document.querySelector('[data-workbench-action="discard"]'));
  assert.match(await page.locator('[data-finance-subtotal="income"]').textContent(),/20.*000/);
  await page.locator('[data-workbench-action="recalculate"]').click();await page.locator('[data-workbench-action="discard"]').waitFor();

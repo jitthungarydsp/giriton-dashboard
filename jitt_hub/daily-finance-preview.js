@@ -47,6 +47,18 @@ function dailySplitExistingForm(root,key){
     catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   };return form;
 }
+function dailyRemoveExistingForm(root,key){
+  const state=financeWorkbenchState(root);
+  const choices=(state.row?.manualCardItems||[]).filter(item=>item.key===key&&item.id);
+  if(!choices.length)return null;
+  const form=document.createElement('form');form.className='daily-card-item-form';
+  form.innerHTML=`<h3>Kézi tétel törlése</h3><p>Az erre a hónapra érvényes kézi tétel törölhető. A változás először a munkapéldányban jelenik meg; a futár publikálásig a korábbi elszámolást látja.</p><label>Törlendő tétel<select name="itemId" required>${choices.map(item=>`<option value="${esc(item.id)}">${esc(item.label)} · ${item.amountKind==='count'?esc(item.quantity)+' db':esc(huf(item.amount))}</option>`).join('')}</select></label><p role="status"></p><footer><button type="submit" class="c360-button">Tétel törlése</button></footer>`;
+  form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role="status"]');
+    button.disabled=true;status.textContent='Tétel törlése…';
+    try{await dailyWorkbenchAction(root,'remove_existing',{key,id:form.elements.itemId.value});document.querySelector('#daily-finance-detail-dialog')?.close();root.querySelector('[data-workbench-status]').textContent='A tétel a munkapéldányból törölve. A futár még a korábbi snapshotot látja.';}
+    catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  };return form;
+}
 function dailyPublicationDialog(){
   if(dailyPublishDialog)return dailyPublishDialog;
   dailyPublishDialog=document.createElement('dialog');
@@ -145,6 +157,7 @@ document.addEventListener('click',async event=>{
     const reschedule=document.createElement('button');reschedule.type='button';reschedule.className='c360-button';reschedule.textContent='Fizetési előleg átütemezése';
     reschedule.addEventListener('click',()=>{dialog.close();c360OpenAdvance();});body.append(reschedule);
   }
+  const removeForm=dailyRemoveExistingForm(root,key);if(removeForm)body.append(removeForm);
   const splitForm=dailySplitExistingForm(root,key);if(splitForm)body.append(splitForm);body.append(dailyItemForm(root,key));if(!dialog.open)dialog.showModal();
 
 });

@@ -1365,7 +1365,7 @@ async function hubFinanceWorkbench(request,env,user){
   let draft=await readDraft();
   if(body){
     let base=null,source=draft?.source_mode||'excel',rows=null;
-    if((['add','split_existing'].includes(body.action)&&!draft)||body.action==='recalculate'){const result=await readBase();base=result.row;source=result.source;}
+    if((['add','split_existing','remove_existing'].includes(body.action)&&!draft)||body.action==='recalculate'){const result=await readBase();base=result.row;source=result.source;}
     if(body.action==='publish'){
       if(!draft)throw Error('Nincs mentendő munkapéldány.');
       const context=await readBase();
