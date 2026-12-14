@@ -79,3 +79,28 @@ test('Vehicle parameters open one editor per plate and save the three route fees
     await browser.close();
   }
 });
+
+test('Vehicle table separates and sorts route fees numerically with missing values last', async () => {
+  const {chromium}=require(runtime),browser=await chromium.launch({channel:'chrome',headless:true});
+  try{
+    const page=await browser.newPage();await page.setContent('<button id="open">Paraméterek</button>');
+    await page.addScriptTag({content:fs.readFileSync('jitt_hub/finance-parameters.js','utf8')});
+    await page.evaluate(()=>{
+      const rows=[
+        {vehicle_plate:'AAA',route_type:'normal',base_amount_huf:10000},
+        {vehicle_plate:'BBB',route_type:'normal',base_amount_huf:9500},
+        {vehicle_plate:'BBB',route_type:'regional',base_amount_huf:11500},
+        {vehicle_plate:'CCC',route_type:'express',base_amount_huf:6350},
+      ].map(row=>({...row,valid_from:'2026-11-01',is_active:true}));
+      createFinanceParameters(document.querySelector('#open'),{api:async()=>({tables:[{key:'vehicle',label:'Autók',rows}]}),esc:String,onSave:async()=>{}});
+    });
+    await page.locator('#open').click();const dialog=page.locator('.finance-parameters-dialog').first();
+    await dialog.locator('[data-vehicle-sort="normal"]').click();
+    assert.deepEqual(await dialog.locator('tbody tr td:first-child').allTextContents(),['BBB','AAA','CCC']);
+    const first=dialog.locator('tbody tr').first();assert.match(await first.locator('td').nth(3).textContent(),/11\s*500/);
+    await dialog.locator('[data-vehicle-sort="normal"]').click();
+    assert.deepEqual(await dialog.locator('tbody tr td:first-child').allTextContents(),['AAA','BBB','CCC']);
+    await dialog.locator('[data-vehicle-sort="express"]').click();
+    assert.deepEqual(await dialog.locator('tbody tr td:first-child').allTextContents(),['CCC','AAA','BBB']);
+  }finally{await browser.close();}
+});

@@ -26,6 +26,7 @@ function createFinanceParameters(button, {api, esc, onSave}) {
     l2_active_small:'Saját flottás aktív, 1000 l alatt',l2_active_large:'Saját flottás aktív, legalább 1000 l'};
   const search=dialog.querySelector("[data-plate-search]");
   let tables = [], selected = null, saving = false;
+  let vehicleSort = {field:'plate',direction:1};
   const routeTypes = ['normal', 'regional', 'express'];
   const normalizePlate = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const forints = value => Number(value).toLocaleString('hu-HU') + ' Ft';
@@ -159,20 +160,30 @@ function createFinanceParameters(button, {api, esc, onSave}) {
     form.hidden = true;
     const table = tables.find(table => table.key === select.value);
     const cars = table?.key === 'vehicle' ? plates(table.rows || []) : new Map();
-    if (cars.size) {
+    const header=dialog.querySelector('thead tr');
+    if (table?.key === 'vehicle') {
+      const sortHeader=(field,label)=>`<th scope="col"${vehicleSort.field===field?` aria-sort="${vehicleSort.direction===1?'ascending':'descending'}"`:''}><button type="button" class="c360-button" data-vehicle-sort="${field}">${label}${vehicleSort.field===field?(vehicleSort.direction===1?' ↑':' ↓'):''}</button></th>`;
+      header.innerHTML=sortHeader('plate','Rendszám')+sortHeader('valid_from','Érvényes ettől')+sortHeader('normal','City')+sortHeader('regional','Régió')+sortHeader('express','Expressz')+'<th scope="col">Művelet</th>';
       const filter = normalizePlate(search.value);
-      body.innerHTML = [...cars].sort(([a],[b]) => a.localeCompare(b, 'hu')).filter(([plate]) => plate.includes(filter)).map(([plate, rows]) => {
+      const vehicles=[...cars].filter(([plate]) => plate.includes(filter)).map(([plate,rows])=>{
         const latest = rows.reduce((value, row) => row.valid_from > value ? row.valid_from : value, '');
         const latestRows = rows.filter(row => row.valid_from === latest);
-        const summary = routeTypes.map(type => {
+        const amounts=Object.fromEntries(routeTypes.map(type => {
           const rate = latestRows.find(row => row.route_type === type && row.is_active);
-          return names[type] + ' ' + (rate?.base_amount_huf == null ? '—' : forints(rate.base_amount_huf));
-        }).join(' · ');
+          return [type,rate?.base_amount_huf == null ? null : Number(rate.base_amount_huf)];
+        }));
         const configurations = [...new Set(rows.map(row => row.valid_from))].length;
-        return `<tr><td><strong>${esc(plate)}</strong></td><td>${esc(latest)}${configurations>1?' · '+configurations+' verzió':''}</td><td>${esc(summary)}</td><td><button class="c360-button" type="button" data-edit-vehicle="${esc(plate)}">Szerkesztés</button></td></tr>`;
-      }).join('');
+        return {plate,latest,amounts,configurations};
+      });
+      vehicles.sort((a,b)=>{
+        const field=vehicleSort.field,va=field==='plate'?a.plate:field==='valid_from'?a.latest:a.amounts[field],vb=field==='plate'?b.plate:field==='valid_from'?b.latest:b.amounts[field];
+        if(va==null||vb==null)return va==null&&vb==null?a.plate.localeCompare(b.plate,'hu'):va==null?1:-1;
+        return (typeof va==='number'?va-vb:String(va).localeCompare(String(vb),'hu'))*vehicleSort.direction||a.plate.localeCompare(b.plate,'hu');
+      });
+      body.innerHTML=vehicles.map(({plate,latest,amounts,configurations})=>`<tr><td><strong>${esc(plate)}</strong></td><td>${esc(latest)}${configurations>1?' · '+configurations+' verzió':''}</td>${routeTypes.map(type=>`<td>${amounts[type]==null?'—':esc(forints(amounts[type]))}</td>`).join('')}<td><button class="c360-button" type="button" data-edit-vehicle="${esc(plate)}">Szerkesztés</button></td></tr>`).join('');
       return;
     }
+    header.innerHTML='<th>Szabály</th><th>Érvényesség</th><th>Összeg</th><th></th>';
     body.innerHTML = (table?.rows || []).map((row, index) => {
       if(table.key==='vehicle'&&(search.value && !normalizePlate(row.vehicle_plate).includes(normalizePlate(search.value))))return '';
       const description = [row.vehicle_plate,row.vehicle_band,row.route_type,row.day_type,row.level_code,row.fee_name].filter(Boolean).map(value=>names[value]||value).join(' · ');
@@ -201,6 +212,12 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   };
   select.onchange=()=>load().catch(error=>{status.textContent=error.message;});
   search.oninput=render;
+  dialog.querySelector('thead').onclick=event=>{
+    const button=event.target.closest('[data-vehicle-sort]');if(!button)return;
+    const field=button.dataset.vehicleSort;
+    vehicleSort={field,direction:vehicleSort.field===field?-vehicleSort.direction:1};
+    render();dialog.querySelector(`[data-vehicle-sort="${field}"]`)?.focus();
+  };
   dialog.querySelector('[data-sync-vehicles]').onclick=async event=>{
     const button=event.currentTarget;button.disabled=true;
     try{const result=await api('/api/hub/invoice/parameters/vehicles/sync',{method:'POST'});tables=[];await load(true);status.textContent=result.added+' új autó / túratípus beállítás felvéve.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}
