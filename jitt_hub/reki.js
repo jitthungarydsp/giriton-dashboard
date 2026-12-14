@@ -1,14 +1,14 @@
 let rekiPayload = null;
 let rekiMonth = '';
 let rekiRequest = 0;
-let rekiView = 'quality';
+let rekiView = 'all';
 const rekiText = value => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 const rekiTopics = {lateShift:'Műszakkésés', noShow:'No-show', uncleanedTimeWindowLate:'Címkésés', cleanedTimeWindowLate:'Címkésés', inTransitDelay:'Menet közben', inTransitBagMissing:'Táskahiány', routeNote:'Túramegjegyzés'};
 const rekiDelivery = row => (Array.isArray(row.delivery) ? row.delivery[0] : row.delivery)?.state;
 const rekiForwarded = row => Boolean(row.forwarded_at) || row.status === 'forwarded' || rekiDelivery(row) === 'sent';
 const rekiOpen = row => !rekiForwarded(row) && ['open','new','in_review'].includes(row.status);
 const rekiRoutes = row => [...new Set((row.affected_items || []).map(item=>String(item.routeId || item.route_id || '')).filter(Boolean))];
-const rekiStates = {unrecorded:'Önálló jelzés', open:'Nyitott', pending:'Továbbítás folyamatban', forwarded:'Továbbított', closed:'Lezárt', unknown:'Ismeretlen állapot'};
+const rekiStates = {unrecorded:'Továbbítandó · jelzés', open:'Továbbítandó', review:'Ellenőrzendő', pending:'Küldés folyamatban', forwarded:'Továbbított', closed:'Lezárt', unknown:'Ellenőrzendő'};
 const rekiSignalTopics = {delay:'Túra közbeni késés', bag_missing:'Táskahiány', problem:'Túra közbeni probléma'};
 // Google Forms prefill entry IDs. The PWA uses the same mapping in quality_form_test.js.
 const rekiFormCategories = {
@@ -25,8 +25,10 @@ const rekiOperations = row => rekiStandalone(row) || /^inTransit/.test(row.topic
 function rekiState(row){
   if(rekiStandalone(row))return 'unrecorded';
   if(['closed','resolved','rejected'].includes(row.status))return 'closed';
+  if(['failed','uncertain','prepared'].includes(rekiDelivery(row)))return 'review';
   if(rekiForwarded(row))return 'forwarded';
-  if(['queued','processing','prepared','uncertain'].includes(rekiDelivery(row)))return 'pending';
+  if(row.possiblePriorSubmission)return 'review';
+  if(['queued','processing'].includes(rekiDelivery(row)))return 'pending';
   return rekiOpen(row)?'open':'unknown';
 }
 function rekiTopic(row){
@@ -43,14 +45,12 @@ function clearReki(){
   rekiRequest++;
   rekiMonth='';
   rekiPayload=null;
-  rekiView='quality';
+  rekiView='all';
   $('#reki-filter').value='all';
   $('#reki-search').value='';
+  $('#reki-source').value='all';
   $('#courier360-reki-month').value='';
-  $$('[data-reki-view]').forEach(button=>{
-    button.setAttribute('aria-pressed',String(button.dataset.rekiView===rekiView));
-    button.querySelector('[data-reki-count]').textContent='—';
-  });
+  $$('[data-reki-state-filter]').forEach(button=>{button.setAttribute('aria-pressed',String(button.dataset.rekiStateFilter==='all'));button.querySelector('strong').textContent='—';});
   $('#reki-list').replaceChildren();
   if($('#reki-dialog').open)$('#reki-dialog').close();
 }
@@ -79,68 +79,55 @@ async function loadReki(){
     if(sequence===rekiRequest)$('#reki-refresh').disabled=false;
   }
 }
+function rekiBucket(row){
+  const state=rekiState(row);
+  return ['open','unrecorded'].includes(state)?'action':['review','unknown'].includes(state)?'review':state;
+}
+function rekiDataRows(payload){
+  const cases=payload.cases||[],excel=payload.excel||[];
+  const keys=new Set(excel.map(row=>`${row.courier_id}|${row.route_id}|${row.work_date}`));
+  const caseRows=cases.map(row=>({...row,possiblePriorSubmission:!rekiForwarded(row)&&(row.affected_items||[]).some(item=>
+    item.date&&(item.routeId||item.route_id)&&keys.has(`${row.courier_id}|${item.routeId||item.route_id}|${item.date}`))}));
+  const excelRows=excel.map(row=>({...row,id:'excel:'+row.id,topic:'uncleanedTimeWindowLate',status:'forwarded',forwarded_at:row.submitted_at,affected_items:[{routeId:row.route_id,date:row.work_date}]}));
+  const signals=(payload.signals||[]).map(row=>({...row,id:'signal:'+row.kind+':'+row.id,
+    topic:row.kind==='note'?'routeNote':row.kind==='shift'?'lateShift':row.alert_type==='bag_missing'?'inTransitBagMissing':'inTransitDelay',
+    message:row.message||row.shift_name,affected_items:[{routeId:row.route_id,date:row.work_date||String(row.created_at||'').slice(0,10)}]}));
+  return [...caseRows,...excelRows,...signals];
+}
 function renderReki(){
   if(!rekiPayload)return;
-  const {cases,excel,couriers}=rekiPayload;
-  const rows=[...cases,...excel.map(row=>({...row,id:'excel:'+row.id,topic:'uncleanedTimeWindowLate',status:'forwarded',forwarded_at:row.submitted_at,affected_items:[{routeId:row.route_id,date:row.work_date}]}))];
-  rows.push(...rekiPayload.signals.map(row=>({...row,id:'signal:'+row.kind+':'+row.id,
-    topic:row.kind==='shift'?'lateShift':row.alert_type==='bag_missing'?'inTransitBagMissing':'inTransitDelay',
-    message:row.message||row.shift_name,affected_items:[{routeId:row.route_id,date:row.work_date}]})));
-  const operations=rows.filter(rekiOperations);
-  const available=rekiView==='operations'?operations:rows.filter(row=>!rekiOperations(row));
-  const counts={quality:rows.length-operations.length,operations:operations.length};
-  $$('[data-reki-view]').forEach(button=>{
-    button.querySelector('[data-reki-count]').textContent=nf.format(counts[button.dataset.rekiView]);
-  });
-  const standaloneOption=$('#reki-filter').querySelector('[value="unrecorded"]');
-  standaloneOption.hidden=rekiView!=='operations';
-  if(standaloneOption.hidden&&standaloneOption.selected)$('#reki-filter').value='all';
-  const filter=$('#reki-filter').value,query=rekiText($('#reki-search').value.trim());
-  const hubId=c360HubId(query);
-  const names=new Map(couriers.map(row=>[String(row.courier_id),row.courier_name]));
-  const groups=new Map();
-  for(const row of available){
-    const id=String(row.courier_id);
-    const name=names.get(id)||row.courier_name||'Futár';
-    const matchesCourier=hubId?id===hubId:rekiText(name+' #'+id).includes(query)||id.includes(query);
-    if(!matchesCourier&&(hubId||!rekiRoutes(row).some(route=>rekiText(route).includes(query))))continue;
-    const state=rekiState(row);
-    if(filter!=='all' && (filter==='forwarded'?!rekiForwarded(row):filter!==state))continue;
-    if(!groups.has(id))groups.set(id,{name,id,rows:[],pending:0});
-    const group=groups.get(id);
-    group.rows.push(row);
-    group.pending+=Number(state==='open'||state==='unrecorded');
-  }
-  const result=[...groups.values()].sort((a,b)=>b.pending-a.pending||a.name.localeCompare(b.name,'hu')||a.id.localeCompare(b.id));
-  const list=$('#reki-list');
-  const open=new Set([...list.querySelectorAll('details[open]')].map(card=>card.dataset.rekiCourier));
-  const visibleCount=result.reduce((total,group)=>total+group.rows.length,0);
-  $('#reki-count').textContent=`${nf.format(result.length)} futár · ${nf.format(visibleCount)} találat`;
-  list.innerHTML=result.map(group=>`
-    <details class="compare-card reki-courier" data-reki-courier="${esc(group.id)}" ${open.has(group.id)?'open':''}>
-      <summary><strong>${esc(group.name)}</strong> · #${esc(group.id)}<span class="reki-courier-summary">${nf.format(group.rows.length)} tétel</span></summary>
-      <ul class="reki-rows">${group.rows.sort((a,b)=>String(b.created_at||b.forwarded_at).localeCompare(String(a.created_at||a.forwarded_at))).map(rekiListItem).join('')}</ul>
-    </details>`).join('')||'<div class="empty">Nincs találat a kiválasztott hónapban ezekkel a szűrőkkel.</div>';
-  const byId=new Map(available.map(row=>[String(row.id),row]));
+  const rows=rekiDataRows(rekiPayload),source=$('#reki-source').value;
+  const available=rows.filter(row=>source==='all'||(source==='operations')===Boolean(rekiOperations(row)));
+  const counts={all:available.length,action:0,review:0,pending:0,forwarded:0,closed:0};
+  for(const row of available){const bucket=rekiBucket(row);if(Object.hasOwn(counts,bucket))counts[bucket]++;}
+  $('.reki-explanation').textContent=`Küldés folyamatban: ${nf.format(counts.pending)} · Lezárt: ${nf.format(counts.closed)}. A számok bejegyzéseket mutatnak; egy ügy több forrásban is szerepelhet. Az ellenőrzendő eseteket nézd meg, mielőtt újra továbbítanád.`;
+  const filter=$('#reki-filter').value,query=rekiText($('#reki-search').value.trim()),hubId=c360HubId(query);
+  $$('[data-reki-state-filter]').forEach(button=>{button.querySelector('strong').textContent=nf.format(counts[button.dataset.rekiStateFilter]);button.setAttribute('aria-pressed',String(button.dataset.rekiStateFilter===filter));});
+  const names=new Map((rekiPayload.couriers||[]).map(row=>[String(row.courier_id),row.courier_name]));
+  const visible=available.filter(row=>{
+    const id=String(row.courier_id||''),name=names.get(id)||row.courier_name||'Futár';
+    if(hubId?id!==hubId:!rekiText(name+' #'+id).includes(query)&&!rekiRoutes(row).some(route=>rekiText(route).includes(query)))return false;
+    return filter==='all'||rekiBucket(row)===filter;
+  }).sort((a,b)=>{const rank={action:0,review:1,pending:2,forwarded:3,closed:4};return (rank[rekiBucket(a)]??5)-(rank[rekiBucket(b)]??5)||String(b.created_at||b.forwarded_at||'').localeCompare(String(a.created_at||a.forwarded_at||''));});
+  const people=new Set(visible.map(row=>String(row.courier_id)));
+  $('#reki-count').textContent=`${nf.format(people.size)} futár · ${nf.format(visible.length)} tétel`;
+  const byId=new Map(visible.map(row=>[String(row.id),{...row,courier_name:names.get(String(row.courier_id))||row.courier_name||'Futár'}]));
+  $('#reki-list').innerHTML=visible.length?`<div class="reki-table-wrap"><table class="reki-table"><thead><tr><th>Futár</th><th>Típus / forrás</th><th>Nap / túra</th><th>Állapot</th><th>Művelet</th></tr></thead><tbody>${visible.map(row=>{
+    const id=String(row.courier_id||''),name=names.get(id)||row.courier_name||'Futár',state=rekiState(row),routes=rekiRoutes(row);
+    const dates=[...new Set((row.affected_items||[]).map(item=>item.date).filter(Boolean))];
+    const info=row.possiblePriorSubmission?'Korábbi beküldés található erre a futárra, túrára és napra.':state==='review'&&rekiDelivery(row)==='uncertain'?'A beküldés eredménye nem igazolt.':state==='review'&&rekiDelivery(row)==='failed'?'A küldési napló ellenőrzést igényel.':'';
+    const action=rekiBucket(row)==='action'&&!!row.message?.trim()&&!String(row.id).startsWith('excel:');
+    return `<tr><td><strong>${esc(name)}</strong><small>#${esc(id)}</small></td><td>${esc(rekiTopic(row))}</td><td>${esc(dates.join(', ')||'—')}<small>${routes.length?'Túra #'+esc(routes.join(', #')):''}</small></td><td><span class="reki-state" data-state="${esc(state)}">${esc(rekiStates[state])}</span>${info?`<small>${esc(info)}</small>`:''}</td><td><div class="reki-row-actions"><button type="button" class="c360-button" data-reki-case="${esc(row.id)}">Részletek</button>${action?`<button type="button" class="c360-button reki-form-button" data-reki-form="${esc(row.id)}">Űrlap</button>`:''}</div></td></tr>`;
+  }).join('')}</tbody></table></div>`:'<div class="empty">Nincs találat a kiválasztott hónapban ezekkel a szűrőkkel.</div>';
   $('#reki-list').onclick=event=>{
-    const button=event.target.closest('[data-reki-case]');
-    if(button)openRekiCase(byId.get(button.dataset.rekiCase));
+    const button=event.target.closest('[data-reki-case],[data-reki-form]');if(!button)return;
+    const row=byId.get(button.dataset.rekiCase||button.dataset.rekiForm);if(row)openRekiCase(row,loadReki,!!button.dataset.rekiForm);
   };
 }
-function rekiListItem(row){
-  const state=rekiState(row);
-  const routes=rekiRoutes(row);
-  const date=row.created_at||row.forwarded_at;
-  return `<li class="reki-row">
-    <button type="button" class="c360-button" data-reki-case="${esc(row.id)}" aria-haspopup="dialog">${esc(rekiTopic(row))}</button>
-    <div><span class="reki-state" data-state="${state}">${rekiStates[state]}</span>
-      <p class="reki-row-meta">${routes.length?'Route ID '+esc(routes.join(', '))+' · ':''}${date?c360Date(date):'Nincs rögzített időpont'}</p></div>
-  </li>`;
-}
-function openRekiCase(row, refresh = loadReki){
-  const dialog=$('#reki-dialog');
-  renderRekiCase(row, refresh);
+function openRekiCase(row, refresh = loadReki, openForm = false){
+  const dialog=$('#reki-dialog');renderRekiCase(row, refresh);
   if(!dialog.open)dialog.showModal();
+  if(openForm)$('#reki-case').querySelector('[data-reki-google]')?.click();
 }
 
 function rekiGoogleFormUrl(row, fields){
@@ -217,7 +204,7 @@ function renderRekiCase(row, refresh){
   root.innerHTML=`<h3>${esc(rekiTopic(row))}</h3>
     <p>${esc([...dates,...rekiRoutes(row).map(route=>'Route ID '+route)].join(' · '))}</p>
     ${row.message?`<h4>${row.textSource==='hub'?'Validált Hub-eset szövege':row.textSource==='courier'||rekiStandalone(row)?'A futár szövege':'Reklamáció szövege'}</h4><p class="reki-message">${esc(row.message)}</p>`:''}
-    <p>${rekiStates[state]}</p>
+    <p>${rekiStates[state]}</p>${row.possiblePriorSubmission?'<p class="notice">Ehhez a futárhoz, túrához és naphoz található korábbi beküldés. Ellenőrizd az egyezést, mielőtt újra továbbítanád.</p>':''}
     <dl><dt>Beküldve</dt><dd>${c360Date(row.created_at)}</dd><dt>Továbbítva</dt><dd>${c360Date(row.forwarded_at)}</dd><dt>Válasz érkezett</dt><dd>${c360Date(row.responded_at)}</dd><dt>Beküldéstől továbbításig</dt><dd>${rekiDuration(row.created_at,row.forwarded_at)}</dd><dt>Továbbítástól válaszig</dt><dd>${rekiDuration(row.forwarded_at,row.responded_at)}</dd></dl>
     ${row.admin_response?`<h4>Rögzített válasz</h4><p class="reki-message">${esc(row.admin_response)}</p>`:''}
     ${String(row.id).startsWith('excel:')?`<p>Excelből továbbítva · ${esc(row.source_filename||'')}${row.source_row?' · '+esc(row.source_row)+'. sor':''}</p>`:''}
@@ -230,7 +217,7 @@ function renderRekiCase(row, refresh){
       </div>
     </form>`:''}
     ${(recorded&&state==='open'||canRecord)&&row.message?.trim()?`<button type="button" class="c360-button" data-reki-google aria-expanded="false">Továbbítás Google-űrlapon</button><div data-reki-google-form hidden></div>`:''}
-    ${canConfirmSignal||recorded&&(state==='open'||['prepared','uncertain'].includes(rekiDelivery(row)))?`<form class="reki-management" data-reki-confirm-google>
+    ${canConfirmSignal||recorded&&(state==='open'||state==='review'&&row.possiblePriorSubmission||['prepared','uncertain'].includes(rekiDelivery(row)))?`<form class="reki-management" data-reki-confirm-google>
       <label><span><input type="checkbox" required> A Google-űrlap visszaigazolta a beküldést.</span></label>
       <button class="c360-button">Beküldés rögzítése</button>
     </form>`:''}
@@ -308,12 +295,10 @@ function renderRekiCase(row, refresh){
   }));
 }
 document.addEventListener('DOMContentLoaded',()=>{
-  const buttons=$$('[data-reki-view]');
-  buttons.forEach(button=>button.onclick=()=>{
-    rekiView=button.dataset.rekiView;
-    buttons.forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
-    renderReki();
+  $$('[data-reki-state-filter]').forEach(button=>button.onclick=()=>{
+    $('#reki-filter').value=button.dataset.rekiStateFilter;renderReki();
   });
+  $('#reki-source').onchange=renderReki;
   $('#reki-refresh').onclick=loadReki;
   $('#courier360-reki-month').onchange=loadReki;
   $('#reki-filter').onchange=renderReki;

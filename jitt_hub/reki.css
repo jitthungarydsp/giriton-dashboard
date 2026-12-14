@@ -48,3 +48,24 @@
 }
 .reki-management > button { justify-self: start; }
 .reki-management input[type="checkbox"] { width: auto; }
+.reki-overview { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.8rem; margin-bottom:.55rem; }
+.reki-metric { display:flex; flex-direction:column; gap:.3rem; text-align:left; padding:1rem 1.1rem; border:1px solid var(--line); border-left:4px solid #6876e8; border-radius:.8rem; background:var(--card); color:var(--ink); cursor:pointer; font:inherit; }
+.reki-metric strong { font-size:1.75rem; line-height:1.1; }
+.reki-metric span { font-weight:700; font-size:.85rem; }
+.reki-metric[data-reki-state-filter="action"] { border-left-color:#e99534; }
+.reki-metric[data-reki-state-filter="review"] { border-left-color:#9c6adb; }
+.reki-metric[data-reki-state-filter="forwarded"] { border-left-color:#38a873; }
+.reki-metric[aria-pressed="true"] { outline:2px solid var(--blue); outline-offset:1px; background:var(--blue-soft); }
+.reki-explanation { color:var(--muted); font-size:.84rem; margin:.6rem 0 1rem; }
+.reki-table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:.75rem; }
+.reki-table { border-collapse:collapse; width:100%; min-width:720px; text-align:left; }
+.reki-table th { color:var(--muted); font-size:.78rem; padding:.75rem 1rem; background:var(--blue-soft); }
+.reki-table td { border-top:1px solid var(--line); padding:.85rem 1rem; vertical-align:middle; font-size:.9rem; }
+.reki-table small { display:block; color:var(--muted); margin-top:.25rem; max-width:22rem; line-height:1.35; }
+.reki-row-actions { display:flex; flex-wrap:wrap; gap:.4rem; }
+.reki-form-button { border-color:var(--blue)!important; color:var(--blue)!important; }
+.reki-state[data-state="open"],.reki-state[data-state="unrecorded"] { color:#844408; background:#fff0d4; }
+.reki-state[data-state="review"],.reki-state[data-state="unknown"] { color:#6333a2; background:#f0e8ff; }
+.reki-state[data-state="pending"] { color:#195789; background:#e2f1ff; }
+.reki-state[data-state="closed"] { color:#475467; background:#eaecf0; }
+@media (max-width:800px){ .reki-overview{grid-template-columns:repeat(2,minmax(0,1fr));} }
