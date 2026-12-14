@@ -8,7 +8,7 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  await page.addStyleTag({content:fs.readFileSync('jitt_hub/courier360-dashboard.css','utf8')});
  await page.addScriptTag({content:`var dailyStatusFilter='',dailyPreparedOnly=false;var dailyTasksPayload={settlementMonth:'2026-11',statuses:{rows:[{courier_id:6909,courier_name:'Bajorhegyi Ádám',dashboard_status_label:'Elszámolás elfogadására vár'}]},roster:{rows:[{courier_id:6909,courier_name:'Bajorhegyi Ádám'}]}};
  window.saved=[];function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}function huf(v){return Number(v).toLocaleString('hu-HU')+' Ft';}function rekiText(v){return String(v).toLowerCase();}function c360Date(v){return v;}function loadDailyTasks(){}
- var workbench={month:'2026-11',courier:'6909',defaultMonth:'2026-11',installmentsAvailable:true,state:'snapshot',hasChanges:false,revision:null,source:'excel',row:{source:'Excel',courierId:6909,courierName:'Bajorhegyi Ádám',baseFeeHuf:20000,vehicleUsageFeeHuf:10000,finalAmountHuf:10000,tipHuf:0,bonus:0,malus:0,usageDetails:{counts:{routes:2},vehicle:[{label:'ABC123',quantity:2,unit:'túra',amount:-10000}],breakdowns:{base:[{label:'ABC123 · City',quantity:2,unit:'túra',amount:20000,note:'10 000 Ft / túra'}]}}}};
+ var workbench={month:'2026-11',courier:'6909',defaultMonth:'2026-11',installmentsAvailable:true,state:'snapshot',hasChanges:false,revision:null,source:'excel',row:{source:'Excel',courierId:6909,courierName:'Bajorhegyi Ádám',baseFeeHuf:20000,vehicleUsageFeeHuf:10000,finalAmountHuf:9000,atmEffectHuf:-1000,tipHuf:0,bonus:0,malus:0,usageDetails:{counts:{routes:2},vehicle:[{label:'ABC123',quantity:2,unit:'túra',amount:-10000}],breakdowns:{base:[{label:'ABC123 · City',quantity:2,unit:'túra',amount:20000,note:'10 000 Ft / túra'}]}}}};
  const original=JSON.stringify(workbench);
  async function api(url,options){
    if(options?.method==='POST'){
@@ -32,6 +32,8 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  const cards=page.locator('.daily-finance-card');assert(await cards.count()>10);
  const income=page.locator('[data-finance-group="income"]'),expense=page.locator('[data-finance-group="expense"]');
  assert.equal(await income.count(),1);assert.equal(await expense.count(),1);
+ assert.match(await expense.locator('[data-daily-finance-card="atm_effect"]').innerText(),/ATM hatás/);
+ assert.match(await page.locator('[data-finance-subtotal="expense"]').innerText(),/11\s*000/);
  const first=await income.boundingBox(),second=await expense.boundingBox();assert.equal(Math.round(first.y),Math.round(second.y));
  assert.equal(await page.locator('.hub-excel-finance-total').count(),0);
  assert.equal(await page.locator('.hub-finance-totals [data-finance-subtotal]').count(),2);

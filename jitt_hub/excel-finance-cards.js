@@ -94,7 +94,7 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
 
     const groups = [
       ['Bevétel', 'income', ['base','tip','delay_bonus','compliance_bonus','address_bonus_kifli','loyalty_bonus','customer_rating','bonus','correction_income']],
-      ['Kiadás', 'expense', ['vehicle_fee','device_fee','malus','salary_advance','reserve','insurance_fee','correction_deduction']],
+      ['Kiadás', 'expense', ['vehicle_fee','device_fee','atm_effect','malus','salary_advance','reserve','insurance_fee','correction_deduction']],
     ];
     const groupedKeys = new Set(groups.flatMap(([, , keys]) => keys));
     const remaining = cards.filter(([key]) => !groupedKeys.has(key));

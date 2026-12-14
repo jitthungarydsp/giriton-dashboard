@@ -1532,13 +1532,23 @@ function monthlyRouteQualityBonus(route, feeTypes, rules, day, dayType, routeTyp
   return ['fixed','per_route'].includes(rule.calculation_unit)?Number(rule.courier_amount_huf):null;
 }
 
-function monthlyRoutePrice(day, routeType, size, fleet, fridgeType, capacity, rules, vehiclePlate) {
+function monthlyVehicleRuleIndex(rules){
+  const plate=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const hasPlatePricing=rules.some(rule=>rule.vehicle_plate),byPlate=new Map();
+  if(hasPlatePricing)for(const rule of rules){
+    const key=plate(rule.vehicle_plate);if(!key)continue;
+    const entries=byPlate.get(key)||[];entries.push(rule);byPlate.set(key,entries);
+  }
+  for(const entries of byPlate.values())entries.sort((a,b)=>(a.priority??100)-(b.priority??100)||b.valid_from.localeCompare(a.valid_from)||String(a.id).localeCompare(String(b.id)));
+  return {hasPlatePricing,byPlate};
+}
+function monthlyRoutePrice(day, routeType, size, fleet, fridgeType, capacity, rules, vehiclePlate, index=null) {
   const plate=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   const route={City:'normal','Régió':'regional','Expressz':'express'}[routeType];
-  if(rules.some(rule=>rule.vehicle_plate)){
-    const rule=rules.filter(rule=>plate(vehiclePlate)&&plate(rule.vehicle_plate)===plate(vehiclePlate)&&rule.route_type===route&&
-      rule.is_active!==false&&!rule.deleted_at&&day>=rule.valid_from&&(!rule.valid_to||day<=rule.valid_to))
-      .sort((a,b)=>(a.priority??100)-(b.priority??100)||b.valid_from.localeCompare(a.valid_from)||String(a.id).localeCompare(String(b.id)))[0];
+  if(index?.hasPlatePricing??rules.some(rule=>rule.vehicle_plate)){
+    const candidates=index?(index.byPlate.get(plate(vehiclePlate))||[]):rules.filter(rule=>plate(vehiclePlate)&&plate(rule.vehicle_plate)===plate(vehiclePlate))
+      .sort((a,b)=>(a.priority??100)-(b.priority??100)||b.valid_from.localeCompare(a.valid_from)||String(a.id).localeCompare(String(b.id)));
+    const rule=candidates.find(rule=>rule.route_type===route&&rule.is_active!==false&&!rule.deleted_at&&day>=rule.valid_from&&(!rule.valid_to||day<=rule.valid_to));
     if(!rule||rule.base_amount_huf==null||rule.vehicle_fee_huf==null)return {baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,priceRuleId:null};
     const base=Number(rule.base_amount_huf),fee=Number(rule.vehicle_fee_huf);
     const classification = rule.vehicle_class ? {vehicleSize:rule.vehicle_class} : {};
@@ -1728,6 +1738,7 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
     supabaseFetch(source,SETTLEMENT_SCHEMA,'cfg_jitt_vehicle_rates',{...rulePeriod,is_active:undefined,order:'priority.asc,valid_from.desc,id.asc',limit:3000}),
   ]);
   const routeKey=(warehouse,courier,id)=>`${warehouse}/${courier}/${id}`;
+  const priceIndex=monthlyVehicleRuleIndex(vehicleRules);
   const detailByRoute=new Map(details.map(row=>[routeKey(row.warehouse_id,row.courier_id,row.route_id),row]));
   const tips=new Map();
   const performance=new Map();
@@ -1780,7 +1791,7 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
         const delayBonusHuf=days&&monthlyRouteQualityBonus(route,['delay_performance','dataport_delay_performance'],delayRules,day,dayType,bonusRouteType,'BUD'+warehouse);
         const complianceBonusHuf=days&&monthlyRouteQualityBonus(route,['compliance'],complianceRules,day,dayType,bonusRouteType,'BUD'+warehouse);
         const vehicleFleet=monthlyVehicleFleet(detail?.vehicle_ownership,route.internalVehicle);
-        const pricing=monthlyRoutePrice(day,pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity,vehicleRules,plate);
+        const pricing=monthlyRoutePrice(day,pricingRouteType,vehicleSize,vehicleFleet,fridgeType,fridgeCapacity,vehicleRules,plate,priceIndex);
         const routeTip=[route.customerTipsTotal,route.tipsHuf,route.tipHuf]
           .map(value=>typeof value==='object'&&value!==null
             ? (!value.currency||value.currency==='HUF'?value.amount:null)
@@ -1799,8 +1810,10 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
     }
   }
   const routes=[...rows.values()].map(row=>({...row,source:'API'}));
+  const routeByCourierAndId=new Map();
+  for(const route of routes){const id=String(route.courierId)+'/'+route.routeId;if(!routeByCourierAndId.has(id))routeByCourierAndId.set(id,route);}
   const excelRows=excel?excel.rows.map(route=>{
-    const same=routes.find(item=>item.routeId===route.routeId&&item.courierId==route.courierId);
+    const same=routeByCourierAndId.get(String(route.courierId)+'/'+route.routeId);
     const candidates=fleet.get(plateKey(route.vehiclePlate))||[];
     const warehouse=Number(route.warehouse.slice(-1));
     const vehicle=candidates.find(item=>item.warehouse_id===warehouse)||candidates[0];
@@ -1817,9 +1830,9 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
     const weekday=new Date(route.day).getUTCDay()||7;
     const dayType=days?.find(rule=>route.day>=rule.valid_from&&(!rule.valid_to||route.day<=rule.valid_to)&&
       rule.weekdays?.includes(weekday))?.day_type||'normal';
-    const price=monthlyRoutePrice(route.day,pricingRouteType,vehicleSize||sameVehicle?.vehicleSize,vehicleFleet,fridgeType,fridgeCapacity,vehicleRules,route.vehiclePlate);
+    const price=monthlyRoutePrice(route.day,pricingRouteType,vehicleSize||sameVehicle?.vehicleSize,vehicleFleet,fridgeType,fridgeCapacity,vehicleRules,route.vehiclePlate,priceIndex);
     const sourceFee=route.sourceVehicleUsageFeeHuf;
-    const platePricing=vehicleRules.some(rule=>rule.vehicle_plate);
+    const platePricing=priceIndex.hasPlatePricing;
     const vehicleUsageFeeHuf=platePricing?price.vehicleUsageFeeHuf:sourceFee!=null&&Number.isFinite(Number(sourceFee))?Math.abs(Number(sourceFee)):null;
     return {...route,source:'Excel',vehicleFleet,vehicleSize:vehicleSize||sameVehicle?.vehicleSize,
       vehicleModel:key(vehicle?.vehicle_type)||sameVehicle?.vehicleModel,fridgeType,fridgeCapacity,
@@ -1835,7 +1848,7 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
   ]:[...(selectedSource!=='excel'?routes:[]),...excelRows];
   if(summary&&includeManual&&resultRows.length)resultRows=await hubFinanceRpc(env,'hub_apply_published_rows',{p_period:first,p_rows:resultRows});
   return jsonResponse({month,updatedAt:selectedSource==='excel'?excel.updatedAt:updatedAt,
-    workbookId:excel?.workbookId,excelSessionId:excel?.sessionId,excelFileName:excel?.fileName,warnings:(excel?.warnings||[]).filter(warning=>!vehicleRules.some(rule=>rule.vehicle_plate)||!warning.startsWith('Hiányzó Excel Vehicle Fee:')),
+    workbookId:excel?.workbookId,excelSessionId:excel?.sessionId,excelFileName:excel?.fileName,warnings:(excel?.warnings||[]).filter(warning=>!priceIndex.hasPlatePricing||!warning.startsWith('Hiányzó Excel Vehicle Fee:')),
     rows:resultRows.sort((a,b)=>(a.day||'').localeCompare(b.day||'')||key(a.courierName).localeCompare(key(b.courierName),'hu'))});
 
 }

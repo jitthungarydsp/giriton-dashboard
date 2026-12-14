@@ -24,6 +24,20 @@ test('Effective plate tariffs expose saved vehicle and fridge settings on the ro
  assert.equal(price.netBaseFeeHuf,5000);
 });
 
+test('Indexed vehicle lookup preserves date, priority and missing-plate pricing',()=>{
+ const rules=[
+  {id:'1',vehicle_plate:'ABC123',route_type:'normal',valid_from:'2026-01-01',priority:100,base_amount_huf:9000,vehicle_fee_huf:2000,is_active:true},
+  {id:'2',vehicle_plate:'ABC123',route_type:'normal',valid_from:'2026-11-01',priority:20,base_amount_huf:12000,vehicle_fee_huf:3000,is_active:true},
+  {id:'3',vehicle_plate:'ABC123',route_type:'express',valid_from:'2026-11-01',priority:20,base_amount_huf:6000,vehicle_fee_huf:1000,is_active:true},
+  {id:'4',vehicle_plate:'XYZ123',route_type:'normal',valid_from:'2026-01-01',priority:10,base_amount_huf:20000,vehicle_fee_huf:5000,is_active:false},
+ ];
+ const index=ctx.monthlyVehicleRuleIndex(rules);
+ for(const day of ['2025-12-01','2026-10-01','2026-11-01'])for(const plate of ['ABC-123','XYZ123','MISSING'])for(const type of ['City','Expressz','Régió']){
+  const args=[day,type,null,null,null,null,rules,plate];
+  assert.deepEqual(ctx.monthlyRoutePrice(...args,index),ctx.monthlyRoutePrice(...args));
+ }
+});
+
 const databaseRuntime = process.env.PGLITE_TEST_RUNTIME;
 test('Grouped vehicle rate saving is atomic and protects prior versions', {skip:!databaseRuntime}, async () => {
  const {PGlite} = require(databaseRuntime);
