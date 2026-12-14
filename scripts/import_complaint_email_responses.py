@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import tomllib
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -71,7 +72,14 @@ def gmail_reader(settings, *, mailbox=MAILBOX):
     headers = {"Authorization": f"Bearer {token['access_token']}"}
 
     def get(path, **params):
-        return request_json("Gmail", GMAIL_URL + path + "?" + urlencode(params), headers=headers)
+        for attempt in range(6):
+            try:
+                return request_json("Gmail", GMAIL_URL + path + "?" + urlencode(params), headers=headers)
+            except RuntimeError as exc:
+                retryable = "rateLimitExceeded" in str(exc) or "userRateLimitExceeded" in str(exc) or "HTTP 429" in str(exc)
+                if not retryable or attempt == 5:
+                    raise
+                time.sleep(min(2 ** (attempt + 1), 32))
 
     if str(get("profile").get("emailAddress", "")).casefold() != mailbox.casefold():
         raise RuntimeError(f"Google OAuth must belong to {mailbox}.")

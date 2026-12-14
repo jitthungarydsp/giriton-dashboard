@@ -29,6 +29,7 @@ jobs:
   import:
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         source:
           - source: complaint-responses
