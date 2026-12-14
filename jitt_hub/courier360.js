@@ -333,14 +333,16 @@ function c360QualityComplaints(event){
   const cases=event.complaints||[];
   if(!cases.length)return event.complaintsComplete?'Nincs kapcsolódó reklamáció':'A reklamációk nem ellenőrizhetők teljes körűen';
   return cases.map((row,index)=>{
+    const decision=row.partnerDecision;
+    const decisionLabel={accepted:'Kifli elfogadta',rejected:'Kifli elutasította',partially_accepted:'Kifli részben elfogadta'}[decision?.status];
     const steps=[
       ['Rögzítve a PWA-ban',row.created_at],['Továbbítva',row.forwarded_at],
-      ['Válasz rögzítve',row.responded_at],['Lezárva',row.closed_at],
+      ['Válasz érkezett',decision?.respondedAt||row.responded_at],['Lezárva',row.closed_at],
     ];
-    const current=row.closed_at||row.status==='closed'?'Lezárva':row.responded_at?'Megválaszolva':
-      row.forwarded_at||row.status==='forwarded'?'Továbbítva':row.status==='open'?'Nyitott':row.status||'Rögzítve';
+    const current=decisionLabel||(row.closed_at||row.status==='closed'?'Lezárva':row.responded_at?'Megválaszolva':
+      row.forwarded_at||row.status==='forwarded'?'Továbbítva':row.status==='open'?'Nyitott':row.status||'Rögzítve');
     return `<details class="c360-quality-case"><summary>${String(row.id).startsWith('excel:')?'Excel-reklamáció':`Reklamáció ${index+1}`} · ${esc(current)}</summary>
-      <ol class="c360-quality-timeline">${steps.map(([label,time])=>`<li data-recorded="${Boolean(time)}"><strong>${label}</strong><span>${time?c360Date(time):'Nincs rögzítve'}</span></li>`).join('')}</ol></details>`;
+      <ol class="c360-quality-timeline">${steps.map(([label,time])=>`<li data-recorded="${Boolean(time)}"><strong>${label}</strong><span>${time?c360Date(time):'Nincs rögzítve'}</span></li>`).join('')}</ol>${decision?`<div class="c360-answer"><strong>${esc(decisionLabel)}</strong>${decision.reason?`<p class="c360-message">${esc(decision.reason)}</p>`:''}${decision.reference?`<small>Panaszazonosító: ${esc(decision.reference)}</small>`:''}</div>`:''}${row.partnerDecisionWarning?`<p>${esc(row.partnerDecisionWarning)}</p>`:''}</details>`;
   }).join('')+(event.complaintsComplete?'':'<small>Az ellenőrzés részleges.</small>');
 }
 

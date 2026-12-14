@@ -178,6 +178,7 @@ const SUPER_COORDINATOR_FIELDS = new Set(`
   uncleanedTimeWindowLateMinutes cleanedTimeWindowLateCount cleanedTimeWindowLateMinutes ok details noShow lateShift
   uncleanedTimeWindowLate cleanedTimeWindowLateCount cleanedTimeWindowLateMinutes cleanedTimeWindowLate
   complaints complaintNote complaintAssignees complaintAssignments topic message created_by admin_response responded_at responded_by
+  partnerDecision partnerDecisionWarning reason reference respondedAt
   forwarded_at closed_at affected_items routeId signalKind signalId signalCreatedAt signalOrigin courierWritten
   title category text work_date day shift_key late_start_minutes late_stop_count late_stop_minutes
   partial dates error
@@ -2040,6 +2041,42 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
     .sort((a,b)=>a.courierName.localeCompare(b.courierName,'hu')||a.courierId.localeCompare(b.courierId));
 }
 
+function qualityPartnerDecisions(cases,mails,courierId){
+  const uuid='[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+  const fold=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+  const outcomes={'elfogadva':'accepted','elutasitva':'rejected','reszben elfogadva':'partially_accepted'};
+  const references=new Map();
+  for(const item of cases){const ref=String(item.forwarding_reference||'');if(ref)references.set(ref,(references.get(ref)||0)+1);}
+  const decisions=[];
+  for(const mail of mails){
+    if(String(mail.courier_id)!==String(courierId)||!/(?:^|[<\s])noreply@appsheet\.com(?:>|\s|$)/i.test(String(mail.sender||'')))continue;
+    const subject=String(mail.subject||''),body=String(mail.body_text||'');
+    if(!/^Panasz\s+elb[íi]r[áa]lva\s*:/i.test(subject))continue;
+    const outcomesFound=[...body.matchAll(/^\s*D[öo]nt[ée]s\s*:\s*([^\r\n]+)/gim)];
+    const statuses=new Set(outcomesFound.map(m=>outcomes[fold(m[1])]));
+    if(statuses.size!==1||statuses.has(undefined))continue;
+    const status=[...statuses][0],subjectStatus=outcomes[fold(subject.split(/\s+[-–]\s+/).pop())];
+    if(subjectStatus&&subjectStatus!==status)continue;
+    const ids=new Set([...`${subject}\n${body}`.matchAll(new RegExp('(?:JITT\\s+reklam[áa]ci[óo]\\s*:\\s*|\\[JITT:)('+uuid+')','gi'))].map(m=>m[1].toLowerCase()));
+    const refs=new Set([...body.matchAll(/^\s*Panasz\s+azonos[íi]t[óo]\s*:\s*(P-\d{6}-\d+)\s*$/gim)].map(m=>m[1]));
+    const drivers=new Set([...body.matchAll(/^Fut[áa]r\s*:[^\r\n]*\(\s*#?(\d{3,8})\s*\)/gim)].map(m=>m[1]));
+    const at=Date.parse(mail.received_at);
+    if(ids.size>1||refs.size>1||drivers.size>1||(drivers.size&&!drivers.has(String(courierId)))||!Number.isFinite(at)||!/(?:Z|[+-]\d\d:\d\d)$/i.test(String(mail.received_at||'')))continue;
+    const tail=body.slice(outcomesFound[outcomesFound.length-1].index+outcomesFound[outcomesFound.length-1][0].length);
+    const reason=tail.match(/^\s*Indokl[áa]s\s*:\s*([\s\S]*?)(?=^\s*(?:K[ée]rj[üu]k\b|[ÜU]dv[öo]zlettel\b|Sent from\b)|$(?![\s\S]))/im)?.[1]?.trim().slice(0,5000)||'';
+    decisions.push({status,reason,respondedAt:mail.received_at,reference:[...refs][0]||'',caseId:[...ids][0]||'',at});
+  }
+  for(const item of cases){
+    const created=Date.parse(item.created_at),id=String(item.id||'').toLowerCase();
+    if(!new RegExp('^'+uuid+'$','i').test(id))continue;
+    const matches=decisions.filter(d=>(d.caseId===id||(!d.caseId&&d.reference&&d.reference===item.forwarding_reference&&references.get(d.reference)===1))&&(!Number.isFinite(created)||d.at>=created));
+    if(!matches.length)continue;
+    const latest=Math.max(...matches.map(d=>d.at)),newest=matches.filter(d=>d.at===latest);
+    if(new Set(newest.map(d=>d.status)).size>1){item.partnerDecisionWarning='Azonos időpontú, eltérő Kifli-döntések ellenőrizendők.';continue;}
+    const {status,reason,respondedAt,reference}=newest[0];item.partnerDecision={status,reason,respondedAt,reference};
+  }
+}
+
 async function courier360Statistics(env,courierId,periodStart,now,canManageQuality=false){
   const next=new Date(Date.UTC(Number(periodStart.slice(0,4)),Number(periodStart.slice(5,7)),1)).toISOString().slice(0,10);
   const dateFilter=`(work_date.gte.${periodStart},work_date.lt.${next})`;
@@ -2055,7 +2092,7 @@ async function courier360Statistics(env,courierId,periodStart,now,canManageQuali
     read('courier_financial_overview_raw_bud1',{...monthly,select:'response_json'}),
     read('courier_financial_overview_raw_bud2',{...monthly,select:'response_json'}),
     supabaseFetch(qualityEnv,PUBLIC_SCHEMA,'pwa_quality_complaints',{courier_id,work_month:'eq.'+periodStart,
-      select:'id,topic,status,created_at,forwarded_at,responded_at,closed_at,affected_items',order:'created_at.desc,id.asc',limit:1000}).catch(()=>null),
+      select:'id,topic,status,created_at,forwarded_at,responded_at,closed_at,affected_items,forwarding_reference',order:'created_at.desc,id.asc',limit:1000}).catch(()=>null),
     supabaseFetch(env,SETTLEMENT_SCHEMA,'route_delay_form_draft',{courier_id,state:'eq.sent',and:dateFilter,
       select:'id,route_id,work_date,submitted_at',order:'submitted_at.desc,id.asc',limit:1000}).catch(()=>null),
   ]);
@@ -2132,14 +2169,25 @@ async function courier360Statistics(env,courierId,periodStart,now,canManageQuali
   const cases=(complaints||[]).filter(row=>row.status!=='deleted').map(row=>({
     ...row,affected_items:Array.isArray(row.affected_items)?row.affected_items:[],
   }));
+  let partnerDecisionsAvailable=true;
+  if(cases.length){
+    try{
+      const mails=[];
+      for(let offset=0;offset<10000;offset+=1000){
+        const page=await supabaseFetch(qualityEnv,PUBLIC_SCHEMA,'complaint_email_responses',{courier_id,select:'subject,sender,body_text,courier_id,received_at',order:'received_at.desc,mailbox.asc,gmail_id.asc',limit:1000,offset});
+        mails.push(...page);if(page.length<1000)break;if(offset===9000)throw Error('A válaszok listája nem teljes.');
+      }
+      qualityPartnerDecisions(cases,mails,courierId);
+    }catch{partnerDecisionsAvailable=false;}
+  }
   for(const row of excel||[])cases.push({id:'excel:'+row.id,topic:'uncleanedTimeWindowLate',status:'forwarded',
     forwarded_at:row.submitted_at,affected_items:[{date:row.work_date,routeId:row.route_id}]});
   for(const [topic,events] of Object.entries(details))for(const event of events){
     event.complaints=cases.filter(row=>row.topic===topic&&row.affected_items.some(item=>{
       if(key(item?.date||item?.work_date).slice(0,10)!==event.date)return false;
       return !event.routeId||key(item?.routeId||item?.route_id)===event.routeId;
-    })).map(({id,status,created_at,forwarded_at,responded_at,closed_at})=>({id,status,created_at,forwarded_at,responded_at,closed_at}));
-    event.complaintsComplete=complaints!==null&&(topic!=='uncleanedTimeWindowLate'||excel!==null);
+    })).map(({id,status,created_at,forwarded_at,responded_at,closed_at,partnerDecision,partnerDecisionWarning})=>({id,status,created_at,forwarded_at,responded_at,closed_at,partnerDecision,partnerDecisionWarning}));
+    event.complaintsComplete=complaints!==null&&partnerDecisionsAvailable&&(topic!=='uncleanedTimeWindowLate'||excel!==null);
   }
   return jsonResponse({summary,qualitySummary:{
     noShowCount,lateShiftCount,uncleanedTimeWindowLateCount,
