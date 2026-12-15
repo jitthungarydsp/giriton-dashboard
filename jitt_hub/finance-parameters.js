@@ -3,6 +3,7 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   dialog.className = 'c360-profile-dialog finance-parameters-dialog';
   dialog.innerHTML = `<header><h2>Paraméterértékek 2.0</h2><button type="button" class="c360-button" data-close>Bezárás</button></header>
     <p>A módosítások a közös adatbázistáblákba mentődnek. Az érvényességi dátum dönti el, mely elszámolásokra vonatkoznak.</p>
+    <section><h3>EFO napi bejelentési díj</h3><form data-efo-parameter><label>Érvényes ettől <input type="date" name="validFrom" required></label> <label>Napi díj (Ft) <input type="number" name="amount" min="0" step="1" required></label> <button type="submit" class="c360-button">Díj mentése</button><p role="status" data-efo-status></p></form></section>
     <section><h3>Lojalitás: előfoglalások feltöltése</h3>
       <p>Az Excel I oszlopának nettó előfoglalási értékét menti. Az azonosító nélküli futárokat kihagyja.</p>
       <form data-loyalty-upload><label>Hónap <input name="month" type="month" required></label>
@@ -16,7 +17,10 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   const select = dialog.querySelector('[data-table]');
   const body = dialog.querySelector('tbody');
   const status = dialog.querySelector(':scope > p[role="status"]');
-  const form = dialog.querySelector('form:not([data-loyalty-upload])');
+  const form = dialog.querySelector('form[hidden]');
+  const efoForm=dialog.querySelector('[data-efo-parameter]'),efoStatus=dialog.querySelector('[data-efo-status]');
+  async function loadEfo(){try{const data=await api('/api/hub-efo-daily-parameter');const row=data.items?.[0];if(row){efoForm.elements.validFrom.value=row.valid_from;efoForm.elements.amount.value=row.amount_huf;}efoStatus.textContent=row?'A legutóbbi érvényességi dátum szerinti díj.':'Nincs beállított díj.';}catch(error){efoStatus.textContent=error.message;}}
+  efoForm.onsubmit=async event=>{event.preventDefault();const button=efoForm.querySelector('button');button.disabled=true;try{await api('/api/hub-efo-daily-parameter',{method:'POST',body:JSON.stringify({validFrom:efoForm.elements.validFrom.value,amount:efoForm.elements.amount.valueAsNumber})});efoStatus.textContent='Napi díj mentve.';}catch(error){efoStatus.textContent=error.message;}finally{button.disabled=false;}};
   const loyaltyForm = dialog.querySelector('[data-loyalty-upload]');
   loyaltyForm.onsubmit = async event => {
     event.preventDefault();
@@ -229,6 +233,7 @@ function createFinanceParameters(button, {api, esc, onSave}) {
   }
   button.onclick = async () => {
     dialog.showModal();
+    await loadEfo();
     try { await load(); } catch(error) { status.textContent=error.message; }
   };
   select.onchange=()=>load().catch(error=>{status.textContent=error.message;});

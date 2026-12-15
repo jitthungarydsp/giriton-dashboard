@@ -3047,11 +3047,11 @@ async function courier360Profile(request, env, user) {
   const courierId = key(new URL(request.url).searchParams.get('courier'));
   if (!/^\d{1,12}$/.test(courierId)) return jsonResponse({error: 'Érvényes futárazonosító szükséges.'}, 400);
   const [profile] = await supabaseFetch(env, PUBLIC_SCHEMA, 'courier_master', {
-    select: 'courier_id,courier_name,phone_number,email,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at',
+    select: 'courier_id,courier_name,phone_number,email,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at,employment_type,vat_status',
     courier_id: `eq.${courierId}`, limit: 1,
   });
   if (!profile) return jsonResponse({error: 'Ehhez a futárhoz nincs rögzített adatlap.'}, 404);
-  return jsonResponse({profile,canUploadPortrait:canUploadCourierPortrait(user)});
+  return jsonResponse({profile,canUploadPortrait:canUploadCourierPortrait(user),canEditTaxStatus:['admin','superadmin'].includes(String(user.role||'').toLowerCase())});
 }
 
 async function courier360Portrait(request,env,user) {
@@ -5324,10 +5324,37 @@ async function hubFetch(request, env, executionContext) {
       return courier360ActiveCouriers(env,new Date(),url.searchParams.get('scope') === 'all');
     }
 
+    if(url.pathname==='/api/hub-efo-daily-parameter'){
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+      if(request.method==='GET'){
+        try{return jsonResponse({items:await supabaseFetch(source,SETTLEMENT_SCHEMA,'hub_efo_daily_parameter',{select:'valid_from,amount_huf,updated_at',order:'valid_from.desc',limit:100})});}
+        catch{return jsonResponse({error:'Az EFO-paramétertábla még nincs telepítve: sql/hub_efo_daily_parameters.sql.'},503);}
+      }
+      if(request.method!=='POST'||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérés.'},403);
+      const body=await request.json().catch(()=>null);
+      if(!/^20\d{2}-(0[1-9]|1[0-2])-\d{2}$/.test(body?.validFrom||'')||!Number.isSafeInteger(body?.amount)||body.amount<0||body.amount>2147483647)return jsonResponse({error:'Érvényes dátum és nem negatív egész összeg szükséges.'},400);
+      const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_efo_daily_parameter');target.searchParams.set('on_conflict','valid_from');
+      const result=await fetch(target,{method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'Content-Profile':SETTLEMENT_SCHEMA,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({valid_from:body.validFrom,amount_huf:body.amount,updated_by:access.user.username,updated_at:new Date().toISOString()})});
+      return result.ok?jsonResponse({ok:true}):jsonResponse({error:'Az EFO napi díj mentése nem sikerült.'},503);
+    }
+
     if (url.pathname === '/api/courier360-profile') {
-      if (request.method !== 'GET') return jsonResponse({error: 'Csak olvasási kérés támogatott.'}, 405);
+      if (!['GET','POST'].includes(request.method)) return jsonResponse({error:'Nem támogatott kérés.'},405);
       const access = await requireDashboardUser(request, env);
       if (access.error) return access.error;
+      if(request.method==='POST'){
+        if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+        const body=await request.json().catch(()=>null),id=String(body?.courier||''),classification=body?.classification;
+        if(!/^\d{1,12}$/.test(id)||!['efo','alanyi','afas'].includes(classification))return jsonResponse({error:'Érvénytelen besorolás.'},400);
+        const values=classification==='efo'?{employment_type:'efo'}:{employment_type:'egyeni_vallalkozo',vat_status:classification==='alanyi'?'Alanyi adómentes':'ÁFA-alany'};
+        const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_master');target.searchParams.set('courier_id','eq.'+id);
+        const result=await fetch(target,{method:'PATCH',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-type':'application/json',prefer:'return=representation'},body:JSON.stringify(values)});
+        if(!result.ok)return jsonResponse({error:'A besorolás mentése nem sikerült.'},503);
+        const saved=await result.json();if(saved.length!==1)return jsonResponse({error:'A futár nem található.'},404);
+        return jsonResponse({ok:true});
+      }
       try { return await courier360Profile(request, env, access.user); }
       catch { return jsonResponse({error: 'A futár adatlapja most nem tölthető be.'}, 502); }
     }

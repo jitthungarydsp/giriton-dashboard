@@ -734,7 +734,7 @@ async function openCourierProfile() {
   }, {once: true});
   dialog.showModal();
   try {
-    const {profile,canUploadPortrait} = await api('/api/courier360-profile?courier=' + encodeURIComponent(courier.id));
+    const {profile,canUploadPortrait,canEditTaxStatus} = await api('/api/courier360-profile?courier=' + encodeURIComponent(courier.id));
     if (sequence !== c360ProfileSequence || !dialog.open || !dialog.isConnected) return;
     if (String(profile?.courier_id) !== String(courier.id)) throw new Error('A kapott adatlap másik futárhoz tartozik.');
     const initials=courier.name?.trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toLocaleUpperCase('hu')||'';
@@ -743,6 +743,13 @@ async function openCourierProfile() {
       c360ProfileGroups.filter(([title])=>!window.hubSuperCoordinator||title!=='Számlázási adatok').map(([title, fields]) => `<section><h3>${title}</h3><dl>${fields.map(([label, field]) =>
       `<div><dt>${label}</dt><dd>${esc(profile[field] || 'Nincs megadva')}</dd></div>`).join('')}</dl></section>`).join('') +
       (profile.billing_data_updated_at ? `<p class="c360-source">Számlázási adatok frissítve · ${c360Date(profile.billing_data_updated_at)}</p>` : '');
+    if(canEditTaxStatus){
+      const current=profile.employment_type==='efo'?'efo':/alanyi/i.test(profile.vat_status||'')?'alanyi':/áfa-alany/i.test(profile.vat_status||'')?'afas':'';
+      const form=document.createElement('form');
+      form.innerHTML=`<h3>Foglalkoztatási és adózási besorolás</h3><p>Jelenlegi adat: ${esc(profile.employment_type||'nincs megadva')} · ${esc(profile.vat_status||'nincs megadva')}</p><label>Besorolás <select name="classification" required><option value="">Válassz</option><option value="efo">EFO</option><option value="alanyi">Alanyi adómentes</option><option value="afas">Áfás</option></select></label> <button class="c360-button" type="submit">Besorolás mentése</button><p role="status"></p>`;
+      form.elements.classification.value=current;body.append(form);
+      form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role=status]');button.disabled=true;try{await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({courier:courier.id,classification:form.elements.classification.value})});status.textContent='Besorolás mentve.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
+    }
     c360LoadPortrait(body);
     const upload=body.querySelector('form');
     if(upload)upload.addEventListener('submit',event=>{
