@@ -6630,7 +6630,7 @@ async function loadWorkflow(options = {}) {
   }
   let loadingStage = "Elérhető hónapok lekérése";
   try {
-    await ensureWorkflowMonths();
+    await ensureWorkflowMonths({ force: true });
     loadingStage = "Futár havi folyamatának lekérése";
     state.workflow = await api(`/api/workflow?${workflowQuery()}`);
     state.workflowProcesses = state.workflow.processes || [{ id: "", label: "Havi folyamat" }];
