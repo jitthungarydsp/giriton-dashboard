@@ -83,6 +83,14 @@
 .status-workspace-tabs button{padding:8px 0 12px;font-size:13px}
 .complaint-view,.complaint-finance{color:#1b2540;font-size:14px;line-height:1.5}
 .complaint-view h3,.complaint-finance h3{margin:0;font-size:15px}
+.complaint-finance-blocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:14px 0 24px}
+.complaint-finance-block{background:#fff;border:1px solid #dce2ed;border-radius:12px;padding:16px;min-width:0}
+.complaint-finance-block h4{margin:0 0 8px;font-size:16px;color:#245a45}
+.complaint-finance-block:nth-child(2) h4{color:#a34848}
+.complaint-finance-block dl{margin:0}.complaint-finance-block dl>div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #e6eaf1}
+.complaint-finance-block dt{min-width:0}.complaint-finance-block dd{margin:0;text-align:right;font-weight:700;white-space:nowrap}
+.complaint-finance-block .complaint-finance-subtotal{border-bottom:0;font-weight:700}
+@media(max-width:650px){.complaint-finance-blocks{grid-template-columns:1fr}}
 .complaint-view h4{font-size:13px;margin:18px 0 8px}
 .complaint-picker{display:block;font-size:12px;color:#68758d;margin-bottom:20px}
 .complaint-picker select,.complaint-response-form select{display:block;width:100%;box-sizing:border-box;border:1px solid #dce3ed;border-radius:8px;background:#fff;color:#1b2540;font:inherit;padding:10px;margin-top:6px}

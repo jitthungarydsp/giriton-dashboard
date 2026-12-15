@@ -14,6 +14,7 @@ const {chromium}=require('playwright');
       finance:{payable:295990},documents:[{id:'invoice-1',document_type:'invoice',file_name:'Szamla.pdf',uploaded_at:'2026-11-17T13:00:00Z'}],
       complaints:[{document_type:'invoice_check',status:'new',message:'Teszt számlaeltérés',created_at:'2026-11-17T12:00:00Z'}],
       workflowStates:{invoice_check:{status:'open',updated_at:'2026-11-17T13:00:00Z',status_note:'Ellenőrzés szükséges'},invoice_payment:{status:'open'}},sources:[]};
+    payload.financeSnapshot={id:'snap-1',version:3,createdAt:'2026-11-17T13:00:00Z',items:[{section:'finance',item_key:'base',amount_value:350000},{section:'finance',item_key:'vehicle_fee',amount_value:-54010},{section:'finance',item_key:'income',amount_value:350000},{section:'finance',item_key:'deductions',amount_value:-54010}]};
     payload.payment={snapshotId:'00000000-0000-0000-0000-000000000001',snapshotVersion:3,amountHuf:295990,recipientName:'Teszt EV',bankAccount:'11111111-22222222-33333333',invoiceNumber:'TESZT-24',paymentNote:'8863-TESZT-24',closed:false,canClose:true,blockingReasons:[],
       transfer:{expectedHuf:295990,actualHuf:295990,differenceHuf:0,result:'match',document:payload.documents[0],check:{status:'done',updated_at:'2026-11-17T13:05:00Z',updated_by:'Teszt Admin'}},
       cash:{expectedHuf:34656,actualHuf:34656,differenceHuf:0,result:'match',document:{id:'cash-1',document_type:'invoice',title:'KP számla TESZT-KP-08',uploaded_at:'2026-11-17T13:00:00Z'}},
@@ -40,6 +41,10 @@ const {chromium}=require('playwright');
     assert.equal(await modal.evaluate(d=>d.open),true);
     assert.equal(await page.evaluate(()=>rowClicks),0,'Status click must not rerender the list');
     assert.equal(await page.locator('.status.Reklamáció').evaluate(e=>getComputedStyle(e).color),'rgb(180, 35, 50)');
+    await modal.getByRole('tab',{name:'Pénzügyi hatás'}).click();
+    assert.equal(await modal.locator('.complaint-finance-block').count(),2);
+    assert.match(await modal.locator('.complaint-finance-block').nth(0).innerText(),/350.?000 Ft/);
+    assert.match(await modal.locator('.complaint-finance-block').nth(1).innerText(),/-54.?010 Ft/);
     await page.keyboard.press('Escape');assert.equal(await modal.evaluate(d=>d.open),false);
     await page.getByRole('button',{name:'Számla ellenőrzésre vár',exact:true}).click();
     await modal.locator('#status-panel-payment').getByRole('link',{name:'Szamla.pdf ↗',exact:true}).waitFor();
