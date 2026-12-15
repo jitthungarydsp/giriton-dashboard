@@ -352,6 +352,14 @@ async function supabaseFetch(env, schema, table, params) {
   return rows;
 }
 
+async function courierIdentityAliases(env) {
+  const service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  if(!service)return [];
+  return supabaseFetch({...env,SUPABASE_READ_KEY:service},PUBLIC_SCHEMA,'courier_identity_alias',{
+    select:'legacy_courier_id,canonical_courier_id,effective_from',order:'legacy_courier_id',limit:5000,
+  });
+}
+
 function settlementWasReset(states) {
   const settlement = states?.settlement || {};
   return key(settlement.status).toLowerCase() !== "done" && (
@@ -745,6 +753,7 @@ async function settlementDashboard(request, env) {
   });
 
   applyCourierComplaintState(couriers,complaintRows,workflowStates);
+  const courierAliases=await courierIdentityAliases(env).catch(()=>[]);
   const totals = couriers.reduce(
     (acc, row) => {
       acc.couriers += 1;
@@ -769,6 +778,7 @@ async function settlementDashboard(request, env) {
     generatedAt: new Date().toISOString(),
     totals,
     couriers,
+    courierAliases,
     discrepancies,
     discrepancyCoverage: discrepancyCoverage[0] || null,
     processMetrics: processMetricRows[0] || null,
@@ -1648,25 +1658,48 @@ function monthlyExcelUsageDetails(routes, includeRouteRows=false) {
 }
 
 async function monthlyExcelRoutes(env, first, courier=null) {
+  const aliases=(await courierIdentityAliases(env)).filter(alias=>alias.effective_from<=first);
+  const canonicalByLegacy=new Map(aliases.map(alias=>[key(alias.legacy_courier_id),key(alias.canonical_courier_id)]));
+  const canonical=id=>canonicalByLegacy.get(key(id))||key(id);
   if(courier){
-    const book=await readHubWorkbookCourier(env,first,courier);
+    const legacyIds=aliases.filter(alias=>key(alias.canonical_courier_id)===key(courier)).map(alias=>key(alias.legacy_courier_id));
+    const books=await Promise.all([courier,...legacyIds].map(id=>readHubWorkbookCourier(env,first,id)));
+    const book=books[0];
     if(!book)return {rows:[],adjustments:[],warnings:[],workbookId:null,sessionId:null,fileName:null,updatedAt:null};
     let routes=book.routes||[];
+    let adjustments=book.adjustments||[];
     const warnings=[...(book.warnings||[])];
     if(book.filtered_archive){
       const fees=monthlyWorkbookUsageFees(book.filtered_archive);
       routes=routes.map(route=>({...route,sourceVehicleUsageFeeHuf:route.sourceVehicleUsageFeeHuf??fees.get(String(route.routeId))?.vehicle??null,
         sourceDeviceFeeHuf:route.sourceDeviceFeeHuf??fees.get(String(route.routeId))?.device??null}));
     }
+    for(const legacy of books.slice(1)){
+      if(!legacy)continue;
+      if(adjustments.length&&(legacy.adjustments||[]).length)throw Error('Az összevont futárhoz mindkét azonosítón van Excel-korrekció; kézi egyeztetés szükséges.');
+      const fees=legacy.filtered_archive?monthlyWorkbookUsageFees(legacy.filtered_archive):new Map();
+      const seen=new Set(routes.map(route=>`${route.warehouse}/${route.day}/${route.routeId}`));
+      for(const row of legacy.routes||[]){
+        const identity=`${row.warehouse}/${row.day}/${row.routeId}`;if(seen.has(identity))continue;seen.add(identity);
+        routes.push({...row,courierId:String(courier),sourceVehicleUsageFeeHuf:row.sourceVehicleUsageFeeHuf??fees.get(String(row.routeId))?.vehicle??null,
+          sourceDeviceFeeHuf:row.sourceDeviceFeeHuf??fees.get(String(row.routeId))?.device??null});
+      }
+      adjustments=adjustments.concat((legacy.adjustments||[]).map(row=>({...row,courierId:String(courier)})));
+    }
     if(routes.some(route=>route.sourceVehicleUsageFeeHuf==null))warnings.push('Hiányzó Excel Vehicle Fee: a járműhasználati díj ellenőrizendő.');
-    return {rows:routes,adjustments:book.adjustments||[],warnings,workbookId:book.id,sessionId:book.session_id,fileName:book.source_file_name,updatedAt:book.created_at};
+    return {rows:routes,adjustments,warnings,workbookId:book.id,sessionId:book.session_id,fileName:book.source_file_name,updatedAt:book.created_at};
   }
   const [book]=await supabaseFetch(env,PUBLIC_SCHEMA,'hub_finance_workbook',{
     settlement_month:'eq.'+first,select:'id,session_id,source_file_name,routes,adjustments,warnings,created_at,HUB_INVOICE_RAW!inner(deleted_at)',
     'HUB_INVOICE_RAW.deleted_at':'is.null',
     order:'created_at.desc,id.desc',limit:1,
   });
-  let routes=(book?.routes||[]).filter(row=>!courier||String(row.courierId)===String(courier));
+  const primaryRoutes=new Set((book?.routes||[]).filter(row=>key(row.courierId)===canonical(row.courierId)).map(row=>`${canonical(row.courierId)}/${row.warehouse}/${row.day}/${row.routeId}`));
+  let routes=(book?.routes||[]).filter(row=>key(row.courierId)===canonical(row.courierId)||!primaryRoutes.has(`${canonical(row.courierId)}/${row.warehouse}/${row.day}/${row.routeId}`)).map(row=>({...row,courierId:canonical(row.courierId)}));
+  const adjustments=(book?.adjustments||[]).map(row=>({...row,courierId:canonical(row.courierId)}));
+  const adjustmentOrigins=new Map();
+  for(const row of book?.adjustments||[]){const original=key(row.courierId),id=canonical(original),origins=adjustmentOrigins.get(id)||new Set();origins.add(original);adjustmentOrigins.set(id,origins);}
+  if([...adjustmentOrigins.values()].some(origins=>origins.size>1))throw Error('Az összevont futárhoz mindkét azonosítón van Excel-korrekció; kézi egyeztetés szükséges.');
   const warnings=[...(book?.warnings||[])];
   if(book&&routes.some(route=>route.sourceVehicleUsageFeeHuf==null||route.sourceDeviceFeeHuf==null)) {
     const [archive]=await supabaseFetch(env,PUBLIC_SCHEMA,'HUB_INVOICE_RAW',{
@@ -1678,7 +1711,7 @@ async function monthlyExcelRoutes(env, first, courier=null) {
       sourceDeviceFeeHuf:route.sourceDeviceFeeHuf??fees.get(String(route.routeId))?.device??null}));
   }
   if(routes.some(route=>route.sourceVehicleUsageFeeHuf==null))warnings.push('Hiányzó Excel Vehicle Fee: a járműhasználati díj ellenőrizendő.');
-  return {rows:routes,adjustments:(book?.adjustments||[]).filter(row=>!courier||String(row.courierId)===String(courier)),warnings,
+  return {rows:routes,adjustments,warnings,
     workbookId:book?.id||null,sessionId:book?.session_id||null,fileName:book?.source_file_name||null,updatedAt:book?.created_at||null};
 }
 
@@ -1692,10 +1725,13 @@ async function readHubWorkbookCourier(env,period,courier){
 }
 
 async function hubFinanceEligibleCouriers(env,month,source){
+  const aliases=(await courierIdentityAliases(env)).filter(alias=>alias.effective_from<=month+'-01');
+  const idsByLegacy=new Map(aliases.map(alias=>[key(alias.legacy_courier_id),key(alias.canonical_courier_id)]));
+  const canonical=id=>idsByLegacy.get(key(id))||key(id);
   if(source==='excel'){
     const book=await readHubWorkbookCourier(env,month+'-01',null);
     if(!book)throw Error('Nincs feltöltött Excel a kiválasztott hónaphoz.');
-    return book.couriers;
+    return [...new Set(book.couriers.map(canonical))];
   }
   const [year,number]=month.split('-').map(Number),first=month+'-01',next=new Date(Date.UTC(year,number,1)).toISOString().slice(0,10);
   const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
@@ -1706,7 +1742,7 @@ async function hubFinanceEligibleCouriers(env,month,source){
     const payload=courier360Json(row.response_json)||{};
     if(Array.isArray(payload.routes)&&payload.routes.some(route=>{const day=key(route.deliveryDate).slice(0,10);return day>=first&&day<next&&/^\d+$/.test(key(route.routeId||route.route_id||route.id));}))ids.add(String(row.courier_id));
   }
-  return [...ids];
+  return [...new Set([...ids].map(canonical))];
 }
 
 function monthlyLoyaltyResult(period, profile, booking, nextCompletedRoutes, routes, rules, hasManual) {
@@ -2412,8 +2448,9 @@ async function courier360Data(request, env, now = new Date(), canManageQuality =
   const eventLog=[...operational.logs,...publicStates.map(row=>({at:row.updated_at,label:row.action_key+' · '+row.status,detail:row.status_note,actor:row.updated_by,source:'Elszámolási folyamat'})),
     ...acceptances.map(row=>({at:row.accepted_at,label:row.action_key+' elfogadása',detail:`Elfogadott összeg: ${row.payable_huf ?? row.tig_final_total_huf ?? '—'} Ft`,actor:row.accepted_by,source:'Elfogadási mentés'}))]
     .sort((a,b)=>key(b.at).localeCompare(key(a.at)));
+  const legacyAliases=(await courierIdentityAliases(env).catch(()=>[])).filter(alias=>key(alias.canonical_courier_id)===courierId);
   return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name||masters[0]?.courier_name||financeSnapshot?.courier_name||hubIdentity?.courier_name||courierId),warehouse:key(profiles[0]?.warehouse_name||masters[0]?.warehouse_code||hubIdentity?.warehouse_code),email:key(profiles[0]?.email)},
-    date,periodStart,generatedAt:now.toISOString(),operational,performancePeriodStart,monthlyPerformance,performanceAdjustments,finance,financeSnapshot:financeSnapshot?{id:financeSnapshot.id,version:financeSnapshot.version,createdAt:financeSnapshot.created_at,items:financeSnapshot.items}:null,
+    date,periodStart,legacyAliases,generatedAt:now.toISOString(),operational,performancePeriodStart,monthlyPerformance,performanceAdjustments,finance,financeSnapshot:financeSnapshot?{id:financeSnapshot.id,version:financeSnapshot.version,createdAt:financeSnapshot.created_at,items:financeSnapshot.items}:null,
     complaints:complaints.filter(row=>key(row.status).toLowerCase()!=='deleted'),complaintNote:complaintNotes[0]||null,
     complaintAssignees:assignees,complaintAssignments:Object.fromEntries(assignments.map(row=>{const value=complaintAssignment(row);return [value?.complaintId,value]}).filter(([id,value])=>id&&value)),
     financeComparison:courier360FinanceComparison(financeSnapshot,previousParent,previousItems),documents,workflowStates,acceptances,closure,processMetric:metrics[0]||null,eventLog,sources,

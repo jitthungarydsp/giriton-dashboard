@@ -24,6 +24,7 @@ const tables = {
 };
 const readTables=[],readCalls=[];
 const context = {hubFinanceRpc:async(env,name,payload)=>name==='hub_loyalty_next_routes'?[{courier_id:1234,completed_routes:1}]:payload.p_rows,key:value=>String(value||'').trim(),money:Number,PUBLIC_SCHEMA:'public',SETTLEMENT_SCHEMA:'settlement',
+  courierIdentityAliases:async()=>[],
   courier360Json:value=>value,jsonResponse:value=>value,loadLatestFinanceSnapshots:async()=>[],
   supabaseFetch:async(env,schema,table,params)=>{readTables.push(table);readCalls.push({table,params});return tables[table]||[];}};
 vm.runInNewContext(source.slice(source.indexOf('function monthlyVehicleFleet'),source.indexOf('async function courier360Statistics')),context);
