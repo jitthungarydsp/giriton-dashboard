@@ -55,7 +55,7 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
       ['delay_bonus', 'Késedelmi díj', row.delayBonusHuf, usage.breakdowns?.delay_bonus || moneyItem('Késési bónusz', detailRow.delayBonusHuf), row.missingDelayBonus],
       ['compliance_bonus', 'Túramegfelelés', row.complianceBonusHuf, usage.breakdowns?.compliance_bonus || moneyItem('Túramegfelelési bónusz', detailRow.complianceBonusHuf), row.missingComplianceBonus],
       ['address_bonus_kifli', month >= '2026-11' ? 'Cím alapú bónusz' : 'Szerződésen kívüli bónusz', row.extraBonusHuf, moneyItem('Excelből feltöltött bónusz', detailRow.extraBonusHuf)],
-      optionalCard('loyalty_bonus','Lojalitás',row.loyaltyBonusHuf),
+      ['loyalty_bonus','Lojalitás',row.loyaltyBonusHuf,[{label:row.loyaltyStatus||'Lojalitási bónusz',note:row.loyaltyDetails?.rate!=null?`${row.loyaltyDetails.count} kör × ${huf(row.loyaltyDetails.rate)} · előfoglalás: ${row.loyaltyDetails.bookings}`:null,amount:row.loyaltyBonusHuf}]],
       ['customer_rating', 'Ügyfélértékelési bónusz', row.customerRatingBonusHuf, moneyItem('Ügyfélértékelési bónusz', detailRow.customerRatingBonusHuf)],
       ['payable','Fizetendő',row.finalAmountHuf,moneyItem('Mentett alapösszeg',detailRow.finalAmountHuf)],
       ['correction_income', 'Korrekció +', row.correctionIncomeHuf || 0, adjustmentItems('correction_income')],
@@ -74,7 +74,7 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
       ['malus', 'Körmalusz', negative(row.malus), adjustmentItems('malus')],
       ['other', 'Egyéb tételek', otherAmount, otherItems],
     ];
-    const total = `${includeTotal ? `<div class="hub-excel-finance-total"><span>Végösszeg</span><strong>${amount(row.finalAmountHuf)}</strong><small>Alapdíj − autóhasználat + bónuszok + borravaló + korrekciók + egyéb tételek − malusz − előleg + ATM-hatás − eszközhasználat. ${(row.manualCardItems||[]).some(item=>item.key==='loyalty_bonus')?'A kézzel hozzáadott lojalitással.':'Lojalitás nélkül.'}</small></div>
+    const total = `${includeTotal ? `<div class="hub-excel-finance-total"><span>Végösszeg</span><strong>${amount(row.finalAmountHuf)}</strong><small>Alapdíj − autóhasználat + bónuszok + borravaló + korrekciók + egyéb tételek − malusz − előleg + ATM-hatás − eszközhasználat. ${esc(row.loyaltyStatus||'Lojalitási adat ellenőrzendő.')}</small></div>
       ` : ''}`;
     const renderCard = ([key,label,value,items,missing,kind='huf']) => {
         const countKeys=['orders','routes','normal_routes','highlighted_routes','express_normal_routes','express_highlighted_routes','reserve_status'];

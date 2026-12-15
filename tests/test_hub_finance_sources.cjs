@@ -17,13 +17,17 @@ const tables = {
   cfg_jitt_delay_bonus_rules:[rule],
   cfg_jitt_compliance_bonus_rules:[{...rule,company_amount_huf:1000,courier_amount_huf:1000}],
   courier_hub_route_statistics:[{warehouse_id:1,courier_id:1234,route_id:11,returned_at:'2026-11-02T18:00:00Z'}],
+  courier_master:[{courier_id:1234,active:true,work_start_date:'2026-01-01'}],
+  hub_loyalty_booking_import:[{courier_id:1234,advance_bookings:24}],
+  cfg_jitt_loyalty_bonus_rules:[{route_type:'normal',calculation_unit:'per_route',valid_from:'2026-01-01',loyalty_months_required:6,previous_normal_routes_min:25,bonus_amount_huf:500,priority:100}],
   courier_settlement_adjustment:[{courier_id:1234,adjustment_type:'atm_deduction',source_key:'hub_monthly_upload:atm:1234',amount_huf:9000}],
 };
 const readTables=[],readCalls=[];
-const context = {hubFinanceRpc:async(env,name,payload)=>payload.p_rows,key:value=>String(value||'').trim(),money:Number,PUBLIC_SCHEMA:'public',SETTLEMENT_SCHEMA:'settlement',
+const context = {hubFinanceRpc:async(env,name,payload)=>name==='hub_loyalty_next_routes'?[{courier_id:1234,completed_routes:1}]:payload.p_rows,key:value=>String(value||'').trim(),money:Number,PUBLIC_SCHEMA:'public',SETTLEMENT_SCHEMA:'settlement',
   courier360Json:value=>value,jsonResponse:value=>value,loadLatestFinanceSnapshots:async()=>[],
   supabaseFetch:async(env,schema,table,params)=>{readTables.push(table);readCalls.push({table,params});return tables[table]||[];}};
 vm.runInNewContext(source.slice(source.indexOf('function monthlyVehicleFleet'),source.indexOf('async function courier360Statistics')),context);
+context.readHubWorkbookCourier=async()=>tables.hub_finance_workbook[0];
 (async()=>{
   const result=await context.monthlyFinancialOverview({},'2026-11',false,'both');
   assert.equal(result.rows.length,2);

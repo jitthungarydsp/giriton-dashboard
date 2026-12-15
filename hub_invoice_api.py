@@ -242,12 +242,19 @@ async def upload_loyalty_bookings(month: str = Form(...), excel_file: UploadFile
         raise HTTPException(422, "Az Excelben többször szerepel ugyanaz a futárazonosító.")
     if not identified:
         raise HTTPException(422, "Nem található azonosítható futár.")
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    known = set()
+    for offset in range(0, len(ids), 200):
+        matches = db.schema("public").table("courier_master").select("courier_id").in_("courier_id", ids[offset:offset + 200]).execute().data or []
+        known.update(str(item["courier_id"]) for item in matches)
+    identified = [row for row in identified if row["courier_id"] in known]
+    if not identified:
+        raise HTTPException(422, "Egyetlen futárazonosító sem található a futártörzsben.")
     entries = [{"period_start": row["period_start"], "courier_id": row["courier_id"],
                 "courier_name": row["courier_name"], "advance_bookings": row["advance_bookings"],
                 "source_filename": filename, "source_row": row["source_row"],
                 "review_status": row["review_status"], "imported_by": actor,
                 "imported_at": datetime.utcnow().isoformat() + "Z"} for row in identified]
-    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     db.schema("settlement").table("hub_loyalty_booking_import").upsert(entries, on_conflict="period_start,courier_id").execute()
     return {"ok": True, "imported": len(entries), "skipped": len(rows)-len(entries)}
 
@@ -267,6 +274,9 @@ def update_parameter(payload: ParameterEdit, actor: str = Depends(hub_admin)):
                 "company_amount_huf", "base_amount_huf", "vehicle_fee_huf",
                 "threshold_min", "threshold_max", "threshold_min_inclusive", "threshold_max_inclusive",
                 "rating_min_percent", "rating_max_percent"}
+    if payload.table == "loyalty":
+        editable |= {"loyalty_months_required", "previous_normal_routes_min", "bonus_amount_huf",
+                     "require_advance_booking", "require_active_relationship"}
     if set(payload.values) - editable:
         raise HTTPException(422, "Nem szerkeszthető paramétermező.")
     merged = {**current, **payload.values}

@@ -1236,17 +1236,17 @@ function hubFinanceSnapshotRows(result){
   return result.rows.map(row=>{
     const values={base:row.baseFeeHuf,vehicle_fee:row.vehicleUsageFeeHuf==null?null:-Math.abs(row.vehicleUsageFeeHuf),
       device_fee:row.deviceFeeHuf==null?null:-Math.abs(row.deviceFeeHuf),tip:row.tipHuf,delay_bonus:row.delayBonusHuf,
-      compliance_bonus:row.complianceBonusHuf,address_bonus_kifli:row.extraBonusHuf,customer_rating:row.customerRatingBonusHuf,
+      compliance_bonus:row.complianceBonusHuf,address_bonus_kifli:row.extraBonusHuf,customer_rating:row.customerRatingBonusHuf,loyalty_bonus:row.loyaltyBonusHuf,
       manual_bonus:row.bonus,manual_malus:-Math.abs(row.malus||0),bonus_malus:(row.bonus||0)-(row.malus||0),
       correction_income:row.correctionIncomeHuf||0,correction_deduction:-Math.abs(row.correctionDeductionHuf||0),
       correction:(row.correctionIncomeHuf||0)-(row.correctionDeductionHuf||0),atm_effect:row.atmEffectHuf,
       salary_advance:row.activeAdvanceHuf==null?null:-Math.abs(row.activeAdvanceHuf),payable:row.finalAmountHuf};
-    const labels={base:'Alapdíj',vehicle_fee:'Autóhasználati díj',device_fee:'Eszközhasználati díj',tip:'Borravaló',delay_bonus:'Késési bónusz',compliance_bonus:'Túramegfelelési bónusz',address_bonus_kifli:'Cím alapú bónusz',customer_rating:'Ügyfélértékelési bónusz',salary_advance:'Fizetéselőleg',payable:'Kifizetendő',atm_effect:'ATM hatás',bonus_malus:'JITT bónusz / malus',manual_bonus:'Körbónusz',manual_malus:'Körmalusz',correction_income:'Korrekció +',correction_deduction:'Korrekció −',correction:'Korrekciók'};
+    const labels={base:'Alapdíj',vehicle_fee:'Autóhasználati díj',device_fee:'Eszközhasználati díj',tip:'Borravaló',delay_bonus:'Késési bónusz',compliance_bonus:'Túramegfelelési bónusz',address_bonus_kifli:'Cím alapú bónusz',customer_rating:'Ügyfélértékelési bónusz',loyalty_bonus:'Lojalitási bónusz',salary_advance:'Fizetéselőleg',payable:'Kifizetendő',atm_effect:'ATM hatás',bonus_malus:'JITT bónusz / malus',manual_bonus:'Körbónusz',manual_malus:'Körmalusz',correction_income:'Korrekció +',correction_deduction:'Korrekció −',correction:'Korrekciók'};
     const counts=row.usageDetails?.counts||{};
     const items=Object.entries(values).filter(([,v])=>v!=null).map(([key,value],i)=>({section:'finance',item_key:key,item_label:labels[key]||key,amount_value:value,amount_kind:'huf',display_order:i}));
     for(const [key,value]of Object.entries({orders:counts.orders,routes:counts.routes??row.total,normal_routes:counts.normal,highlighted_routes:counts.highlighted,
       express_normal_routes:counts.expressNormal,express_highlighted_routes:counts.expressHighlighted}))if(value!=null)items.push({section:'finance',item_key:key,item_label:key,amount_value:value,amount_kind:'count',display_order:items.length});
-    const income=['base','tip','delay_bonus','compliance_bonus','address_bonus_kifli','customer_rating'].reduce((sum,key)=>sum+Number(values[key]||0),0)+(row.bonus||0)+(row.correctionIncomeHuf||0);
+    const income=['base','tip','delay_bonus','compliance_bonus','address_bonus_kifli','customer_rating','loyalty_bonus'].reduce((sum,key)=>sum+Number(values[key]||0),0)+(row.bonus||0)+(row.correctionIncomeHuf||0);
     items.push({section:'finance',item_key:'income',item_label:'Jóváírások',amount_value:income,amount_kind:'huf',display_order:items.length},
       {section:'finance',item_key:'deductions',item_label:'Levonások',amount_value:Number(row.finalAmountHuf||0)-income,amount_kind:'huf',display_order:items.length+1});
     const savedRow={...row};delete savedRow.bonusUpdatedAt;
@@ -1709,6 +1709,65 @@ async function hubFinanceEligibleCouriers(env,month,source){
   return [...ids];
 }
 
+function monthlyLoyaltyResult(period, profile, booking, nextCompletedRoutes, routes, rules, hasManual) {
+  if(hasManual)return {amount:0,status:'Kézi lojalitási tétel'};
+  const completed=routes.filter(route=>route.completed);
+  if(completed.some(route=>!['City','Régió','Expressz'].includes(route.pricingRouteType)))
+    return {amount:null,status:'Hiányzó túratípus'};
+  const normal=completed.filter(route=>['City','Régió'].includes(route.pricingRouteType)).length;
+  if(!normal)return {amount:0,status:'Nincs jogosult kör',count:0};
+  if(nextCompletedRoutes===0)return {amount:0,status:'Nincs teljesített túra a következő hónapban'};
+  if(nextCompletedRoutes==null)return {amount:null,status:'Hiányzik a következő havi túraadat'};
+  if(!booking)return {amount:null,status:'Hiányzik a havi előfoglalás'};
+  if(!Number.isInteger(booking.advance_bookings)||booking.advance_bookings<0)return {amount:null,status:'Hibás előfoglalás'};
+  if(!profile||!/^\d{4}-\d{2}-\d{2}$/.test(profile.work_start_date||''))
+    return {amount:null,status:'Hiányzik a jogviszony vagy a munkakezdés'};
+  if(!rules.length)return {amount:null,status:'Hiányzó lojalitási paraméter'};
+  const [year,month,day]=profile.work_start_date.split('-').map(Number);
+  const [py,pm]=period.split('-').map(Number);
+  const months=(py-year)*12+pm-month-(day>1?1:0);
+  const applicable=rules.filter(rule=>rule.is_active!==false&&!rule.deleted_at&&rule.valid_from<=period&&
+    (!rule.valid_to||rule.valid_to>=period)&&['normal','any'].includes(rule.route_type)&&
+    rule.calculation_unit==='per_route'&&Number(rule.loyalty_months_required)<=months&&
+    Number(rule.previous_normal_routes_min)<=booking.advance_bookings)
+    .sort((a,b)=>Number(b.previous_normal_routes_min)-Number(a.previous_normal_routes_min)||Number(a.priority)-Number(b.priority));
+  if(!applicable.length)return {amount:0,status:'Nem teljesül az előfoglalási sáv',count:normal,bookings:booking.advance_bookings};
+  const rule=applicable[0],rate=Number(rule.bonus_amount_huf);
+  if(rule.require_active_relationship!==false){
+    if(typeof profile.active!=='boolean')return {amount:null,status:'Hiányzik a jogviszony állapota'};
+    if(!profile.active||(profile.work_end_date&&profile.work_end_date<=period))return {amount:0,status:'Nem aktív jogviszony'};
+  }
+  if(rule.require_advance_booking!==false){
+    if(booking.advance_bookings===0)return {amount:0,status:'Nincs havi előfoglalás'};
+  }
+  if(!Number.isFinite(rate)||rate<0)return {amount:null,status:'Hibás lojalitási paraméter'};
+  return {amount:rate*normal,status:'Jogosult',rate,count:normal,bookings:booking.advance_bookings,nextCompletedRoutes};
+}
+
+async function monthlyHubLoyalty(env,first,next,routes,rows,courier) {
+  const filter=courier?{courier_id:'eq.'+courier}:{};
+  const [profiles,bookings,nextRoutes,rules,manual]=await Promise.all([
+    supabaseFetch(env,PUBLIC_SCHEMA,'courier_master',{...filter,select:'courier_id,work_start_date,work_end_date,active',order:'courier_id',limit:3000}),
+    supabaseFetch(env,SETTLEMENT_SCHEMA,'hub_loyalty_booking_import',{...filter,period_start:'eq.'+first,select:'courier_id,advance_bookings',order:'courier_id',limit:3000}),
+    hubFinanceRpc(env,'hub_loyalty_next_routes',{p_period:first,p_courier:courier||null}),
+    supabaseFetch(env,SETTLEMENT_SCHEMA,'cfg_jitt_loyalty_bonus_rules',{is_active:'eq.true',deleted_at:'is.null',valid_from:'lt.'+next,or:`(valid_to.is.null,valid_to.gte.${first})`,order:'priority,id',limit:3000}),
+    supabaseFetch(env,SETTLEMENT_SCHEMA,'hub_finance_card_item',{...filter,card_key:'eq.loyalty_bonus',valid_from:'lt.'+next,valid_to:'gte.'+first,select:'courier_id',limit:30000})
+  ]);
+  if(profiles.length>=3000||bookings.length>=3000||rules.length>=3000||manual.length>=30000)throw Error('A lojalitási adatok lekérdezése nem teljes.');
+  const profileById=new Map(profiles.map(item=>[key(item.courier_id),item]));
+  const bookingById=new Map(bookings.map(item=>[key(item.courier_id),item]));
+  const manualIds=new Set(manual.map(item=>key(item.courier_id)));
+  const nextById=new Map(nextRoutes.map(item=>[key(item.courier_id),Number(item.completed_routes)]));
+  const current=new Map();
+  for(const route of routes){const id=key(route.courierId);if(!current.has(id))current.set(id,[]);current.get(id).push(route);}
+  return rows.map(row=>{
+    const id=key(row.courierId);
+    const loyalty=monthlyLoyaltyResult(first,profileById.get(id),bookingById.get(id),nextById.get(id)??0,current.get(id)||[],rules,manualIds.has(id));
+    return {...row,loyaltyBonusHuf:loyalty.amount,loyaltyStatus:loyalty.status,loyaltyDetails:loyalty,
+      finalAmountHuf:row.finalAmountHuf==null||loyalty.amount==null?null:row.finalAmountHuf+loyalty.amount};
+  });
+}
+
 async function monthlyFinancialOverview(env,month,summary=false,selectedSource='api',courier=null,includeManual=true) {
   const [year,number]=month.split('-').map(Number);
   const first=month+'-01';
@@ -1846,6 +1905,12 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
     ...(selectedSource!=='excel'?(await monthlyFinancialCouriers(source,first,next,routes,'api',[],courier)).map(row=>({...row,source:'API'})):[]),
     ...(excel?(await monthlyFinancialCouriers(source,first,next,excelRows,'excel',excel.adjustments,courier)).map(row=>({...row,source:'Excel'})):[]),
   ]:[...(selectedSource!=='excel'?routes:[]),...excelRows];
+  if(summary&&resultRows.length&&month>='2026-11') {
+    if(selectedSource==='both'){
+      const apiRows=resultRows.filter(row=>row.source==='API'),excelSummary=resultRows.filter(row=>row.source==='Excel');
+      resultRows=[...await monthlyHubLoyalty(source,first,next,routes,apiRows,courier),...await monthlyHubLoyalty(source,first,next,excelRows,excelSummary,courier)];
+    }else resultRows=await monthlyHubLoyalty(source,first,next,selectedSource==='excel'?excelRows:routes,resultRows,courier);
+  }
   if(summary&&includeManual&&resultRows.length)resultRows=await hubFinanceRpc(env,'hub_apply_published_rows',{p_period:first,p_rows:resultRows});
   return jsonResponse({month,updatedAt:selectedSource==='excel'?excel.updatedAt:updatedAt,
     workbookId:excel?.workbookId,excelSessionId:excel?.sessionId,excelFileName:excel?.fileName,warnings:(excel?.warnings||[]).filter(warning=>!priceIndex.hasPlatePricing||!warning.startsWith('Hiányzó Excel Vehicle Fee:')),
