@@ -1513,7 +1513,7 @@ async function saveHubFinancePublication(env,month,source,phase,actor,refresh=fa
   const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/rpc/hub_publish_finance_snapshots',{
     method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,
       'Content-Profile':SETTLEMENT_SCHEMA,'content-type':'application/json'},
-    body:JSON.stringify({p_period:month+'-01',p_source:source,p_phase:phase,p_actor:(refresh?'':'hub-email:')+actor,p_refresh:refresh,p_courier:courier,p_rows:hubFinanceSnapshotRows(result)})});
+    body:JSON.stringify({p_period:month+'-01',p_source:source,p_phase:phase,p_actor:'hub-email:'+actor,p_refresh:refresh,p_courier:courier,p_rows:hubFinanceSnapshotRows(result)})});
   if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||'A snapshotok mentése sikertelen.');}
   return response.json();
 }
@@ -1784,7 +1784,18 @@ async function hubFinanceEligibleCouriers(env,month,source){
   if(source==='excel'){
     const book=await readHubWorkbookCourier(env,month+'-01',null);
     if(!book)throw Error('Nincs feltöltött Excel a kiválasztott hónaphoz.');
-    return [...new Set(book.couriers.map(canonical))];
+    const ids=new Set(book.couriers.map(canonical));
+    if(month==='2026-11'){
+      const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+      const [plans,installments,nextRoutes]=await Promise.all([
+        supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'courier_salary_advance_plan',{status:'eq.open',select:'id,courier_id',limit:30000}),
+        supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'courier_salary_advance_installment',{status:'eq.open',select:'plan_id,amount_huf',limit:30000}),
+        hubFinanceRpc(env,'hub_loyalty_next_routes',{p_period:month+'-01',p_courier:null})]);
+      const outstanding=new Set(installments.filter(row=>money(row.amount_huf)>0).map(row=>key(row.plan_id)));
+      const active=new Set(nextRoutes.filter(row=>Number(row.completed_routes)>0).map(row=>key(row.courier_id)));
+      for(const plan of plans)if(outstanding.has(key(plan.id))&&!active.has(key(plan.courier_id)))ids.add(canonical(plan.courier_id));
+    }
+    return [...ids];
   }
   const [year,number]=month.split('-').map(Number),first=month+'-01',next=new Date(Date.UTC(year,number,1)).toISOString().slice(0,10);
   const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
@@ -2184,12 +2195,16 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
   for(const installment of openInstallments){const id=key(installment.plan_id);outstandingByPlan.set(id,(outstandingByPlan.get(id)||0)+money(installment.amount_huf));}
   const nextCompleted=new Map(nextRoutes.map(item=>[key(item.courier_id),Number(item.completed_routes)||0]));
   for(const advance of plans) {
-    const row=couriers.get(key(advance.courier_id));
+    let row=couriers.get(key(advance.courier_id));
+    const outstanding=outstandingByPlan.get(key(advance.id))||0;
+    const collectAll=first==='2026-11-01'&&advance.status==='open'&&(nextCompleted.get(key(advance.courier_id))||0)===0;
+    if(excelMode&&collectAll&&outstanding>0&&!row){
+      row=person(advance.courier_id,advance.courier_name);
+      Object.assign(row,{baseFeeHuf:0,vehicleUsageFeeHuf:0,netBaseFeeHuf:0,delayBonusHuf:0,complianceBonusHuf:0,tipHuf:0,atmEffectHuf:0,extraBonusHuf:0,deviceFeeHuf:0,expenseOnly:true});
+    }
     if(row){
       row.activeAdvance=true;
       const current=remainingByPlan.get(key(advance.id))||0;
-      const outstanding=outstandingByPlan.get(key(advance.id))||0;
-      const collectAll=first==='2026-11-01'&&advance.status==='open'&&(nextCompleted.get(key(advance.courier_id))||0)===0;
       row.activeAdvanceHuf+=collectAll?outstanding+(completedThisMonthByPlan.get(key(advance.id))||0):current;
     }
   }
