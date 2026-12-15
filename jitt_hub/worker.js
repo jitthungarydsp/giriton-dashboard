@@ -1997,7 +1997,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
   const excelMode=sourceMode==='excel';
   const filter=courier?{courier_id:'eq.'+courier}:{};
   const read=(table,params)=>supabaseFetch(env,SETTLEMENT_SCHEMA,table,{order:'id.asc',limit:30000,...(['courier_settlement_adjustment','courier_salary_advance_plan','courier_salary_advance_request'].includes(table)?filter:{}),...params});
-  const [snapshots,adjustments,plans,requests,ratings,installments,ratingRules]=await Promise.all([
+  const [snapshots,adjustments,plans,requests,ratings,installments,ratingRules,openInstallments,nextRoutes]=await Promise.all([
     loadLatestFinanceSnapshots(env,first,courier),
     read('courier_settlement_adjustment',{select:excelMode?
       'id,courier_id,adjustment_type,amount_huf,effective_date,valid_from,valid_to,source_key,note,created_at,updated_at':
@@ -2005,15 +2005,17 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       is_active:'eq.true',deleted_at:'is.null',and:excelMode?
         `(or(valid_from.lt.${next},and(valid_from.is.null,effective_date.lt.${next})),or(valid_to.is.null,valid_to.gte.${first}))`:
         `(effective_date.gte.${first},effective_date.lt.${next})`}),
-    read('courier_salary_advance_plan',{select:'id,courier_id,courier_name',status:'in.(open,done)'}),
+    read('courier_salary_advance_plan',{select:'id,courier_id,courier_name,status',status:'in.(open,done)'}),
     read('courier_salary_advance_request',{select:'courier_id,courier_name,requested_amount_huf',status:'in.(approved,paid)',plan_id:'is.null'}),
     supabaseFetch(env,PUBLIC_SCHEMA,'bill_jitt_invoice_customer_rating_bonus',{
       ...filter,billing_month:'eq.'+first,select:'source_spreadsheet_id,courier_id,driver_name,average_rating,rating_count,bonus_total_huf',
       order:'imported_at.asc.nullslast,source_spreadsheet_id.asc,source_row_number.asc',limit:10000,
     }).catch(()=>[]),
-    read('courier_salary_advance_installment',{select:'plan_id,amount_huf',status:'in.(open,done)',period_start:'eq.'+first}),
+    read('courier_salary_advance_installment',{select:'plan_id,amount_huf,status',status:'in.(open,done)',period_start:'eq.'+first}),
     read('cfg_jitt_customer_rating_rules',{is_active:'eq.true',deleted_at:'is.null',
       valid_from:'lt.'+next,or:`(valid_to.is.null,valid_to.gte.${first})`,order:'priority.asc,id.asc'}),
+    first==='2026-11-01'?read('courier_salary_advance_installment',{select:'plan_id,amount_huf',status:'eq.open'}):[],
+    first==='2026-11-01'?hubFinanceRpc(env,'hub_loyalty_next_routes',{p_period:first,p_courier:courier||null}):[],
   ]);
   const couriers=new Map();
   const person=(id,name)=>{
@@ -2135,15 +2137,23 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
     }
   }
   const remainingByPlan=new Map();
+  const completedThisMonthByPlan=new Map();
   for(const installment of installments){
     const id=key(installment.plan_id);
     remainingByPlan.set(id,(remainingByPlan.get(id)||0)+money(installment.amount_huf));
+    if(installment.status==='done')completedThisMonthByPlan.set(id,(completedThisMonthByPlan.get(id)||0)+money(installment.amount_huf));
   }
+  const outstandingByPlan=new Map();
+  for(const installment of openInstallments){const id=key(installment.plan_id);outstandingByPlan.set(id,(outstandingByPlan.get(id)||0)+money(installment.amount_huf));}
+  const nextCompleted=new Map(nextRoutes.map(item=>[key(item.courier_id),Number(item.completed_routes)||0]));
   for(const advance of plans) {
     const row=couriers.get(key(advance.courier_id));
     if(row){
       row.activeAdvance=true;
-      row.activeAdvanceHuf+=remainingByPlan.get(key(advance.id))||0;
+      const current=remainingByPlan.get(key(advance.id))||0;
+      const outstanding=outstandingByPlan.get(key(advance.id))||0;
+      const collectAll=first==='2026-11-01'&&advance.status==='open'&&(nextCompleted.get(key(advance.courier_id))||0)===0;
+      row.activeAdvanceHuf+=collectAll?outstanding+(completedThisMonthByPlan.get(key(advance.id))||0):current;
     }
   }
   // An approved request without a repayment plan is not a monthly installment.
