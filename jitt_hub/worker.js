@@ -4970,11 +4970,13 @@ async function hubFetch(request, env, executionContext) {
       if(request.method!=='POST')return jsonResponse({error:'Nem támogatott kérés.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
       if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
-      const data=await request.json().catch(()=>null),courier=String(data?.courier||''),month=String(data?.month||'');
-      if(!/^\d{1,12}$/.test(courier)||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||typeof data?.locked!=='boolean')return jsonResponse({error:'Érvénytelen futár vagy hónap.'},400);
+      const data=await request.json().catch(()=>null),month=String(data?.month||''),ids=Array.isArray(data?.couriers)?data.couriers:[data?.courier];
+      const couriers=[...new Set(ids.map(id=>String(id||'')))];
+      if(!couriers.length||couriers.length>500||couriers.some(id=>!/^\d{1,12}$/.test(id))||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||typeof data?.locked!=='boolean')return jsonResponse({error:'Érvénytelen futárlista vagy hónap.'},400);
       const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/peopleforce_card_statuses');target.searchParams.set('on_conflict','courier_id,document_month,action_key');
-      const result=await fetch(target,{method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-profile':PUBLIC_SCHEMA,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({courier_id:courier,document_month:month+'-01',action_key:'manual_process_hold',status:data.locked?'done':'open',status_note:data.locked?'Adminisztrátor által zárolva.':'Adminisztrátor által feloldva.',updated_by:access.user.username,updated_at:new Date().toISOString()})});
-      return result.ok?jsonResponse({ok:true,locked:data.locked}):jsonResponse({error:'A folyamat zárolását nem sikerült menteni.'},503);
+      const now=new Date().toISOString(),items=couriers.map(courier=>({courier_id:courier,document_month:month+'-01',action_key:'manual_process_hold',status:data.locked?'done':'open',status_note:data.locked?'Adminisztrátor által zárolva.':'Adminisztrátor által feloldva.',updated_by:access.user.username,updated_at:now}));
+      const result=await fetch(target,{method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-profile':PUBLIC_SCHEMA,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(items.length===1?items[0]:items)});
+      return result.ok?jsonResponse({ok:true,locked:data.locked,count:couriers.length}):jsonResponse({error:'A folyamat zárolását nem sikerült menteni.'},503);
     }
     if (url.pathname === '/api/daily-tasks') {
       if (request.method !== 'GET') return jsonResponse({error: 'Csak olvasási kérés támogatott.'}, 405);

@@ -8,6 +8,12 @@ test('Courier status view shows current status, absent settlement and month-spec
  const root={innerHTML:'',replaceChildren(){this.innerHTML='';}};
  ctx.renderDailyCourierStatuses(root,'',null);
  assert.match(filterUi.innerHTML,/Összes futár · 2/);
+ assert.match(filterUi.innerHTML,/A lakatok nem tölthetők be/);
+ ctx.dailyTasksPayload.workflowHolds={rows:[{courier_id:6909,status:'done'}]};
+ ctx.renderDailyCourierStatuses(root,'',null);
+ assert.match(filterUi.innerHTML,/1 zárolva, 1 nyitva/);
+ assert.equal(filterUi.holdGroups.get('').length,2);
+ assert.equal(filterUi.holdGroups.get('Elszámolás elfogadására vár').join(','),'9245');
  assert.match(filterUi.innerHTML,/Elszámolás elfogadására vár · 1/);
  ctx.dailyStatusFilter='Elszámolás elfogadására vár';ctx.renderDailyCourierStatuses(root,'',null);assert(!root.innerHTML.includes('Ádám'));assert.match(root.innerHTML,/Státuszlevél küldése/);
  ctx.dailyStatusFilter='';ctx.renderDailyCourierStatuses(root,'',null);

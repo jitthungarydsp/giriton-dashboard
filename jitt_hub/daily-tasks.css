@@ -164,3 +164,10 @@
     padding: 12px;
   }
 }
+.daily-status-group{display:inline-flex;align-items:stretch;gap:3px}
+.daily-group-hold{padding-inline:9px}
+.daily-hold-loading{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(7,10,20,.68)}
+.daily-hold-loading-panel{display:flex;align-items:center;gap:14px;max-width:min(90vw,480px);padding:22px 26px;border:1px solid #525b77;border-radius:14px;background:#141827;color:#f5f6ff;box-shadow:0 12px 40px #0008}
+.daily-hold-spinner{width:24px;height:24px;flex:none;border:3px solid #8791b4;border-top-color:#a998ff;border-radius:50%;animation:daily-hold-spin .8s linear infinite}
+@keyframes daily-hold-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.daily-hold-spinner{animation:none}}

@@ -17,4 +17,8 @@ test('A workflow hold requires admin access and targets one courier and month',a
   assert.equal(written.courier_id,'7147');assert.equal(written.document_month,'2026-11-01');assert.equal(written.action_key,'manual_process_hold');assert.equal(written.status,'done');
   assert.equal((await worker.fetch(request({...data,locked:false}),env)).status,200);
   assert.equal(written.status,'open');
+  assert.equal((await worker.fetch(request({couriers:['7147','6909','7147'],month:'2026-11',locked:true}),env)).status,200);
+  assert.equal(written.length,2);assert.deepEqual(written.map(row=>row.courier_id),['7147','6909']);
+  assert(written.every(row=>row.status==='done'&&row.document_month==='2026-11-01'));
+  assert.equal((await worker.fetch(request({couriers:['7147','bad'],month:'2026-11',locked:true}),env)).status,400);
 });
