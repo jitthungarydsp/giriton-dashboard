@@ -24,7 +24,7 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
    if(url.startsWith('/api/pwa-finance-source'))return {source:'excel',phase:'hidden'};
    return structuredClone(workbench);
  }`});
- const daily=fs.readFileSync('jitt_hub/daily-tasks.js','utf8');await page.addScriptTag({content:daily.slice(daily.indexOf('function renderDailyCourierStatuses'),daily.indexOf("document.addEventListener('click'",daily.indexOf('function renderDailyCourierStatuses')))});
+ const daily=fs.readFileSync('jitt_hub/daily-tasks.js','utf8');await page.addScriptTag({content:daily.slice(daily.indexOf('const dailyWorkflowGateLabels'),daily.indexOf("document.addEventListener('click'",daily.indexOf('function renderDailyCourierStatuses')))});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/excel-finance-cards.js','utf8')});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/daily-finance-preview.js','utf8')});
  await page.evaluate(()=>renderDailyCourierStatuses(document.querySelector('#roster'),'',null));

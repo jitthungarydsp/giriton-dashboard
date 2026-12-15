@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v333";
+const APP_VERSION = "v334";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -9837,7 +9837,7 @@ if (invoiceCheckForm) invoiceCheckForm.addEventListener("submit", async (event) 
 
 $("#invoice-submit-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (state.workflow?.novemberSettlement && novemberWorkflowHeld(state.workflow)) {
+  if (state.workflow?.novemberSettlement && novemberInvoiceBlocked(state.workflow)) {
     showWorkflowMessage("Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.", true);
     return;
   }
@@ -9882,7 +9882,7 @@ $("#invoice-submit-form").addEventListener("submit", async (event) => {
   try {
     if (state.workflow?.novemberSettlement) {
       const current = await api(`/api/workflow?${workflowQuery()}`);
-      if (novemberWorkflowHeld(current)) {
+      if (novemberInvoiceBlocked(current)) {
         state.workflow = current;
         renderWorkflow();
         showWorkflowMessage("Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.", true);
@@ -9919,7 +9919,7 @@ $("#invoice-submit-form").addEventListener("submit", async (event) => {
   } catch (error) {
     showWorkflowMessage(error.message, true);
   } finally {
-    if (submitButton && !invoiceUploadBlockedByExistingDocument() && !novemberWorkflowHeld(state.workflow)) {
+    if (submitButton && !invoiceUploadBlockedByExistingDocument() && !novemberInvoiceBlocked(state.workflow)) {
       submitButton.disabled = false;
     }
   }

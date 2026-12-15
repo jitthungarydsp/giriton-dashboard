@@ -2856,6 +2856,13 @@ function courier360Payment({courierId,periodStart,profile={},snapshot,paymentSou
     canClose:!closed&&blocking.length===0,blockingReasons:blocking,events,periodStart};
 }
 
+function workflowGateBlocksPayment(rows,courierId,now=Date.now()){
+  return rows.some(row=>{
+    if(String(row.courier_id)===String(courierId))return row.action_key==='manual_process_hold'&&row.status==='done';
+    if(row.courier_id!=='__workflow_gate__'||row.status!=='done')return false;
+    try{const until=JSON.parse(row.status_note||'{}')?.unlockAt;if(!until)return true;const at=Date.parse(until);return !Number.isFinite(at)||now<at;}catch{return true;}
+  });
+}
 async function courier360ClosePayment(request,env,user) {
   if(request.headers.get('origin')!==new URL(request.url).origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
   if(!request.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'JSON kérés szükséges.'},415);
@@ -2866,6 +2873,11 @@ async function courier360ClosePayment(request,env,user) {
   if(!response.ok)return jsonResponse(data,response.status);
   const payment=data.payment;
   if(payment.closed)return jsonResponse({ok:true,alreadyClosed:true});
+  const gateRows=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},PUBLIC_SCHEMA,'peopleforce_card_statuses',{
+    select:'courier_id,action_key,status,status_note',courier_id:`in.(${body.courierId},__workflow_gate__)`,document_month:`eq.${body.month}-01`,
+    action_key:'in.(manual_process_hold,manual_gate_summary,manual_gate_invoice_manage,manual_gate_invoice_upload)',status:'eq.done',limit:4});
+  const blocked=workflowGateBlocksPayment(gateRows,body.courierId);
+  if(blocked)return jsonResponse({error:'A folyamat zárolt, ezért a kifizetés még nem rögzíthető.'},409);
   if(payment.snapshotId!==body.snapshotId)return jsonResponse({error:'A mentett elszámolás megváltozott. Nyisd meg újra a kifizetést.'},409);
   const drafts=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_finance_draft',{courier_id:'eq.'+body.courierId,period_start:'eq.'+body.month+'-01',select:'id',limit:1});
   if(drafts.length)return jsonResponse({error:'Előbb publikáld vagy vesd el a munkapéldány módosításait.'},409);
@@ -3667,7 +3679,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     if (!month) throw new Error('Nincs elérhető elszámolási időszak.');
     return read(`${month}-01`);
   });
-  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses, preparedSnapshots, workflowHolds] = await Promise.allSettled([
+  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses, preparedSnapshots, workflowHolds, workflowGates] = await Promise.allSettled([
     canManageQuality ? dailyWrittenComplaints(sourceEnv, operationalMonth) : null,
     forSettlement(periodStart => supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_complaints', {
       select: 'id,courier_id,courier_name,document_month,document_type,status,created_at',
@@ -3706,6 +3718,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
       return rows;
     }),
     forSettlement(periodStart=>supabaseFetch(sourceEnv,PUBLIC_SCHEMA,'peopleforce_card_statuses',{select:'courier_id,status',document_month:'eq.'+periodStart,action_key:'eq.manual_process_hold',status:'eq.done',limit:10000})),
+    forSettlement(periodStart=>supabaseFetch(sourceEnv,PUBLIC_SCHEMA,'peopleforce_card_statuses',{select:'courier_id,action_key,status,status_note',courier_id:'eq.__workflow_gate__',document_month:'eq.'+periodStart,action_key:'in.(manual_gate_summary,manual_gate_invoice_manage,manual_gate_invoice_upload)',status:'eq.done',limit:3})),
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
   const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
@@ -3727,6 +3740,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     statuses: section(statuses),
     preparedSnapshots: section(preparedSnapshots),
     workflowHolds: section(workflowHolds),
+    workflowGates: section(workflowGates),
   });
 }
 
@@ -4966,6 +4980,29 @@ async function hubFetch(request, env, executionContext) {
       }catch(error){console.error('Hub status email queue failed',error.name);return jsonResponse({error:'Az e-mailek sorba állítása nem sikerült.'},503);}
     }
 
+    if (url.pathname === '/api/month-workflow-gate') {
+      if(request.method!=='POST')return jsonResponse({error:'Nem támogatott kérés.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const data=await request.json().catch(()=>null),month=String(data?.month||''),keys={summary:'manual_gate_summary',invoice_manage:'manual_gate_invoice_manage',invoice_upload:'manual_gate_invoice_upload'};
+      if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||!Object.hasOwn(keys,data?.stage)||typeof data?.locked!=='boolean')return jsonResponse({error:'Érvénytelen hónap vagy folyamatlépés.'},400);
+      let until=null;
+      if(data.locked&&data.unlockAt){
+        if(typeof data.unlockAt!=='string'||!/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(data.unlockAt)||!Number.isFinite(Date.parse(data.unlockAt))||new Date(data.unlockAt).toISOString()!==data.unlockAt||Date.parse(data.unlockAt)<=Date.now())return jsonResponse({error:'A feloldás időpontja legyen a jövőben.'},400);
+        until=data.unlockAt;
+      }
+      if(data.locked){
+        try{
+          const pwaUrl=new URL('/api/health',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
+          if(pwaUrl.protocol!=='https:')return jsonResponse({error:'A PWA ellenőrzéséhez HTTPS-cím szükséges.'},503);
+          const health=await fetch(pwaUrl,{headers:{'cache-control':'no-cache'},signal:AbortSignal.timeout(8000)}),info=health.ok?await health.json():null;
+          if(info?.workflow_gates_version!==1)return jsonResponse({error:'A PWA háttérszolgáltatásán még nincs telepítve az időzített lakat. Próbáld újra a telepítés után.'},503);
+        }catch{return jsonResponse({error:'A PWA lakatkezelése most nem ellenőrizhető; a zárolás nem történt meg.'},503);}
+      }
+      const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/peopleforce_card_statuses');target.searchParams.set('on_conflict','courier_id,document_month,action_key');
+      const result=await fetch(target,{method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-profile':PUBLIC_SCHEMA,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({courier_id:'__workflow_gate__',document_month:month+'-01',action_key:keys[data.stage],status:data.locked?'done':'open',status_note:JSON.stringify({unlockAt:until}),updated_by:access.user.username,updated_at:new Date().toISOString()})});
+      return result.ok?jsonResponse({ok:true,locked:data.locked,unlockAt:until}):jsonResponse({error:'A folyamatlépés lakatját nem sikerült menteni.'},503);
+    }
     if (url.pathname === '/api/courier-workflow-hold') {
       if(request.method!=='POST')return jsonResponse({error:'Nem támogatott kérés.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;

@@ -171,3 +171,7 @@
 .daily-hold-spinner{width:24px;height:24px;flex:none;border:3px solid #8791b4;border-top-color:#a998ff;border-radius:50%;animation:daily-hold-spin .8s linear infinite}
 @keyframes daily-hold-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.daily-hold-spinner{animation:none}}
+.daily-workflow-timeline{padding:16px;margin-bottom:16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.daily-workflow-timeline h3{margin:0 0 6px}.daily-workflow-timeline p{margin:0 0 12px;color:var(--muted)}
+.daily-gate-steps{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.daily-gate-steps strong{white-space:nowrap}.daily-gate-button{min-width:52px}
+.daily-gate-dialog form{display:grid;gap:12px}.daily-gate-dialog input{display:block;margin-top:8px;max-width:100%}

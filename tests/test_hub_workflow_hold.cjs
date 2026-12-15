@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const {webcrypto}=require('node:crypto');
 test('A workflow hold requires admin access and targets one courier and month',async()=>{
-  const c={URL,Request,Response,FormData,File,TextEncoder,TextDecoder,Intl,Date,atob,btoa,crypto:webcrypto,console};
+  const c={URL,Request,Response,FormData,File,TextEncoder,TextDecoder,Intl,Date,AbortSignal,atob,btoa,crypto:webcrypto,console};
   vm.createContext(c);vm.runInContext(fs.readFileSync('jitt_hub/worker.js','utf8').replace('export default','const worker='),c);
   const worker=vm.runInContext('worker',c),env={SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'secret'};
   const request=(data,origin='https://hub.test')=>new Request('https://hub.test/api/courier-workflow-hold',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(data)});
@@ -12,7 +12,7 @@ test('A workflow hold requires admin access and targets one courier and month',a
   assert.equal((await worker.fetch(request(data,'https://evil.test'),env)).status,403);
   assert.equal((await worker.fetch(request({...data,courier:'invalid'}),env)).status,400);
   let written;
-  c.fetch=async(url,options)=>{written=JSON.parse(options.body);return new Response(null,{status:201});};
+  c.fetch=async(url,options)=>{if(String(url).includes('/api/health'))return new Response(JSON.stringify({workflow_gates_version:1}),{status:200,headers:{'content-type':'application/json'}});written=JSON.parse(options.body);return new Response(null,{status:201});};
   assert.equal((await worker.fetch(request(data),env)).status,200);
   assert.equal(written.courier_id,'7147');assert.equal(written.document_month,'2026-11-01');assert.equal(written.action_key,'manual_process_hold');assert.equal(written.status,'done');
   assert.equal((await worker.fetch(request({...data,locked:false}),env)).status,200);
@@ -21,4 +21,16 @@ test('A workflow hold requires admin access and targets one courier and month',a
   assert.equal(written.length,2);assert.deepEqual(written.map(row=>row.courier_id),['7147','6909']);
   assert(written.every(row=>row.status==='done'&&row.document_month==='2026-11-01'));
   assert.equal((await worker.fetch(request({couriers:['7147','bad'],month:'2026-11',locked:true}),env)).status,400);
+  const gateRequest=(body,origin='https://hub.test')=>new Request('https://hub.test/api/month-workflow-gate',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+  const future=new Date(Date.now()+3600000).toISOString();
+  assert.equal((await worker.fetch(gateRequest({month:'2026-11',stage:'invoice_upload',locked:true,unlockAt:future}),env)).status,200);
+  assert.equal(written.courier_id,'__workflow_gate__');assert.equal(written.action_key,'manual_gate_invoice_upload');assert.equal(JSON.parse(written.status_note).unlockAt,future);
+  assert.equal((await worker.fetch(gateRequest({month:'2026-11',stage:'invoice_upload',locked:true,unlockAt:'2020-01-01T00:00:00.000Z'}),env)).status,400);
+  c.fetch=async()=>new Response(JSON.stringify({status:'ok'}),{status:200,headers:{'content-type':'application/json'}});
+  assert.equal((await worker.fetch(gateRequest({month:'2026-11',stage:'invoice_upload',locked:true}),env)).status,503);
+  const paymentBlocked=vm.runInContext('workflowGateBlocksPayment',c);
+  const gate={courier_id:'__workflow_gate__',action_key:'manual_gate_summary',status:'done',status_note:JSON.stringify({unlockAt:'2026-12-15T23:00:00.000Z'})};
+  assert.equal(paymentBlocked([gate],'7147',Date.parse('2026-12-15T22:59:59Z')),true);
+  assert.equal(paymentBlocked([gate],'7147',Date.parse('2026-12-15T23:00:00Z')),false);
+  assert.equal(paymentBlocked([{courier_id:'6909',action_key:'manual_process_hold',status:'done'}],'7147'),false);
 });

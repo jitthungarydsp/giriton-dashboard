@@ -33,6 +33,7 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
    'upload_invoice_for_admin':AsyncMock(return_value={'ok':True,'stored':True,'document':{'file_content_base64':'PRIVATE'}})}
   self.api['workflow_tig_pdf_for_user']=Mock(return_value=b'PDF-response')
   self.api['read_settlement_quality_details']=Mock(return_value={'groups':[]})
+  self.api['require_courier_workflow_unlocked']=Mock()
  def envelope(self,action,**kw):
   return {'role':'admin','actor':'Hub admin','expires':time.time()+60,'data':{'courierId':'6909','month':'2026-11','snapshotId':'saved-snapshot','action':action,**kw}}
  async def test_november_reset_uses_current_snapshot_and_requires_reason(self):
@@ -104,6 +105,11 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
   result=await execute_workflow(self.envelope('inspect_invoice'),None,self.api)
   self.assertTrue(result['validation']['ok'])
   self.assertEqual(self.api['recheck_monthly_invoice_for_admin'].call_args.kwargs,{'preview_only':True})
+ async def test_locked_gate_prevents_admin_invoice_approval(self):
+  self.api['require_courier_workflow_unlocked'].side_effect=HTTPException(409,'Zárolva')
+  with self.assertRaises(HTTPException):
+   await execute_workflow(self.envelope('approve_invoice',documentId='doc',note='Ellenőrizve'),None,self.api)
+  self.api['require_courier_workflow_unlocked'].assert_called_once_with({'courierId':'6909'},date(2026,11,1),'invoice_upload')
  async def test_november_rejection_reopens_upload_and_records_reason(self):
   self.api['workflow_done'].side_effect=lambda states,step: step=='invoice_submit'
   save=Mock()

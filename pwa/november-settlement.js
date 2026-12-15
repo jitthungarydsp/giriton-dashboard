@@ -72,18 +72,34 @@ function novemberGroup(workflow, expense) {
 function novemberWorkflowHeld(workflow) {
   return Boolean(workflow?.workflowHeld || workflow?.states?.manual_process_hold?.status === 'done');
 }
+function novemberSummaryBlocked(workflow) {
+  return novemberWorkflowHeld(workflow) || Boolean(workflow?.workflowGates?.summary?.locked);
+}
+function novemberInvoiceBlocked(workflow) {
+  return novemberSummaryBlocked(workflow) || Boolean(workflow?.workflowGates?.invoice_manage?.locked || workflow?.workflowGates?.invoice_upload?.locked);
+}
+let novemberGateRefreshTimer;
+function scheduleNovemberGateRefresh(workflow) {
+  clearTimeout(novemberGateRefreshTimer);
+  const times=Object.values(workflow?.workflowGates||{}).filter(gate=>gate?.locked&&gate.unlockAt).map(gate=>Date.parse(gate.unlockAt)).filter(Number.isFinite);
+  if(!times.length)return;
+  const delay=Math.max(15000,Math.min(2147483647,Math.min(...times)-Date.now()+500));
+  novemberGateRefreshTimer=setTimeout(()=>{if(typeof loadWorkflow==='function')loadWorkflow({background:true}).catch(()=>{});},delay);
+}
 function renderNovemberSettlement(workflow) {
+  scheduleNovemberGateRefresh(workflow);
   const config = workflow.novemberSettlement;
   const preview = Boolean(workflow.viewerReadOnly);
-  const held = novemberWorkflowHeld(workflow);
+  const held = novemberSummaryBlocked(workflow);
+  const invoiceHeld = novemberInvoiceBlocked(workflow);
   const ready = config.available && config.accepted;
   const paid = workflow.states?.invoice_payment?.status === "done";
   const payment = paid || config.paymentReady;
   const skip = workflow.efoInvoiceSkip || workflow.manualInvoiceSkip;
   const steps = [
     ["Teljesítés-összesítő", ready, !ready && config.available],
-    ["Számlakezelés", ready && payment, ready && !payment],
-    ["Kifizetés", paid, ready && payment && !paid],
+    ["Számlakezelés", ready && payment, !invoiceHeld && ready && !payment],
+    ["Kifizetés", paid, !invoiceHeld && ready && payment && !paid],
   ];
   $("#workflow-steps").innerHTML = steps.map(([title, done, active], index) => {
     const content = `<span class="workflow-step-index">${done ? "✓" : index+1}</span><span><strong>${title}</strong><small>${done ? "Kész" : active ? "Aktív" : "Zárolva"}</small></span>`;
@@ -110,7 +126,7 @@ function renderNovemberSettlement(workflow) {
 
   $("#november-invoices").hidden = !ready && !preview;
   $("#november-payment").hidden = (!ready || !payment) && !preview;
-  $("#november-payment").innerHTML = `<h3>Kifizetés</h3><p role="status">${paid ? "A kifizetés lezárult." : "Kifizetésre vár."}</p>`;
+  $("#november-payment").innerHTML = `<h3>Kifizetés</h3><p role="status">${paid ? "A kifizetés lezárult." : invoiceHeld ? "A folyamatot az adminisztrátor átmenetileg zárolta." : "Kifizetésre vár."}</p>`;
 
   const guide = $("#november-invoice-guide");
   const tig = workflow.tigBreakdown;
@@ -123,7 +139,7 @@ function renderNovemberSettlement(workflow) {
   if (form.parentElement.id !== "november-invoice-form-slot") $("#november-invoice-form-slot").append(form);
   form.classList.add("november-invoice-form");
   form.hidden = skip || (!preview && (!ready || !config.canAccept || !["empty", "retry"].includes(config.invoiceState)));
-  for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden || preview || held;
+  for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden || preview || invoiceHeld;
   renderInvoiceRequirements(form.hidden || preview);
   $("#gross-amount").placeholder = "";
   $("#invoice-submit-file-label").textContent = "Számlafájl feltöltése";
@@ -133,7 +149,7 @@ function renderNovemberSettlement(workflow) {
   status.dataset.tone = config.invoiceState;
   const labels = {empty:"Feltöltésre vár", retry:"Javítás szükséges", pending:"A számla feltöltése sikeres. Jóváhagyás szükséges.", failed:"A számla ellenőrzése hibát talált. Admin döntésére vár.", approved:"Sikeres számlaellenőrzés"};
   status.textContent = skip ? "A futár számlája nem szükséges." : labels[config.invoiceState] || labels.empty;
-  if(held) status.textContent = "Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.";
+  if(invoiceHeld) status.textContent = "A számlafeltöltést az adminisztrátor átmenetileg zárolta.";
   const incomeDocs = workflow.documents?.invoice || [];
   const existingDocs = $("#november-income-documents");
   existingDocs.innerHTML = incomeDocs.length ? documentList(incomeDocs) : "";

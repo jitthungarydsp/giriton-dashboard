@@ -391,10 +391,53 @@ function dailyHoldLoading(message){
   const text=document.createElement('strong');text.textContent=message;
   panel.append(spinner,text);overlay.append(panel);document.body.append(overlay);return overlay;
 }
+const dailyWorkflowGateLabels={summary:'Teljesítés-összesítő',invoice_manage:'Számlakezelés',invoice_upload:'Számlafeltöltés'};
+const dailyWorkflowGateActions={summary:'manual_gate_summary',invoice_manage:'manual_gate_invoice_manage',invoice_upload:'manual_gate_invoice_upload'};
+function dailyWorkflowGate(row){
+  if(!row||row.status!=='done')return {locked:false,unlockAt:null};
+  try{const note=JSON.parse(row.status_note||'{}'),until=note?.unlockAt||null;if(until&&!Number.isFinite(Date.parse(until)))return {locked:true,unlockAt:null};if(until&&Date.parse(until)<=Date.now())return {locked:false,unlockAt:null};return {locked:true,unlockAt:until};}
+  catch{return {locked:true,unlockAt:null};}
+}
+function dailyBudapestInput(value){
+  if(!value)return '';
+  return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value)).replace(' ','T');
+}
+function dailyBudapestToUtc(value){
+  const m=/^(20\d{2})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);if(!m)throw Error('Érvényes dátum és idő szükséges.');
+  const target=Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]);let guess=target;
+  for(let i=0;i<3;i++){const local=dailyBudapestInput(new Date(guess).toISOString()),parts=/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)$/.exec(local);if(!parts)throw Error('Az időpont nem értelmezhető.');const delta=target-Date.UTC(+parts[1],+parts[2]-1,+parts[3],+parts[4],+parts[5]);guess+=delta;if(!delta)break;}
+  if(dailyBudapestInput(new Date(guess).toISOString())!==value)throw Error('Ez az időpont Budapesten nem létezik; válassz másikat.');
+  if([guess-3600000,guess+3600000].some(candidate=>dailyBudapestInput(new Date(candidate).toISOString())===value))throw Error('Ez az időpont az óraátállítás miatt kétszer fordul elő; válassz egyértelmű időpontot.');
+  return new Date(guess).toISOString();
+}
+let dailyGateRefreshTimer;
+function renderDailyWorkflowTimeline(payload){
+  const root=document.querySelector('#daily-workflow-timeline');if(!root)return;
+  const rows=payload.workflowGates?.rows,known=Array.isArray(rows);
+  clearTimeout(dailyGateRefreshTimer);
+  const times=(rows||[]).map(dailyWorkflowGate).filter(gate=>gate.locked&&gate.unlockAt).map(gate=>Date.parse(gate.unlockAt)).filter(Number.isFinite);
+  if(times.length)dailyGateRefreshTimer=setTimeout(()=>{if(dailyTasksPayload===payload)renderDailyWorkflowTimeline(payload);},Math.max(1000,Math.min(2147483647,Math.min(...times)-Date.now()+500)));
+  root.innerHTML=`<h3>Elszámolási folyamat · ${esc(payload.settlementMonth||'')}</h3><p>A lakatok a kiválasztott hónap összes futárára érvényesek, az előrébb tartókra is.</p><div class="daily-gate-steps"><strong>0</strong>${Object.entries(dailyWorkflowGateLabels).map(([stage,label])=>{const state=dailyWorkflowGate(known?rows.find(row=>row.action_key===dailyWorkflowGateActions[stage]):null);const text=!known?'Nem elérhető':state.locked?'Zárolva':'Nyitva';return `<button type="button" class="c360-button daily-gate-button" data-daily-workflow-gate="${stage}" ${known?'':'disabled'} title="${text}" aria-label="${esc(label)}: ${text}">${!known?'?':state.locked?'🔒':'🟢🔓'}</button><strong>${esc(label)}</strong>`;}).join('')}</div>${known?'':'<p role="alert">Az idővonal lakatállapota nem tölthető be.</p>'}`;
+}
+function dailyOpenWorkflowGate(stage){
+  const month=dailyTasksPayload?.settlementMonth,rows=dailyTasksPayload?.workflowGates?.rows,label=dailyWorkflowGateLabels[stage];
+  if(!month||!label||!Array.isArray(rows))return;
+  const state=dailyWorkflowGate(rows.find(row=>row.action_key===dailyWorkflowGateActions[stage]));
+  const dialog=document.createElement('dialog');dialog.className='c360-profile-dialog daily-gate-dialog';
+  dialog.innerHTML=`<header><h2>${esc(label)} · folyamatlakat</h2><button type="button" class="c360-button" data-gate-close>Bezárás</button></header><p>${esc(month)} · A beállítás a hónap minden futárára vonatkozik, azokra is, akik már előrébb tartanak.</p><form><p>Jelenlegi állapot: <strong>${state.locked?'Zárolva':'Nyitva'}</strong>${state.unlockAt?' · feloldás: '+esc(dailyBudapestInput(state.unlockAt).replace('T',' ')):''}</p><label>Automatikus feloldás (budapesti idő szerint, opcionális)<input type="datetime-local" name="unlockAt" value="${esc(state.unlockAt?dailyBudapestInput(state.unlockAt):'')}"></label><p>Ha nem adsz meg időpontot, kézi feloldásig marad zárolva.</p><p role="status" data-gate-result></p><button class="c360-button" type="submit" name="action" value="lock">${state.locked?'Zárolás és időpont mentése':'Zárolás'}</button> ${state.locked?'<button class="c360-button" type="submit" name="action" value="unlock">Feloldás</button>':''}</form>`;
+  document.body.append(dialog);dialog.querySelector('[data-gate-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+  dialog.querySelector('form').onsubmit=async event=>{event.preventDefault();const button=event.submitter,locked=button?.value==='lock',status=dialog.querySelector('[data-gate-result]'),controls=[...dialog.querySelectorAll('button,input')];
+    let unlockAt=null;try{const input=dialog.querySelector('[name=unlockAt]').value;if(locked&&input)unlockAt=dailyBudapestToUtc(input);}catch(error){status.textContent=error.message;return;}
+    controls.forEach(item=>item.disabled=true);status.textContent='Mentés folyamatban…';
+    try{await api('/api/month-workflow-gate',{method:'POST',body:JSON.stringify({month,stage,locked,unlockAt})});dialog.close();const loading=dailyHoldLoading('A folyamatlakatok frissítése…');try{await loadDailyTasks();}finally{loading.remove();}}
+    catch(error){status.textContent=error.message;controls.forEach(item=>item.disabled=false);}
+  };
+}
 function renderDailyCourierStatuses(root,query,hubId){
   if(!dailyTasksPayload){root.replaceChildren();return;}
   const section=dailyTasksPayload.statuses;
-  if(!section?.rows){root.innerHTML=`<p>${esc(section?.error||'A státuszadatok nem tölthetők be.')}</p>`;return;}
+  if(!section?.rows){const timeline=document.querySelector('#daily-workflow-timeline');if(timeline)timeline.innerHTML='<p role="alert">Az idővonal nem tölthető be.</p>';root.innerHTML=`<p>${esc(section?.error||'A státuszadatok nem tölthetők be.')}</p>`;return;}
+  renderDailyWorkflowTimeline(dailyTasksPayload);
   const statuses=new Map(section.rows.map(row=>[String(row.courier_id),row]));
   const holdRows=dailyTasksPayload.workflowHolds?.rows;
   const holds=new Set((holdRows||[]).map(row=>String(row.courier_id)));
@@ -432,6 +475,7 @@ function renderDailyCourierStatuses(root,query,hubId){
   }).join('')}</tbody></table></div>`:`<p>${esc(query?'Nincs találat a keresésre.':'Nincs futár a kiválasztott hónaphoz.')}</p>`);
 }
 document.addEventListener('click',async event=>{
+  const gate=event.target.closest('[data-daily-workflow-gate]');if(gate){dailyOpenWorkflowGate(gate.dataset.dailyWorkflowGate);return;}
   const group=event.target.closest('[data-daily-group-hold]');
   if(group){
     const buttons=document.querySelector('#daily-status-counts'),ids=buttons?.holdGroups?.get(group.dataset.dailyGroupHold),month=dailyTasksPayload?.settlementMonth;

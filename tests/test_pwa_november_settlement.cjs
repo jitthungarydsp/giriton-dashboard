@@ -85,6 +85,14 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     assert(await page.locator('#november-summary').isHidden());
     assert.equal((await page.evaluate(() => requests.at(-1).payload.snapshotId)), 's1');
     assert(await page.locator('#invoice-submit-form').isVisible());
+    await page.evaluate(() => { state.workflow.workflowGates = {summary:{locked:false},invoice_manage:{locked:false},invoice_upload:{locked:true}}; renderWorkflow(); });
+    assert(await page.locator('#invoice-submit-form').isVisible());
+    assert(await page.locator('#invoice-submit-form button[type="submit"]').isDisabled());
+    await page.evaluate(() => { state.workflow.workflowGates.invoice_upload.locked = false; renderWorkflow(); });
+    assert(await page.locator('#invoice-submit-form button[type="submit"]').isEnabled());
+    await page.evaluate(() => { state.workflow.workflowGates.summary.locked = true; renderWorkflow(); });
+    assert(await page.locator('#invoice-submit-form button[type="submit"]').isDisabled());
+    await page.evaluate(() => { state.workflow.workflowGates.summary.locked = false; renderWorkflow(); });
     await page.evaluate(() => { state.workflow.workflowHeld = true; renderWorkflow(); });
     assert(await page.locator('#invoice-number').isDisabled());
     assert(await page.locator('#invoice-submit-form button[type="submit"]').isDisabled());

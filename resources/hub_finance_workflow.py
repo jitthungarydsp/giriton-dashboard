@@ -60,6 +60,8 @@ async def execute_workflow(envelope,invoice_file,api):
     closures=api['supabase_rest']('GET','courier_monthly_closure',schema='settlement',params={'period_start':f'eq.{month.isoformat()}','courier_id':f'eq.{courier}','status':'eq.done','select':'courier_id','limit':'1'})
     if closures or api['workflow_done'](states,'invoice_payment'):
         raise HTTPException(409,'Lezárt kifizetés nem módosítható.')
+    if action in {'approve_invoice', 'upload_invoice'}:
+        api['require_courier_workflow_unlocked'](view, month, 'invoice_upload')
     if action=='reset_summary':
         reason = str(data.get('note') or '').strip()
         if month.isoformat() != '2026-11-01' or not reason or len(reason) > 1000:

@@ -73,6 +73,7 @@ from resources.security import hash_password, verify_password
 from resources.users import generate_password
 from resources.settlement_pdf import build_tig_breakdown, build_tig_pdf
 from resources.november_invoice_example import november_income_invoice
+from resources.workflow_gates import active_workflow_gates, GLOBAL_GATE_COURIER
 from resources.settlement_workflow_status import settlement_dashboard_status
 
 try:
@@ -10825,14 +10826,19 @@ def require_workflow_month_allowed(user: dict[str, Any], month: date, *, preview
         )
 
 
-def require_courier_workflow_unlocked(user: dict[str, Any], month: date) -> None:
+def require_courier_workflow_unlocked(user: dict[str, Any], month: date, stage: str | None = None) -> None:
     courier_id, _ = courier_identity(user)
     rows = supabase_rest("GET", "peopleforce_card_statuses", params={
-        "select": "status", "courier_id": f"eq.{courier_id}",
+        "select": "courier_id,action_key,status,status_note", "courier_id": f"in.({courier_id},{GLOBAL_GATE_COURIER})",
         "document_month": f"eq.{month.isoformat()}",
-        "action_key": "eq.manual_process_hold", "status": "eq.done", "limit": "1",
+        "action_key": "in.(manual_process_hold,manual_gate_summary,manual_gate_invoice_manage,manual_gate_invoice_upload)", "status": "eq.done", "limit": "4",
     }, timeout=30)
-    if rows:
+    gates = active_workflow_gates([row for row in rows if row.get("courier_id") == GLOBAL_GATE_COURIER])
+    legacy = any(str(row.get("courier_id")) == courier_id and row.get("action_key") == "manual_process_hold" for row in rows)
+    blocked = bool(stage and (gates.get(stage) or {}).get("locked"))
+    if stage == "invoice_upload":
+        blocked = blocked or gates['invoice_manage']['locked'] or gates['summary']['locked']
+    if legacy or blocked:
         raise HTTPException(status_code=409, detail="Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.")
 
 
@@ -18976,6 +18982,13 @@ def build_workflow(
     kp_invoice_process = is_kp_invoice_process(process_id)
     documents, status_rows, complaints = read_workflow_rows(user, month)
     states = status_map(status_rows, process_id)
+    month_gates = active_workflow_gates(supabase_rest("GET", "peopleforce_card_statuses", params={
+        "select": "action_key,status,status_note", "courier_id": f"eq.{GLOBAL_GATE_COURIER}",
+        "document_month": f"eq.{month.isoformat()}",
+        "action_key": "in.(manual_gate_summary,manual_gate_invoice_manage,manual_gate_invoice_upload)",
+        "status": "eq.done", "limit": "3",
+    }, timeout=30))
+    individual_hold = any(row.get("action_key") == "manual_process_hold" and row.get("status") == "done" for row in status_rows)
     process_ids: set[str] = {""}
     for row in status_rows:
         process_ids.add(process_id_from_action_key(str(row.get("action_key") or "")))
@@ -19127,7 +19140,7 @@ def build_workflow(
     efo_invoice_skip = not process_id and settlement_done and courier_has_efo_assignment(user, month)
     manual_invoice_skip = not process_id and manual_invoice_skip_enabled(states)
     invoice_skip = manual_invoice_skip or efo_invoice_skip
-    if invoice_skip and not preview_read_only:
+    if invoice_skip and not preview_read_only and not individual_hold and not any(gate['locked'] for gate in month_gates.values()):
         sync_invoice_skip_progress(
             user,
             month,
@@ -19354,9 +19367,16 @@ def build_workflow(
             "invoiceState": invoice_state, "invoiceNote": check_note,
             "paymentReady": accepted and bool(expenses) and (invoice_skip or invoice_approved),
         }
+    if not preview_read_only:
+        summary_blocked = individual_hold or month_gates['summary']['locked']
+        invoice_blocked = summary_blocked or month_gates['invoice_manage']['locked'] or month_gates['invoice_upload']['locked']
+        for step in steps:
+            if (summary_blocked and step.get('key') in {'settlement', 'tig'}) or (invoice_blocked and step.get('key') in {'invoice_submit', 'invoice_check', 'invoice_payment'}):
+                step['locked'] = True
     return {
         "novemberSettlement": november_flow,
-        "workflowHeld": any(row.get("action_key") == "manual_process_hold" and row.get("status") == "done" for row in status_rows),
+        "workflowHeld": individual_hold,
+        "workflowGates": month_gates,
         "month": month.strftime("%Y-%m"),
         "process": process_id,
         "processLabel": workflow_process_label(process_id),
@@ -25240,6 +25260,8 @@ def change_dashboard_status_for_admin(payload: DashboardStatusChangeRequest,user
         raise HTTPException(status_code=422, detail="Válassz futárt és add meg a módosítás megjegyzését.")
     if target not in {"settlement_wait", "tig_wait", "tig_accept", "invoice_upload", "invoice_check", "payment_wait"}:
         raise HTTPException(status_code=422, detail="Ismeretlen célstátusz. A kifizetést a Kifizetés fülön zárd le.")
+    if target != "settlement_wait":
+        require_courier_workflow_unlocked({"courierId": courier_id}, month, "summary" if target in {"tig_wait", "tig_accept"} else "invoice_upload")
     if courier_has_efo_assignment({"courierId": courier_id, "username": courier_id}, month):
         raise HTTPException(status_code=409, detail="EFO folyamatnál a státuszt a futár részletes folyamatnézetében kezeld.")
     result = supabase_rest("POST", "rpc/pwa_change_monthly_status", schema="settlement",
@@ -25517,6 +25539,7 @@ def admin_close_monthly_payment(
     payment = build_admin_monthly_payment(courier_id, month)
     if payment["closed"]:
         return {"ok": True, "alreadyClosed": True, "payment": payment}
+    require_courier_workflow_unlocked({"courierId": courier_id}, month, "invoice_upload")
     if payment["snapshotId"] != payload.snapshotId:
         raise HTTPException(status_code=409, detail="A mentett elszámolás megváltozott. Frissítsd a Kifizetés fület.")
     if not payment["canClose"]:
@@ -26552,7 +26575,7 @@ def accept_workflow_document(
     user = require_user(giriton_pwa_session)
     month = parse_month(payload.month)
     require_workflow_month_allowed(user, month)
-    require_courier_workflow_unlocked(user, month)
+    require_courier_workflow_unlocked(user, month, "summary")
     process_id = normalize_process_id(payload.process)
     visibility_mode = normalize_mobile_visibility_mode(
         read_mobile_settlement_period_config(month).get("visibility_mode")
@@ -26720,6 +26743,7 @@ def admin_complete_workflow_action(
     allowed_actions = {"settlement", "tig", "invoice_submit", "invoice_check", "invoice_payment", "all"}
     if clean_action not in allowed_actions:
         raise HTTPException(status_code=404, detail="Ismeretlen admin művelet.")
+    require_courier_workflow_unlocked(view_user, month, "summary" if clean_action in {"settlement", "tig"} else "invoice_upload")
 
     actor = str(admin_user.get("username") or "admin").strip() or "admin"
     extra_note = clean_text(payload.note, limit=300)
@@ -27162,7 +27186,7 @@ async def check_invoice(
     user = require_user(giriton_pwa_session)
     month_value = parse_month(month)
     require_workflow_month_allowed(user, month_value)
-    require_courier_workflow_unlocked(user, month_value)
+    require_courier_workflow_unlocked(user, month_value, "invoice_upload")
     process_id = normalize_process_id(process)
     require_prerequisite(user, month_value, "invoice_check", process_id)
     content = await invoice_file.read(MAX_INVOICE_BYTES + 1)
@@ -27233,7 +27257,7 @@ async def submit_invoice(
     user = require_user(giriton_pwa_session)
     month_value = parse_month(month)
     require_workflow_month_allowed(user, month_value)
-    require_courier_workflow_unlocked(user, month_value)
+    require_courier_workflow_unlocked(user, month_value, "invoice_upload")
     process_id = normalize_process_id(process)
     november = november_courier_settlement(month_value, process_id)
     require_prerequisite(user, month_value, "invoice_submit", process_id)
@@ -28121,7 +28145,7 @@ async def create_atm_payment(
 @app.get("/api/health")
 def health():
     ready = getattr(app.state, "invoice_notification_ready", None)
-    return {"status": "ok", "invoice_notifications": "ready" if ready and ready.is_set() else "starting"}
+    return {"status": "ok", "invoice_notifications": "ready" if ready and ready.is_set() else "starting", "workflow_gates_version": 1}
 
 
 app.mount("/assets", StaticFiles(directory=PWA_ROOT), name="pwa-assets")
