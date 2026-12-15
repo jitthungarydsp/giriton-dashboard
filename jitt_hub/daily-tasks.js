@@ -152,10 +152,12 @@ function dailyTaskRow(row, index, group = dailyTaskGroup) {
       : '';
   const affected = isQuality ? (row.affected_items || []).map(item => [item.date,
     item.routeId ? `Túra #${item.routeId}` : item.label].filter(Boolean).join(' · ')).filter(Boolean) : [];
+  const pinned=group==='settlement'&&hasCourier&&row.id&&row.document_month;
+  const pinButton=pinned?`<button type="button" class="c360-button" data-daily-pin-row="${index}" data-daily-pin-courier="${esc(id)}" aria-pressed="${c360PinnedCouriers.has(id)}">${c360PinnedCouriers.has(id)?'Kitűzve alul':'Kitűzés alulra'}</button>`:'';
   return `<li class="daily-task-row"><div>${identity}<p>${esc(label)}${period}${created}</p>
     ${affected.length ? `<p>${esc([...new Set(affected)].join(', '))}</p>` : ''}
     ${isQuality && row.message ? `<p class="reki-message">${esc(row.message)}</p>` : ''}</div>
-    <div class="daily-task-actions"><span class="tag">${esc(isQuality && rekiStandalone(row) ? 'Szöveges jelzés' : dailyTaskStatuses[row.status] || row.status)}</span>${action}</div></li>`;
+    <div class="daily-task-actions"><span class="tag">${esc(isQuality && rekiStandalone(row) ? 'Szöveges jelzés' : dailyTaskStatuses[row.status] || row.status)}</span>${pinButton}${action}</div></li>`;
 }
 
 function renderDailyRoster(root, query, hubId) {
@@ -272,6 +274,8 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   });
   $('#daily-task-content').addEventListener('click', event => {
+    const pin=event.target.closest('[data-daily-pin-row]');
+    if(pin){const row=dailyTasksPayload?.settlement?.rows?.[Number(pin.dataset.dailyPinRow)];if(row)pinSettlementComplaint(row);return;}
     const sort = event.target.closest('[data-daily-sort]');
     const toggle = event.target.closest('[data-daily-roster-toggle]');
     if (sort || toggle) {

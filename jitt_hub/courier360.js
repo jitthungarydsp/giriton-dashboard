@@ -20,10 +20,14 @@ function renderPinnedCouriers() {
   bar.hidden=c360PinnedCouriers.size===0;
   bar.innerHTML=[...c360PinnedCouriers].map(([id,courier])=>`
     <div class="c360-pinned-entry">
-      <button type="button" class="c360-button" data-c360-open-pinned="${esc(id)}" aria-label="${esc(courier.name)} (#${esc(id)}) profiljának megnyitása"><span>${esc(courier.name)}</span> <small>#${esc(id)}</small></button>
+      <button type="button" class="c360-button" data-c360-open-pinned="${esc(id)}" aria-label="${esc(courier.name)} (#${esc(id)}) ${courier.complaintId?'reklamációjának':'profiljának'} megnyitása"><span>${esc(courier.name)}</span> <small>#${esc(id)}</small></button>
       <button type="button" class="c360-button" data-c360-remove-pinned="${esc(id)}" aria-label="${esc(courier.name)} (#${esc(id)}) profiljának bezárása">×</button>
     </div>`).join('');
   updatePinnedCourierSelection();
+  for(const button of $$('[data-daily-pin-courier]')){
+    const pinned=c360PinnedCouriers.has(button.dataset.dailyPinCourier);
+    button.textContent=pinned?'Kitűzve alul':'Kitűzés alulra';button.setAttribute('aria-pressed',String(pinned));
+  }
 }
 
 function clearPinnedCouriers() {
@@ -40,6 +44,12 @@ function pinCurrentCourier() {
   const pinnedButton=$(`[data-c360-open-pinned="${CSS.escape(id)}"]`);
   pinnedButton?.scrollIntoView({block:'nearest',inline:'nearest'});
   pinnedButton?.focus({preventScroll:true});
+}
+function pinSettlementComplaint(row) {
+  const id=String(row?.courier_id||''),month=String(row?.document_month||'').slice(0,7),complaintId=String(row?.id||'');
+  if(!/^\d{1,12}$/.test(id)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!complaintId)return false;
+  c360PinnedCouriers.set(id,{...c360PinnedCouriers.get(id),name:row.courier_name||'Futár',month,tab:'finance',complaintId});
+  renderPinnedCouriers();return true;
 }
 const c360Today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const c360OperationalMonth = () => courier360State.operationalMonth || c360Today().slice(0,7);
@@ -1420,6 +1430,7 @@ document.addEventListener('click',event=>{
   const pinned=event.target.closest('[data-c360-open-pinned]');
   if(pinned){
     const id=pinned.dataset.c360OpenPinned, courier=c360PinnedCouriers.get(id);
+    if(courier?.complaintId){openStatusDialog(id,'Reklamáció',courier.complaintId,courier.month);return;}
     if(courier && ($('#courier360-page').hidden || courier360State.id!==id)) {
       openCourier360(id,{...courier,backLabel:'Vissza az előző nézethez'});
     }
