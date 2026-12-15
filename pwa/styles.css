@@ -169,6 +169,7 @@ input, textarea, select { width: 100%; padding: 15px 14px; border: 1px solid var
 input:focus, textarea:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 4px #6f9d3d24; }
 textarea { min-height: 96px; resize: vertical; }
 .primary { min-height: 52px; border: 0; border-radius: 15px; background: var(--ink); color: white; font-weight: 800; }
+.november-invoice-form button:disabled { background: #dfe4dc; color: #718071; cursor: not-allowed; box-shadow: none; }
 .error { min-height: 18px; margin: 0; color: var(--danger); font-size: 13px; }
 .success { min-height: 18px; margin: 0; color: var(--green-dark); font-size: 13px; }
 .auth-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }

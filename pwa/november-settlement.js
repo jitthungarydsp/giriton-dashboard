@@ -69,9 +69,13 @@ function novemberGroup(workflow, expense) {
     ${cards.map(card => novemberCard(card, workflow.financialBreakdown.routeRows || [])).join("") || "<p>Nincs megjeleníthető tétel.</p>"}</section>`;
 }
 
+function novemberWorkflowHeld(workflow) {
+  return Boolean(workflow?.workflowHeld || workflow?.states?.manual_process_hold?.status === 'done');
+}
 function renderNovemberSettlement(workflow) {
   const config = workflow.novemberSettlement;
   const preview = Boolean(workflow.viewerReadOnly);
+  const held = novemberWorkflowHeld(workflow);
   const ready = config.available && config.accepted;
   const paid = workflow.states?.invoice_payment?.status === "done";
   const payment = paid || config.paymentReady;
@@ -99,8 +103,8 @@ function renderNovemberSettlement(workflow) {
   summary.innerHTML = `<h3>Teljesítés-összesítő</h3>${config.available ? `
     <p class="november-reference">Elszámolás azonosítója <strong>${escapeHtml(config.reference)}</strong></p>
     ${novemberGroup(workflow, false)}${novemberGroup(workflow, true)}
-    ${workflow.workflowHeld ? '<p class="notice">Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.</p>' : ''}
-    ${(!ready && config.canAccept) || preview ? `<button type="button" class="primary full-width" data-november-accept ${blocked || preview || workflow.workflowHeld ? "disabled" : ""}>Elfogadom a teljesítés-összesítőt</button>` : ""}
+    ${held ? '<p class="notice">Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.</p>' : ''}
+    ${(!ready && config.canAccept) || preview ? `<button type="button" class="primary full-width" data-november-accept ${blocked || preview || held ? "disabled" : ""}>Elfogadom a teljesítés-összesítőt</button>` : ""}
     ${blocked ? "<p class='notice'>Az elfogadáshoz várd meg a reklamáció megválaszolását, vagy vond vissza.</p>" : ""}
   ` : `<p class="notice">${escapeHtml(workflow.financialBreakdown?.message || "A novemberi elszámolás még nincs publikálva.")}</p>`}`;
 
@@ -119,7 +123,7 @@ function renderNovemberSettlement(workflow) {
   if (form.parentElement.id !== "november-invoice-form-slot") $("#november-invoice-form-slot").append(form);
   form.classList.add("november-invoice-form");
   form.hidden = skip || (!preview && (!ready || !config.canAccept || !["empty", "retry"].includes(config.invoiceState)));
-  for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden || preview || workflow.workflowHeld;
+  for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden || preview || held;
   renderInvoiceRequirements(form.hidden || preview);
   $("#invoice-submit-file-label").textContent = "Számlafájl feltöltése";
   $("#tig-reference").value = config.reference;
@@ -128,7 +132,7 @@ function renderNovemberSettlement(workflow) {
   status.dataset.tone = config.invoiceState;
   const labels = {empty:"Feltöltésre vár", retry:"Javítás szükséges", pending:"A számla feltöltése sikeres. Jóváhagyás szükséges.", failed:"A számla ellenőrzése hibát talált. Admin döntésére vár.", approved:"Sikeres számlaellenőrzés"};
   status.textContent = skip ? "A futár számlája nem szükséges." : labels[config.invoiceState] || labels.empty;
-  if(workflow.workflowHeld) status.textContent = "Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.";
+  if(held) status.textContent = "Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.";
   const incomeDocs = workflow.documents?.invoice || [];
   const existingDocs = $("#november-income-documents");
   existingDocs.innerHTML = incomeDocs.length ? documentList(incomeDocs) : "";

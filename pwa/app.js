@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v327";
+const APP_VERSION = "v332";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -9837,6 +9837,10 @@ if (invoiceCheckForm) invoiceCheckForm.addEventListener("submit", async (event) 
 
 $("#invoice-submit-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (state.workflow?.novemberSettlement && novemberWorkflowHeld(state.workflow)) {
+    showWorkflowMessage("Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.", true);
+    return;
+  }
   if (invoiceUploadBlockedByExistingDocument()) {
     showWorkflowMessage("Ehhez a folyamathoz már érkezett számla, új feltöltés nem indítható.", true);
     return;
@@ -9876,6 +9880,15 @@ $("#invoice-submit-form").addEventListener("submit", async (event) => {
       : "A számla végső ellenőrzése és tárolása folyamatban…"
   );
   try {
+    if (state.workflow?.novemberSettlement) {
+      const current = await api(`/api/workflow?${workflowQuery()}`);
+      if (novemberWorkflowHeld(current)) {
+        state.workflow = current;
+        renderWorkflow();
+        showWorkflowMessage("Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.", true);
+        return;
+      }
+    }
     const payload = await api("/api/invoices/submit", { method: "POST", body: form, loadingMessage: "A számla feltöltése és ellenőrzése folyamatban…" });
     state.workflow = payload.workflow;
     renderWorkflow();
@@ -9906,7 +9919,7 @@ $("#invoice-submit-form").addEventListener("submit", async (event) => {
   } catch (error) {
     showWorkflowMessage(error.message, true);
   } finally {
-    if (submitButton && !invoiceUploadBlockedByExistingDocument()) {
+    if (submitButton && !invoiceUploadBlockedByExistingDocument() && !novemberWorkflowHeld(state.workflow)) {
       submitButton.disabled = false;
     }
   }
