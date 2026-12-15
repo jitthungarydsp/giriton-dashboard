@@ -72,6 +72,7 @@ from resources.pwa_users_db import (
 from resources.security import hash_password, verify_password
 from resources.users import generate_password
 from resources.settlement_pdf import build_tig_breakdown, build_tig_pdf
+from resources.november_invoice_example import november_income_invoice
 from resources.settlement_workflow_status import settlement_dashboard_status
 
 try:
@@ -13151,6 +13152,10 @@ def workflow_invoice_requirements(
     tig_breakdown = tig_breakdown or {}
     cash_gross = money_int(tig_breakdown.get("cashGrossHuf"))
     cash_only_process = str(tig_breakdown.get("processType") or "") == "kp_invoice"
+    if financial_breakdown.get("hubPublished") and financial_breakdown.get("month") == "2026-11" and not cash_only_process:
+        total = max(money_int(tig_breakdown.get("finalTotalHuf")), 0) if tig_breakdown.get("available") else 0
+        return {"requiresCashInvoice": False, "cashOnlyInvoice": False,
+                "transferGrossHuf": total, "cashGrossHuf": 0, "totalGrossHuf": total}
     if financial_breakdown.get("hubPublished") and not cash_only_process:
         total = money_int(tig_breakdown.get("finalTotalHuf")) or money_int(expected_tig_gross_huf)
         if total <= 0:
@@ -13338,7 +13343,7 @@ def build_workflow_tig_breakdown(
         return {"available":False,"rows":[],"month":month.strftime("%Y-%m"),"message":"A Teljesítés-összesítő még nincs megnyitva."}
     snapshot_tig = build_tig_breakdown_from_snapshot(user, month, financial_breakdown)
     if snapshot_tig:
-        return snapshot_tig
+        return november_income_invoice(snapshot_tig, financial_breakdown, build_tig_breakdown)
     if snapshot_only:
         return {
             "available": False,
@@ -13399,7 +13404,7 @@ def build_workflow_tig_breakdown(
         "note": document_meta.get("note") or fallback_meta["note"],
     }
     tig = align_tig_breakdown_with_financial_cards(tig, financial_breakdown)
-    return apply_tig_overrides(tig, read_mobile_breakdown_overrides(courier_id, month))
+    return november_income_invoice(apply_tig_overrides(tig, read_mobile_breakdown_overrides(courier_id, month)), financial_breakdown, build_tig_breakdown)
 
 
 def build_kp_invoice_tig_breakdown(
@@ -20632,6 +20637,11 @@ def build_admin_settlement_dashboard(month: date, query: str = "") -> dict[str, 
 def expected_tig_amount(user: dict[str, Any], month: date, process_id: str | None = "") -> int:
     courier_id, _courier_name = courier_identity(user)
     clean_process_id = normalize_process_id(process_id)
+    if month == date(2026, 11, 1) and not clean_process_id:
+        financial = build_financial_breakdown(user, month)
+        if financial.get("hubPublished"):
+            tig = build_workflow_tig_breakdown(user, month, financial)
+            return money_int(tig.get("finalTotalHuf")) if tig.get("available") else 0
     if not is_kp_invoice_process(clean_process_id):
         rows = supabase_rest(
             "GET",
@@ -27258,6 +27268,8 @@ async def submit_invoice(
         if kp_only_invoice_process
         else build_workflow_tig_breakdown(user, month_value, financial_breakdown)
     )
+    if november and not tig_breakdown.get("available"):
+        raise HTTPException(409, "A bevételi tételek nem érhetők el a számla ellenőrzéséhez.")
     invoice_requirements = workflow_invoice_requirements(
         financial_breakdown,
         tig_breakdown,
@@ -27266,7 +27278,9 @@ async def submit_invoice(
     expected_cash_amount = money_int(invoice_requirements.get("cashGrossHuf"))
     if kp_only_invoice_process:
         expected_amount = money_int(invoice_requirements.get("totalGrossHuf")) or expected_cash_amount
-    expected_transfer_amount = money_int(invoice_requirements.get("transferGrossHuf")) or expected_amount
+    expected_transfer_amount = money_int(invoice_requirements.get("transferGrossHuf")) if november else (money_int(invoice_requirements.get("transferGrossHuf")) or expected_amount)
+    if november and expected_transfer_amount <= 0:
+        raise HTTPException(409, "Ehhez az elszámoláshoz nincs pozitív bevételi számlaösszeg.")
     cash_invoice_required = bool(invoice_requirements.get("requiresCashInvoice")) and not kp_only_invoice_process
     if november:
         cash_content = b""

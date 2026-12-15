@@ -55,14 +55,14 @@ function render(tig = {}, options = {}) {
     label: "Vevő - KP számla" }, "Vevő - KP számla");
   const cashSellerBlock = renderPartyBlock({ ...seller, label: "Eladó - KP számla" }, "Eladó - KP számla");
   return `
-    <div class="tig-toolbar">
+    ${options.hideDownload ? '' : `<div class="tig-toolbar">
       <a class="download-link tig-download-link" href="${escapeHtml(tigDownloadUrl)}">Teljesítés-összesítő letöltése PDF-ben</a>
-    </div>
-    <section class="tig-total-card">
+    </div>`}
+    ${options.hideTotal ? '' : `<section class="tig-total-card">
       <span>Teljesítés-összesítő végösszeg</span>
       <strong>${tigValue(tig.finalTotalHuf)}</strong>
       <small>${escapeHtml(tigIdentifier)}</small>
-    </section>
+    </section>`}
     <div class="tig-party-grid">${buyerBlock}${sellerBlock}</div>
     ${transferRows.length ? renderTigRows(transferRows) : ""}
     ${cashRows.length && cashTotalHuf > 1000 ? `

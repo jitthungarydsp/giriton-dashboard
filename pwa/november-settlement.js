@@ -117,7 +117,7 @@ function renderNovemberSettlement(workflow) {
   const invoiceGuide = tig ? {...tig, rows: (tig.rows || []).filter(row => row.key !== "cash_service")} : tig;
   const incomeCards = novemberCards(workflow, false);
   const incomeDetails = incomeCards.length ? `<section class="november-invoice-details"><h4>Bevételi tételek részletezése</h4><p>Az elfogadott teljesítés-összesítő tételei.</p>${incomeCards.map(card => novemberCard(card, workflow.financialBreakdown?.routeRows || [])).join("")}</section>` : "";
-  guide.innerHTML = (tig?.available ? renderTigBreakdown(invoiceGuide) :
+  guide.innerHTML = (tig?.available ? renderTigBreakdown(invoiceGuide, {hideTotal:true, hideDownload:true}) :
     "<p>A számlázási adatok még nem érhetők el.</p>") + incomeDetails;
   const form = $("#invoice-submit-form");
   if (form.parentElement.id !== "november-invoice-form-slot") $("#november-invoice-form-slot").append(form);
@@ -125,6 +125,7 @@ function renderNovemberSettlement(workflow) {
   form.hidden = skip || (!preview && (!ready || !config.canAccept || !["empty", "retry"].includes(config.invoiceState)));
   for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden || preview || held;
   renderInvoiceRequirements(form.hidden || preview);
+  $("#gross-amount").placeholder = "";
   $("#invoice-submit-file-label").textContent = "Számlafájl feltöltése";
   $("#tig-reference").value = config.reference;
   $("#tig-reference").readOnly = true;
