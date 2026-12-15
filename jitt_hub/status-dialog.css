@@ -89,6 +89,8 @@
 .complaint-finance-block:nth-child(2) h4{color:#a34848}
 .complaint-finance-block dl{margin:0}.complaint-finance-block dl>div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #e6eaf1}
 .complaint-finance-block dt{min-width:0}.complaint-finance-block dd{margin:0;text-align:right;font-weight:700;white-space:nowrap}
+.complaint-finance-block dt{flex:1}.complaint-finance-block details summary{cursor:pointer}.complaint-finance-block .c360-table-wrap{overflow:auto;max-width:100%}
+.complaint-investigation{margin:0 0 18px;padding:16px;border:1px solid #dce2ed;border-radius:12px;background:#fff}.complaint-investigation h3{margin:0 0 10px}.complaint-investigation-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.complaint-investigation details{padding:10px;border:1px solid #e2e7ef;border-radius:8px}.complaint-investigation summary{cursor:pointer;font-weight:600}.complaint-investigation li{overflow-wrap:anywhere}
 .complaint-finance-block .complaint-finance-subtotal{border-bottom:0;font-weight:700}
 @media(max-width:650px){.complaint-finance-blocks{grid-template-columns:1fr}}
 .complaint-view h4{font-size:13px;margin:18px 0 8px}

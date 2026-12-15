@@ -2578,7 +2578,7 @@ async function courier360FinanceDetails(url,env) {
       adjustment_type:'in.(correction_income,correction_deduction)',select:'id,source_key,adjustment_type,amount_huf,note,updated_at,created_by',order:'updated_at.desc,id.asc'}).catch(()=>null),
   ]);
   const [stored,installments]=await Promise.all([
-    snapshot.length?supabaseFetch(env,SETTLEMENT_SCHEMA,'courier_finance_snapshot_source',{snapshot_id:'eq.'+snapshot[0].id,source_key:'in.(card_drilldowns,courier_profile)',select:'source_key,payload'}):[],
+    snapshot.length?supabaseFetch(env,SETTLEMENT_SCHEMA,'courier_finance_snapshot_source',{snapshot_id:'eq.'+snapshot[0].id,source_key:'in.(card_drilldowns,courier_profile,hub_finance_row)',select:'source_key,payload'}):[],
     plans?.length?supabaseFetch(financeEnv,SETTLEMENT_SCHEMA,'courier_salary_advance_installment',{plan_id:'in.('+plans.map(row=>row.id).join(',')+')',status:'eq.open',select:'amount_huf'}).catch(()=>null):[],
   ]);
   const pending=requests?.filter(row=>row.status==='requested');
@@ -2592,6 +2592,7 @@ async function courier360FinanceDetails(url,env) {
       pendingHuf:pending.reduce((sum,row)=>sum+money(row.requested_amount_huf),0),
       remainingHuf:installments.reduce((sum,row)=>sum+money(row.amount_huf),0),unlinkedCount:unlinked.length}:null,
     drilldowns:courier360Json(stored.find(row=>row.source_key==='card_drilldowns')?.payload),
+    savedRow:stored.find(row=>row.source_key==='hub_finance_row')?.payload||null,
   });
 }
 
