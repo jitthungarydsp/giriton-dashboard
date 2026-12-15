@@ -389,6 +389,8 @@ function renderDailyCourierStatuses(root,query,hubId){
   const section=dailyTasksPayload.statuses;
   if(!section?.rows){root.innerHTML=`<p>${esc(section?.error||'A státuszadatok nem tölthetők be.')}</p>`;return;}
   const statuses=new Map(section.rows.map(row=>[String(row.courier_id),row]));
+  const holdRows=dailyTasksPayload.workflowHolds?.rows;
+  const holds=new Set((holdRows||[]).map(row=>String(row.courier_id)));
   const preparedRows=dailyTasksPayload.preparedSnapshots?.rows;
   if(dailyPreparedOnly&&!Array.isArray(preparedRows)){root.innerHTML='<p>A mentett snapshotok listája nem tölthető be.</p>';return;}
   const prepared=new Map();
@@ -412,10 +414,13 @@ function renderDailyCourierStatuses(root,query,hubId){
     const status=statuses.get(String(row.courier_id));
     const snapshot=prepared.get(String(row.courier_id));
     const snapshotLabel=!Array.isArray(preparedRows)?'Nem tölthető be':snapshot?'Elmentve · '+c360Date(snapshot.created_at):'Nincs mentett snapshot';
-    return `<tr><th><button type="button" class="c360-button" data-daily-finance-toggle="${esc(row.courier_id)}" aria-expanded="false">${esc(row.courier_name||'Ismeretlen futár')} #${esc(row.courier_id)}</button></th><td><strong>${esc(status?.dashboard_status_label||'Nincs rögzített elszámolás')}</strong></td><td>${esc(snapshotLabel)}</td><td>${esc(status?.dashboard_status_detail||'—')}</td><td>${status?.updated_at?c360Date(status.updated_at):'—'}</td><td><button type="button" class="c360-button" data-daily-status-courier="${esc(row.courier_id)}">Elszámolás megnyitása</button><button type="button" class="c360-button daily-publish-button" data-daily-publish="${esc(row.courier_id)}" data-courier-name="${esc(row.courier_name||row.courier_id)}">Mentés és Publikálás</button></td></tr><tr class="daily-inline-finance-row" data-daily-finance-row="${esc(row.courier_id)}" hidden><td colspan="6"><div class="daily-inline-finance" data-daily-finance-preview="${esc(row.courier_id)}"></div></td></tr>`;
+    const locked=holds.has(String(row.courier_id)),holdKnown=Array.isArray(holdRows);
+    return `<tr><th><button type="button" class="c360-button" data-daily-finance-toggle="${esc(row.courier_id)}" aria-expanded="false">${esc(row.courier_name||'Ismeretlen futár')} #${esc(row.courier_id)}</button></th><td><strong>${esc(status?.dashboard_status_label||'Nincs rögzített elszámolás')}</strong> <button type="button" class="c360-button" data-daily-workflow-hold="${esc(row.courier_id)}" data-locked="${locked}" ${holdKnown?'':'disabled'} style="color:${locked?'#d97d7d':'#62bb82'}" aria-label="${holdKnown?(locked?'Folyamat zárolva; kattints a feloldáshoz':'Folyamat nyitva; kattints a zároláshoz'):'A lakat állapota nem érhető el'}" title="${holdKnown?(locked?'Zárolva – kattints a feloldáshoz':'Nyitva – kattints a zároláshoz'):'A lakat állapota nem érhető el'}">${holdKnown?(locked?'🔒':'🔓'):'?'}</button></td><td>${esc(snapshotLabel)}</td><td>${esc(status?.dashboard_status_detail||'—')}</td><td>${status?.updated_at?c360Date(status.updated_at):'—'}</td><td><button type="button" class="c360-button" data-daily-status-courier="${esc(row.courier_id)}">Elszámolás megnyitása</button><button type="button" class="c360-button daily-publish-button" data-daily-publish="${esc(row.courier_id)}" data-courier-name="${esc(row.courier_name||row.courier_id)}">Mentés és Publikálás</button></td></tr><tr class="daily-inline-finance-row" data-daily-finance-row="${esc(row.courier_id)}" hidden><td colspan="6"><div class="daily-inline-finance" data-daily-finance-preview="${esc(row.courier_id)}"></div></td></tr>`;
   }).join('')}</tbody></table></div>`:`<p>${esc(query?'Nincs találat a keresésre.':'Nincs futár a kiválasztott hónaphoz.')}</p>`);
 }
 document.addEventListener('click',async event=>{
+  const hold=event.target.closest('[data-daily-workflow-hold]');
+  if(hold){const month=dailyTasksPayload?.settlementMonth;if(!month)return;hold.disabled=true;try{await api('/api/courier-workflow-hold',{method:'POST',body:JSON.stringify({courier:hold.dataset.dailyWorkflowHold,month,locked:hold.dataset.locked!=='true'})});await loadDailyTasks();}catch(error){hold.disabled=false;alert(error.message);}return;}
   const button=event.target.closest('[data-daily-status-email]');if(!button)return;
   const status=dailyStatusFilter,month=dailyTasksPayload?.settlementMonth;
   const ids=[...document.querySelectorAll('#daily-task-roster [data-daily-status-courier]')].map(b=>b.dataset.dailyStatusCourier);

@@ -1340,7 +1340,7 @@ async function hubFinanceWorkflow(request,env,user){
     if(!file||typeof file.arrayBuffer!=='function'||file.size===0||file.size>10*1024*1024)return jsonResponse({error:'Legfeljebb 10 MB méretű számlát válassz.'},422);
     const bytes=await file.arrayBuffer();data.fileName=file.name;data.fileSha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
   }else data=await request.json();
-  if(!['overview','generate_tig','upload_invoice','recheck_invoice','reject_invoice','approve_invoice','settlement_preview','reset_summary'].includes(data.action)||!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||''))return jsonResponse({error:'Érvénytelen pénzügyi művelet.'},422);
+  if(!['overview','generate_tig','upload_invoice','recheck_invoice','inspect_invoice','reject_invoice','approve_invoice','settlement_preview','reset_summary'].includes(data.action)||!/^\d{1,12}$/.test(data.courierId||'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.month||''))return jsonResponse({error:'Érvénytelen pénzügyi művelet.'},422);
   return forwardHubFinanceWorkflow(env,user,data,file);
 }
 async function forwardHubFinanceWorkflow(env,user,data,file=null){
@@ -3667,7 +3667,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     if (!month) throw new Error('Nincs elérhető elszámolási időszak.');
     return read(`${month}-01`);
   });
-  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses, preparedSnapshots] = await Promise.allSettled([
+  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses, preparedSnapshots, workflowHolds] = await Promise.allSettled([
     canManageQuality ? dailyWrittenComplaints(sourceEnv, operationalMonth) : null,
     forSettlement(periodStart => supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_complaints', {
       select: 'id,courier_id,courier_name,document_month,document_type,status,created_at',
@@ -3705,6 +3705,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
       if(rows.length>=10000)throw new Error('A snapshotlista nem teljes.');
       return rows;
     }),
+    forSettlement(periodStart=>supabaseFetch(sourceEnv,PUBLIC_SCHEMA,'peopleforce_card_statuses',{select:'courier_id,status',document_month:'eq.'+periodStart,action_key:'eq.manual_process_hold',status:'eq.done',limit:10000})),
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
   const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
@@ -3725,6 +3726,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     workflows: section(workflows),
     statuses: section(statuses),
     preparedSnapshots: section(preparedSnapshots),
+    workflowHolds: section(workflowHolds),
   });
 }
 
@@ -4964,6 +4966,16 @@ async function hubFetch(request, env, executionContext) {
       }catch(error){console.error('Hub status email queue failed',error.name);return jsonResponse({error:'Az e-mailek sorba állítása nem sikerült.'},503);}
     }
 
+    if (url.pathname === '/api/courier-workflow-hold') {
+      if(request.method!=='POST')return jsonResponse({error:'Nem támogatott kérés.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const data=await request.json().catch(()=>null),courier=String(data?.courier||''),month=String(data?.month||'');
+      if(!/^\d{1,12}$/.test(courier)||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||typeof data?.locked!=='boolean')return jsonResponse({error:'Érvénytelen futár vagy hónap.'},400);
+      const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/peopleforce_card_statuses');target.searchParams.set('on_conflict','courier_id,document_month,action_key');
+      const result=await fetch(target,{method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-profile':PUBLIC_SCHEMA,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({courier_id:courier,document_month:month+'-01',action_key:'manual_process_hold',status:data.locked?'done':'open',status_note:data.locked?'Adminisztrátor által zárolva.':'Adminisztrátor által feloldva.',updated_by:access.user.username,updated_at:new Date().toISOString()})});
+      return result.ok?jsonResponse({ok:true,locked:data.locked}):jsonResponse({error:'A folyamat zárolását nem sikerült menteni.'},503);
+    }
     if (url.pathname === '/api/daily-tasks') {
       if (request.method !== 'GET') return jsonResponse({error: 'Csak olvasási kérés támogatott.'}, 405);
       const access = await requireDashboardUser(request, env);
@@ -5381,6 +5393,26 @@ async function hubFetch(request, env, executionContext) {
       if(request.method==='POST'){
         if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
         const body=await request.json().catch(()=>null),id=String(body?.courier||''),classification=body?.classification,month=body?.month,effective=body?.effectiveFrom;
+        if(body?.action==='billing_profile'){
+          if(!/^\d{1,12}$/.test(id)||!body.fields||typeof body.fields!=='object')return jsonResponse({error:'Érvénytelen adatlap.'},400);
+          const names=['company_name','company_address','tax_number','billing_email'];
+          if(names.some(k=>typeof body.fields[k]!=='string'||body.fields[k].length>300))return jsonResponse({error:'Érvénytelen számlázási adat.'},400);
+          const fields=Object.fromEntries(names.map(k=>[k,body.fields[k].trim()]));
+          if(fields.billing_email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.billing_email))return jsonResponse({error:'Érvénytelen számlázási e-mail-cím.'},400);
+          const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+          const [old]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+id,select:'courier_id,company_name,company_address,tax_number,billing_email,billing_data_updated_at',limit:1});
+          if(!old)return jsonResponse({error:'A futár adatlapja nem található.'},404);
+          if((old.billing_data_updated_at||null)!==(body.expectedUpdatedAt||null))return jsonResponse({error:'Az adatlap időközben változott. Töltsd újra.'},409);
+          const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_master');target.searchParams.set('courier_id','eq.'+id);target.searchParams.set('billing_data_updated_at',old.billing_data_updated_at?'eq.'+old.billing_data_updated_at:'is.null');
+          const headers={apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-profile':PUBLIC_SCHEMA,'accept-profile':PUBLIC_SCHEMA,'content-type':'application/json',prefer:'return=representation'};
+          const now=new Date().toISOString(),saved=await fetch(target,{method:'PATCH',headers,body:JSON.stringify({...fields,billing_data_source:'jitt_hub_admin',billing_data_updated_at:now,updated_at:now})});
+          if(!saved.ok)return jsonResponse({error:'A számlázási adatok mentése nem sikerült.'},503);
+          if(!(await saved.json()).length)return jsonResponse({error:'Az adatlap időközben változott. Töltsd újra.'},409);
+          const changed=Object.fromEntries(names.filter(k=>(old[k]||'')!==fields[k]).map(k=>[k,{old:old[k]||'',new:fields[k]}]));
+          let auditSaved=true;
+          if(Object.keys(changed).length){try{const audit=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_profile_change_log',{method:'POST',headers:{...headers,'content-profile':SETTLEMENT_SCHEMA,'accept-profile':SETTLEMENT_SCHEMA,prefer:'return=minimal'},body:JSON.stringify({courier_id:id,changed_fields:changed,changed_by:access.user.username,created_at:now})});auditSaved=audit.ok;}catch{auditSaved=false;}}
+          return jsonResponse({ok:true,updatedAt:now,auditSaved});
+        }
         if(!/^\d{1,12}$/.test(id)||!['efo','alanyi','afas'].includes(classification)||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month||'')||(classification==='efo'&&(!/^20\d{2}-(0[1-9]|1[0-2])-\d{2}$/.test(effective||'')||effective.slice(0,7)!==month)))return jsonResponse({error:'Érvényes besorolás és a kiválasztott hónapra eső EFO-kezdőnap szükséges.'},400);
         try{await hubFinanceRpc(env,'hub_set_courier_classification',{p_courier:id,p_classification:classification,p_effective:classification==='efo'?effective:null,p_actor:access.user.username});}
         catch(error){return jsonResponse({error:'A besorolás mentése nem sikerült: '+error.message},409);}

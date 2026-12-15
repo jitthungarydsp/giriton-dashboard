@@ -10,6 +10,20 @@ function renderDailyWorkbench(target,result){
   target.financeWorkbench=result;
   if(target.matches('[data-c360-hub-excel-finance]')){c360ApplyWorkbench(result);return;}
   target.innerHTML=dailyWorkbenchMarkup(result,false,true);
+  if(result.month==='2026-11')dailyLoadInvoiceLabel(target,result);
+}
+async function dailyLoadInvoiceLabel(target,result){
+  const button=target.querySelector('[data-finance-group="income"] [data-c360-finance-step="invoice_submit"]');
+  if(!button)return;
+  try{
+    const p=await api('/api/courier360?'+new URLSearchParams({courier:result.courier,month:result.month,date:result.month+'-01'}));
+    if(!target.isConnected||target.financeWorkbench!==result||String(p.courier?.id)!==String(result.courier)||p.periodStart!==result.month+'-01')return;
+    const doc=p.payment?.transfer?.document;
+    if(!doc)return;
+    button.textContent=doc.file_name||doc.title||'Feltöltött számla';
+    button.dataset.c360InvoiceReview='';
+    delete button.dataset.c360FinanceStep;
+  }catch(error){button.title='A feltöltött számla neve nem tölthető be: '+error.message;}
 }
 async function dailyWorkbenchAction(target,action,item,phase){
   const state=financeWorkbenchState(target);

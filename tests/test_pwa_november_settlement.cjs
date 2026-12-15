@@ -85,6 +85,11 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     assert(await page.locator('#november-summary').isHidden());
     assert.equal((await page.evaluate(() => requests.at(-1).payload.snapshotId)), 's1');
     assert(await page.locator('#invoice-submit-form').isVisible());
+    await page.evaluate(() => { state.workflow.workflowHeld = true; renderWorkflow(); });
+    assert(await page.locator('#invoice-number').isDisabled());
+    assert.match(await page.locator('#november-invoice-status').innerText(),/zárolta/);
+    await page.evaluate(() => { state.workflow.workflowHeld = false; renderWorkflow(); });
+    assert(await page.locator('#invoice-number').isEnabled());
     await page.evaluate(() => {
       Object.assign(state.workflow.novemberSettlement,{invoiceState:'failed',invoiceNote:'Automatikus számlaellenőrzési hiba: hibás adószám'});
       renderWorkflow();

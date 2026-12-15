@@ -10824,6 +10824,17 @@ def require_workflow_month_allowed(user: dict[str, Any], month: date, *, preview
         )
 
 
+def require_courier_workflow_unlocked(user: dict[str, Any], month: date) -> None:
+    courier_id, _ = courier_identity(user)
+    rows = supabase_rest("GET", "peopleforce_card_statuses", params={
+        "select": "status", "courier_id": f"eq.{courier_id}",
+        "document_month": f"eq.{month.isoformat()}",
+        "action_key": "eq.manual_process_hold", "status": "eq.done", "limit": "1",
+    }, timeout=30)
+    if rows:
+        raise HTTPException(status_code=409, detail="Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.")
+
+
 def salary_advance_month_options(user: dict[str, Any]) -> list[str]:
     courier_id, _courier_name = courier_identity(user)
     rows = optional_supabase_rows(
@@ -19325,8 +19336,9 @@ def build_workflow(
         reference = november_settlement_reference(courier_id, month)
         check_note = str((states.get("invoice_check") or {}).get("status_note") or "")
         invoice_approved = november_invoice_approved(states) or workflow_done(states, "invoice_payment")
+        snapshot_wait_note = check_note.startswith("Új elszámolási verzió miatt")
         invoice_state = "approved" if invoice_approved else (
-            "retry" if invoice_submit_open and check_note else
+            "retry" if invoice_submit_open and check_note and not snapshot_wait_note else
             "failed" if invoice_submit_done and ("számlaellenőrzési hiba" in check_note.casefold()) else
             "pending" if invoice_submit_done else "empty"
         )
@@ -19339,6 +19351,7 @@ def build_workflow(
         }
     return {
         "novemberSettlement": november_flow,
+        "workflowHeld": any(row.get("action_key") == "manual_process_hold" and row.get("status") == "done" for row in status_rows),
         "month": month.strftime("%Y-%m"),
         "process": process_id,
         "processLabel": workflow_process_label(process_id),
@@ -25400,7 +25413,7 @@ def admin_recheck_latest_monthly_invoice(
     return recheck_monthly_invoice_for_admin(payload,admin)
 
 
-def recheck_monthly_invoice_for_admin(payload: DashboardInvoiceRecheckRequest,admin: dict[str,Any]):
+def recheck_monthly_invoice_for_admin(payload: DashboardInvoiceRecheckRequest,admin: dict[str,Any], *, preview_only: bool = False):
     courier_id = str(payload.courierId or "").strip()
     if not courier_id:
         raise HTTPException(status_code=422, detail="Válassz futárt az ellenőrzéshez.")
@@ -25460,13 +25473,13 @@ def recheck_monthly_invoice_for_admin(payload: DashboardInvoiceRecheckRequest,ad
     _documents, status_rows, _complaints = read_workflow_rows(view_user, month)
     paid = workflow_done(status_map(status_rows, ""), "invoice_payment")
     actor = str(admin.get("username") or "admin")
-    if not paid:
+    if not paid and not preview_only:
         errors = " | ".join(f"{check.get('title')}: {check.get('detail')}" for check in checks if check.get("status") == "error")
         note = ("A legújabb számla újraellenőrzése sikeres." if ok else f"Számlaellenőrzési hiba: {errors}")
         note += f" Admin: {actor}. Dokumentumok: {', '.join(item['id'] for item in checked_documents)}"
         upsert_workflow_status(view_user, month, "invoice_check", "done" if ok else "open", note[:1500], "")
 
-    return {"validation": validation, "documents": checked_documents, "workflowUpdated": not paid,
+    return {"validation": validation, "documents": checked_documents, "workflowUpdated": not paid and not preview_only,
             "paymentClosed": paid, "checkedBy": actor, "checkedAt": datetime.now(timezone.utc).isoformat()}
 
 
@@ -26529,6 +26542,7 @@ def accept_workflow_document(
     user = require_user(giriton_pwa_session)
     month = parse_month(payload.month)
     require_workflow_month_allowed(user, month)
+    require_courier_workflow_unlocked(user, month)
     process_id = normalize_process_id(payload.process)
     visibility_mode = normalize_mobile_visibility_mode(
         read_mobile_settlement_period_config(month).get("visibility_mode")
@@ -27138,6 +27152,7 @@ async def check_invoice(
     user = require_user(giriton_pwa_session)
     month_value = parse_month(month)
     require_workflow_month_allowed(user, month_value)
+    require_courier_workflow_unlocked(user, month_value)
     process_id = normalize_process_id(process)
     require_prerequisite(user, month_value, "invoice_check", process_id)
     content = await invoice_file.read(MAX_INVOICE_BYTES + 1)
@@ -27208,6 +27223,7 @@ async def submit_invoice(
     user = require_user(giriton_pwa_session)
     month_value = parse_month(month)
     require_workflow_month_allowed(user, month_value)
+    require_courier_workflow_unlocked(user, month_value)
     process_id = normalize_process_id(process)
     november = november_courier_settlement(month_value, process_id)
     require_prerequisite(user, month_value, "invoice_submit", process_id)

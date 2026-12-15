@@ -473,7 +473,7 @@ function c360NovemberStatusDialog(p){
     <p><strong>2. Számlakezelés:</strong> ${invoice}</p>
     <p><strong>3. Kifizetés:</strong> ${payment}</p>
     ${summary&&!done('invoice_payment')&&!p.payment?.closed&&p.financeSnapshot?.id?`<form data-c360-november-reset><label>Visszaállítás indoka<textarea name="note" required maxlength="1000"></textarea></label><p>A teljesítés-összesítőt újra el kell fogadni. A számla jóváhagyását újra ellenőrizni kell; a dokumentumok és reklamációk megmaradnak.</p><p role="status" data-reset-result></p><button class="c360-button" type="submit">Vissza az összesítő elfogadásához</button></form>`:''}
-    ${doc?`<h3>Bevételi számla</h3>${paymentDocumentLink(p,doc)}<p>${esc(check.status_note||'Admin ellenőrzésre vár.')}</p>`:''}
+    ${doc?`<h3>Bevételi számla</h3>${paymentDocumentLink(p,doc)}<p style="white-space:pre-wrap">${esc(check.status_note||'Admin ellenőrzésre vár.')}</p><button type="button" class="c360-button" data-c360-invoice-recheck ${!mayReview?'disabled':''}>Számla újraellenőrzése</button> <button type="button" class="c360-button" data-c360-profile>Futár adatlapja</button><p role="status" data-invoice-recheck-result></p>`:''}
     ${mayReview?`<form data-c360-november-review><label>Döntés indoka<textarea name="note" required maxlength="1000"></textarea></label>
       <p role="status" data-review-result></p><button class="c360-button" type="submit" name="decision" value="approve_invoice">Számla elfogadása</button>
       <button class="c360-button" type="submit" name="decision" value="reject_invoice">Visszaküldés számlafeltöltésre</button></form>`:''}`;
@@ -758,6 +758,14 @@ async function openCourierProfile() {
       event.preventDefault();
       c360UploadPortrait(upload,courier.id,dialog);
     });
+    if(canEditTaxStatus){
+      const form=document.createElement('form');
+      form.innerHTML=`<h3>Számlázási adatok javítása</h3>${[['company_name','Vállalkozás neve'],['company_address','Vállalkozás címe'],['tax_number','Adószám'],['billing_email','Számlázási e-mail']].map(([name,label])=>`<label>${label}<input name="${name}" maxlength="300" value="${esc(profile[name]||'')}"></label>`).join('')}<button class="c360-button" type="submit">Számlázási adatok mentése</button><p role="status"></p>`;
+      body.append(form);
+      form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role=status]');button.disabled=true;
+        try{const fields=Object.fromEntries(['company_name','company_address','tax_number','billing_email'].map(k=>[k,form.elements[k].value]));const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'billing_profile',courier:courier.id,fields,expectedUpdatedAt:profile.billing_data_updated_at||null})});profile.billing_data_updated_at=result.updatedAt;Object.assign(profile,fields);status.textContent=result.auditSaved?'A számlázási adatok mentve.':'Az adatok mentve, de a változási napló mentése nem sikerült.';}
+        catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
+    }
   } catch (error) {
     if (sequence === c360ProfileSequence && dialog.open && dialog.isConnected) {
       body.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
@@ -1636,6 +1644,19 @@ document.addEventListener('submit',async event=>{
     await api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:button.value,courierId:String(p.courier.id),month:p.periodStart.slice(0,7),snapshotId:p.financeSnapshot?.id,documentId:p.payment?.transfer?.document?.id,note:form.elements.note.value})});
     $('#c360-status-dialog')?.close();await loadCourier360();
   }catch(error){status.textContent=error.message;for(const item of form.querySelectorAll('button'))item.disabled=false;}
+});
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-c360-invoice-recheck]');
+  if(!button)return;
+  const p=courier360State.payload,status=document.querySelector('[data-invoice-recheck-result]');
+  if(!p||!status)return;
+  button.disabled=true;status.textContent='Számla ellenőrzése…';
+  try{
+    const result=await api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:'inspect_invoice',courierId:String(p.courier.id),month:p.periodStart.slice(0,7),snapshotId:p.financeSnapshot?.id,documentId:p.payment?.transfer?.document?.id})});
+    const checks=result.validation?.checks||[];
+    status.textContent=result.validation?.ok?'Az ellenőrzés sikeres.':checks.filter(item=>item.status==='error').map(item=>`${item.title}: ${item.detail||''}`).join('\n')||'Az ellenőrzés hibát talált.';
+    status.style.whiteSpace='pre-wrap';
+  }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
 });
 document.addEventListener('submit',async event=>{
   if(!event.target.matches('[data-c360-status-form]'))return;

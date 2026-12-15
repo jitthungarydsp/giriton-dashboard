@@ -153,6 +153,13 @@ function c360OpenExpenseInvoices(p) {
 
 document.addEventListener('click',async event=>{
   const dailyRoot=event.target.closest('[data-daily-finance-preview]');
+  const invoiceReview=event.target.closest('[data-c360-invoice-review]');
+  if(dailyRoot&&invoiceReview){
+    const state=financeWorkbenchState(dailyRoot);
+    if(!state?.courier||!state.month)return;
+    await openStatusDialog(String(state.courier),'Számla ellenőrzésre vár',null,state.month);
+    return;
+  }
   const expenseButton=event.target.closest('[data-c360-expense-invoices]');
   const financeButton=event.target.closest('[data-c360-finance-step]');
   if(dailyRoot&&(expenseButton||financeButton)){

@@ -100,6 +100,10 @@ class HubFinanceWorkflow(unittest.IsolatedAsyncioTestCase):
   self.assertTrue(result['validation']['ok'])
   request,actor=self.api['recheck_monthly_invoice_for_admin'].call_args.args
   self.assertEqual((request.courierId,request.month),('6909','2026-11'));self.assertEqual(actor['username'],'Hub admin')
+ async def test_inspection_does_not_change_workflow(self):
+  result=await execute_workflow(self.envelope('inspect_invoice'),None,self.api)
+  self.assertTrue(result['validation']['ok'])
+  self.assertEqual(self.api['recheck_monthly_invoice_for_admin'].call_args.kwargs,{'preview_only':True})
  async def test_november_rejection_reopens_upload_and_records_reason(self):
   self.api['workflow_done'].side_effect=lambda states,step: step=='invoice_submit'
   save=Mock()

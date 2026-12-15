@@ -1,0 +1,20 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {webcrypto}=require('node:crypto');
+test('A workflow hold requires admin access and targets one courier and month',async()=>{
+  const c={URL,Request,Response,FormData,File,TextEncoder,TextDecoder,Intl,Date,atob,btoa,crypto:webcrypto,console};
+  vm.createContext(c);vm.runInContext(fs.readFileSync('jitt_hub/worker.js','utf8').replace('export default','const worker='),c);
+  const worker=vm.runInContext('worker',c),env={SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'secret'};
+  const request=(data,origin='https://hub.test')=>new Request('https://hub.test/api/courier-workflow-hold',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(data)});
+  const data={courier:'7147',month:'2026-11',locked:true};
+  c.requireDashboardUser=async()=>({user:{username:'Coordinator',role:'supercoordinator'}});
+  assert.equal((await worker.fetch(request(data),env)).status,403);
+  c.requireDashboardUser=async()=>({user:{username:'Admin',role:'admin'}});
+  assert.equal((await worker.fetch(request(data,'https://evil.test'),env)).status,403);
+  assert.equal((await worker.fetch(request({...data,courier:'invalid'}),env)).status,400);
+  let written;
+  c.fetch=async(url,options)=>{written=JSON.parse(options.body);return new Response(null,{status:201});};
+  assert.equal((await worker.fetch(request(data),env)).status,200);
+  assert.equal(written.courier_id,'7147');assert.equal(written.document_month,'2026-11-01');assert.equal(written.action_key,'manual_process_hold');assert.equal(written.status,'done');
+  assert.equal((await worker.fetch(request({...data,locked:false}),env)).status,200);
+  assert.equal(written.status,'open');
+});

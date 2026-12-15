@@ -54,6 +54,7 @@ function statusDialogPayment(p){
     <div id="payment-overview">
       <div class="payment-section-heading"><h3>Teljesítésigazolás és számlák</h3></div>
       <div class="payment-invoices">${paymentInvoiceCard(p,'Átutalásos számla',payment.transfer)}${paymentInvoiceCard(p,'KP-s számla',payment.cash)}</div>
+      ${p.periodStart==='2026-11-01'&&payment.transfer?.document?`<section class="payment-bank"><h3>Számla ellenőrzése és kezelése</h3><p style="white-space:pre-wrap">${esc(states.invoice_check?.status_note||'Nincs rögzített ellenőrzési megjegyzés.')}</p><button type="button" class="c360-button" data-invoice-dialog-recheck ${payment.closed?'disabled':''}>Számla újraellenőrzése</button> <button type="button" class="c360-button" data-invoice-dialog-profile>Futár számlázási adatlapja</button><div data-invoice-dialog-profile-body></div><p role="status" data-invoice-dialog-result></p>${!payment.closed&&states.invoice_submit?.status==='done'&&states.invoice_check?.status!=='done'?`<form data-invoice-dialog-decision><label>Döntés indoka<textarea name="note" maxlength="1000" required></textarea></label><button class="c360-button" name="decision" value="reject_invoice">Vissza számlafeltöltésre</button> <button class="c360-button" name="decision" value="approve_invoice">Számla jóváhagyása</button></form>`:''}</section>`:''}
       <p class="payment-caption payment-muted">Az összevetés a feltöltéskor rögzített számlaösszeget használja; nem végez új PDF-ellenőrzést. A számlák a fenti hivatkozásokkal nyithatók meg.</p>
       <details class="payment-tig"><summary>Teljesítésigazolás részletei</summary>${(payment.tigDocuments||[]).map(d=>paymentDocumentLink(p,d)).join('<br>')}${c360Table(['Tétel','Nettó','ÁFA','Bruttó'],(payment.tigBreakdown?.rows||[]).map(row=>[esc(row.label||row.key),row.netHuf==null?'—':huf(row.netHuf),row.vatHuf==null?'—':huf(row.vatHuf),row.grossHuf==null?'—':huf(row.grossHuf)]))}</details>
       <section class="payment-bank"><div class="payment-section-heading"><h3>Utalási adatok</h3><span class="payment-meta">${payment.closed?'Lezáráskor rögzített adatok':'Aktuális számlázási adatok'}</span></div><dl class="payment-bank-grid">${field('Kedvezményezett',payment.recipientName,true)}${field('Bankszámlaszám',payment.bankAccount,true)}${field('Közlemény',payment.paymentNote,true)}${field('Számla sorszáma',payment.invoiceNumber)}</dl>
@@ -141,6 +142,22 @@ async function openStatusDialog(courierId,status,complaintId=null,month=$('#mont
   }catch(error){if(sequence===statusDialogSequence&&dialog.open)body.innerHTML=`<div class="notice" role="alert">Az adatok nem tölthetők be: ${esc(error.message)}</div><button type="button" class="c360-button" data-status-retry="${esc(courierId)}" data-status-month="${esc(month)}" data-status-label="${esc(status)}">Újrapróbálás</button>`;}
 }
 document.addEventListener('click',event=>{
+  const invoiceRecheck=event.target.closest('[data-invoice-dialog-recheck]');
+  if(invoiceRecheck){
+    const p=statusDialogPayload,status=document.querySelector('[data-invoice-dialog-result]');if(!p||!status)return;
+    invoiceRecheck.disabled=true;status.textContent='Ellenőrzés folyamatban…';
+    api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:'inspect_invoice',courierId:String(p.courier.id),month:p.periodStart.slice(0,7),snapshotId:p.financeSnapshot?.id,documentId:p.payment?.transfer?.document?.id})}).then(result=>{status.style.whiteSpace='pre-wrap';status.textContent=result.validation?.ok?'Az ellenőrzés sikeres; a státusz nem változott.':(result.validation?.checks||[]).filter(x=>x.status==='error').map(x=>`${x.title}: ${x.detail||''}`).join('\n')||'Az ellenőrzés hibát talált.';}).catch(error=>{status.textContent=error.message;}).finally(()=>{invoiceRecheck.disabled=false;});return;
+  }
+  const invoiceProfile=event.target.closest('[data-invoice-dialog-profile]');
+  if(invoiceProfile){
+    const p=statusDialogPayload,container=document.querySelector('[data-invoice-dialog-profile-body]');if(!p||!container)return;
+    container.textContent='Adatlap betöltése…';
+    api('/api/courier360-profile?courier='+encodeURIComponent(p.courier.id)).then(({profile,canEditTaxStatus})=>{
+      if(statusDialogPayload!==p)return;
+      const fields=[['company_name','Vállalkozás neve'],['company_address','Vállalkozás címe'],['tax_number','Adószám'],['billing_email','Számlázási e-mail']];
+      container.innerHTML=`<form data-invoice-dialog-profile-form data-expected="${esc(profile.billing_data_updated_at||'')}">${fields.map(([name,label])=>`<label>${label}<input name="${name}" maxlength="300" value="${esc(profile[name]||'')}" ${canEditTaxStatus?'':'disabled'}></label>`).join('')}${canEditTaxStatus?'<button class="c360-button" type="submit">Adatok mentése</button>':''}<p role="status"></p></form>`;
+    }).catch(error=>{container.textContent=error.message;});return;
+  }
   const statusTab=event.target.closest('[data-status-tab],[data-status-open]');
   if(statusTab){selectStatusDialogTab(statusTab.dataset.statusTab||statusTab.dataset.statusOpen);return;}
   const complaintAction=event.target.closest('[data-complaint-action]');
@@ -218,5 +235,20 @@ document.addEventListener('submit',async event=>{
     if(sequence===statusDialogSequence&&$('#courier-status-dialog').open)await openStatusDialog(p.courier.id,'Kifizetve',null,p.periodStart.slice(0,7));
     if(typeof load==='function')await load();
   }catch(error){if(sequence===statusDialogSequence){message.textContent=error.message;submit.disabled=false;}}
+});
+document.addEventListener('submit',async event=>{
+  const form=event.target.closest('[data-invoice-dialog-decision],[data-invoice-dialog-profile-form]');if(!form)return;
+  event.preventDefault();const p=statusDialogPayload;if(!p||!form.reportValidity())return;
+  const button=event.submitter,status=form.querySelector('[role=status]')||document.querySelector('[data-invoice-dialog-result]');if(button)button.disabled=true;
+  try{
+    if(form.matches('[data-invoice-dialog-profile-form]')){
+      const fields=Object.fromEntries(['company_name','company_address','tax_number','billing_email'].map(k=>[k,form.elements[k].value]));
+      const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'billing_profile',courier:p.courier.id,fields,expectedUpdatedAt:form.dataset.expected||null})});form.dataset.expected=result.updatedAt;status.textContent=result.auditSaved?'Az adatlap mentve.':'Az adatlap mentve, de a naplózás nem sikerült.';
+    }else{
+      const decision=button?.value;if(!['approve_invoice','reject_invoice'].includes(decision))return;
+      const result=await api('/api/courier360-finance-workflow',{method:'POST',body:JSON.stringify({action:decision,courierId:String(p.courier.id),month:p.periodStart.slice(0,7),snapshotId:p.financeSnapshot?.id,documentId:p.payment?.transfer?.document?.id,note:form.elements.note.value})});
+      await openStatusDialog(p.courier.id,'Számla ellenőrzésre vár',null,p.periodStart.slice(0,7));const output=document.querySelector('[data-invoice-dialog-result]');if(output)output.textContent=result.message||'A döntés mentve.';
+    }
+  }catch(error){if(status)status.textContent=error.message;}finally{if(button)button.disabled=false;}
 });
 document.addEventListener('cancel',event=>{if(event.target.id==='courier-status-dialog')statusDialogSequence++;},true);
