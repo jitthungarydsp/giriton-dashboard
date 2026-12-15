@@ -1422,6 +1422,13 @@ function updateSnapshotAdvance(row, amount){
 }
 
 async function saveHubFinancePublication(env,month,source,phase,actor,refresh=false,courier=null){
+  if(!refresh&&!courier&&phase==='hidden'){
+    const url=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_pwa_finance_courier');
+    url.searchParams.set('period_start','eq.'+month+'-01');
+    url.searchParams.set('visibility_mode','neq.hidden');
+    const response=await fetch(url,{method:'PATCH',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'Content-Profile':SETTLEMENT_SCHEMA,'content-type':'application/json',prefer:'return=representation'},body:JSON.stringify({visibility_mode:'hidden',updated_by:'codex-monthly-hide',updated_at:new Date().toISOString()})});
+    if(!response.ok)throw Error('Az egyéni futármegjelenítések elrejtése nem sikerült. A havi beállítás nem változott.');
+  }
   if(refresh&&courier){
     const drafts=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_finance_draft',{period_start:'eq.'+month+'-01',courier_id:'eq.'+courier,select:'id',limit:1});
     if(drafts.length)throw Error('Szerkesztett munkapéldány vár mentésre.');
@@ -1453,10 +1460,11 @@ async function saveHubFinancePublication(env,month,source,phase,actor,refresh=fa
     if(!couriers.length)throw Error('Nincs túrával rendelkező futár a kiválasztott hónapban.');
     const [prepared,overrides]=await Promise.all([
       supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_prepared_snapshot',{period_start:'eq.'+month+'-01',select:'courier_id,source_mode,snapshot_row,created_at',order:'created_at.desc,id.desc',limit:10000}),
-      supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_pwa_finance_courier',{period_start:'eq.'+month+'-01',select:'courier_id',limit:10000})]);
+      supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_pwa_finance_courier',{period_start:'eq.'+month+'-01',select:'courier_id,visibility_mode,updated_by',limit:10000})]);
     if(prepared.length>=10000||overrides.length>=10000)throw Error('A mentett snapshotok listája nem teljes.');
     const byCourier=new Map();for(const row of prepared)if(!byCourier.has(String(row.courier_id)))byCourier.set(String(row.courier_id),row);
-    const own=new Set(overrides.map(row=>String(row.courier_id)));
+    const hiddenByMonth=overrides.filter(row=>row.visibility_mode==='hidden'&&row.updated_by==='codex-monthly-hide');
+    const own=new Set(overrides.filter(row=>!hiddenByMonth.includes(row)).map(row=>String(row.courier_id)));
     const target=couriers.filter(id=>!own.has(String(id)));
     const missing=target.filter(id=>!byCourier.has(String(id))||byCourier.get(String(id)).source_mode!==source);
     if(missing.length)throw Error('A publikálás előtt készíts snapshotot minden érintett futárnak. Hiányzik: '+missing.length+' futár.');
@@ -1468,6 +1476,14 @@ async function saveHubFinancePublication(env,month,source,phase,actor,refresh=fa
         throw Error('Az Excel-feltöltés megváltozott a snapshotok készítése óta. Készíts friss snapshotokat.');
     }
     const published=await hubFinanceRpc(env,'hub_publish_finance_snapshots',{p_period:month+'-01',p_source:source,p_phase:phase,p_actor:'hub-email:'+actor,p_refresh:false,p_courier:null,p_rows:rows});
+    const reopen=hiddenByMonth.map(row=>String(row.courier_id)).filter(id=>target.map(String).includes(id));
+    for(let i=0;i<reopen.length;i+=100){
+      const url=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_pwa_finance_courier');
+      url.searchParams.set('period_start','eq.'+month+'-01');url.searchParams.set('courier_id','in.('+reopen.slice(i,i+100).join(',')+')');
+      url.searchParams.set('visibility_mode','eq.hidden');url.searchParams.set('updated_by','eq.codex-monthly-hide');
+      const response=await fetch(url,{method:'PATCH',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'Content-Profile':SETTLEMENT_SCHEMA,'content-type':'application/json'},body:JSON.stringify({visibility_mode:phase,source_mode:source,updated_by:actor,updated_at:new Date().toISOString()})});
+      if(!response.ok)throw Error('A havi beállítás mentve, de egyes futárok visszakapcsolása nem sikerült.');
+    }
     return {...published,skippedOverrides:couriers.length-target.length};
   }
   if(source!=='devtest'&&phase!=='hidden'){

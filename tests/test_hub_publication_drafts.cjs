@@ -15,6 +15,17 @@ context.supabaseFetch=async(_env,_schema,table,params)=>{
   assert.equal(updated.finalAmountHuf,210000);
   assert.equal(updated.manualBaseRow.finalAmountHuf,200000);
   assert.throws(()=>context.updateSnapshotAdvance({activeAdvanceHuf:1,finalAmountHuf:1},null),/biztonságosan/);
+  const calls=[];
+  context.fetch=async(url,options)=>{calls.push({url:String(url),options});return new Response(JSON.stringify({ok:true}),{status:200,headers:{'content-type':'application/json'}});};
+  await context.saveHubFinancePublication({SUPABASE_URL:'https://example.test',SUPABASE_SERVICE_ROLE_KEY:'test'},'2026-11','excel','hidden','admin');
+  assert.equal(calls.length,2);
+  assert.match(calls[0].url,/hub_pwa_finance_courier/);
+  assert.equal(JSON.parse(calls[0].options.body).visibility_mode,'hidden');
+  assert.equal(JSON.parse(calls[1].options.body).p_phase,'hidden');
+  calls.length=0;
+  await context.saveHubFinancePublication({SUPABASE_URL:'https://example.test',SUPABASE_SERVICE_ROLE_KEY:'test'},'2026-11','excel','hidden','admin',false,'7644');
+  assert.equal(calls.length,1);
+  assert.equal(JSON.parse(calls[0].options.body).p_courier,'7644');
   await assert.rejects(()=>context.saveHubFinancePublication({},'2026-11','excel','original','admin'),error=>{
     assert.match(error.message,/2 futár/);
     assert.match(error.message,/Gurzó Balázs #7644/);
