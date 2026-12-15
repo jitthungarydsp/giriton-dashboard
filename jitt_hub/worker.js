@@ -1868,6 +1868,35 @@ async function monthlyHubLoyalty(env,first,next,routes,rows,courier) {
   });
 }
 
+async function monthlyHubEfo(env,first,next,routes,rows,courier){
+  const filter=courier?{courier_id:'eq.'+courier}:{};
+  const assignments=await supabaseFetch(env,SETTLEMENT_SCHEMA,'courier_efo_assignment',{...filter,is_active:'eq.true',deleted_at:'is.null',valid_from:'lt.'+next,or:`(valid_to.is.null,valid_to.gte.${first})`,select:'id,courier_id,valid_from,valid_to,daily_deduction_huf',order:'id',limit:30000});
+  if(assignments.length>=30000)throw Error('Az EFO időszakok listája nem teljes.');
+  if(!assignments.length)return rows;
+  const parameters=await supabaseFetch(env,SETTLEMENT_SCHEMA,'hub_efo_daily_parameter',{valid_from:'lt.'+next,select:'valid_from,amount_huf',order:'valid_from.desc',limit:1000});
+  if(parameters.length>=1000)throw Error('Az EFO díjparaméterek listája nem teljes.');
+  return rows.map(row=>{
+    const rules=assignments.filter(rule=>key(rule.courier_id)===key(row.courierId));if(!rules.length)return row;
+    const days=[...new Set(routes.filter(route=>key(route.courierId)===key(row.courierId)&&route.completed).map(route=>key(route.day)))].sort();
+    const details=[];
+    for(const day of days){
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(day))throw Error('EFO: hibás munkanap: '+row.courierName);
+      const active=rules.filter(rule=>rule.valid_from<=day&&(!rule.valid_to||rule.valid_to>=day));
+      if(active.length>1)throw Error('EFO: átfedő időszakok: '+row.courierName+' · '+day);
+      if(!active.length)continue;
+      const parameter=parameters.find(item=>item.valid_from<=day);
+      const amount=Number(parameter?parameter.amount_huf:active[0].daily_deduction_huf);
+      if(!Number.isSafeInteger(amount)||amount<0)throw Error('EFO: hiányzó vagy hibás napi díj: '+row.courierName+' · '+day);
+      if(amount)details.push({type:'correction_deduction',category:'correction_deduction',amount,day,note:'EFO napi levonás · '+day+' · '+amount+' Ft',routeAdjustment:false});
+    }
+    if(details.length&&(row.adjustments||[]).some(item=>/\befo\b|egyszerűsített foglalkoztat/i.test(key(item.note))&&['malus','correction_deduction','manual_correction_deduction','other_expense'].includes(item.type)))
+      throw Error('EFO: kézi levonás is szerepel '+row.courierName+' elszámolásában; ellenőrizd a dupla levonást.');
+    const amount=details.reduce((sum,item)=>sum+item.amount,0);
+    return {...row,efoDeductionHuf:amount,correctionDeductionHuf:Number(row.correctionDeductionHuf||0)+amount,
+      otherEffectHuf:Number(row.otherEffectHuf||0)-amount,finalAmountHuf:row.finalAmountHuf==null?null:row.finalAmountHuf-amount,adjustments:[...(row.adjustments||[]),...details]};
+  });
+}
+
 async function monthlyFinancialOverview(env,month,summary=false,selectedSource='api',courier=null,includeManual=true) {
   const [year,number]=month.split('-').map(Number);
   const first=month+'-01';
@@ -2010,6 +2039,11 @@ async function monthlyFinancialOverview(env,month,summary=false,selectedSource='
       const apiRows=resultRows.filter(row=>row.source==='API'),excelSummary=resultRows.filter(row=>row.source==='Excel');
       resultRows=[...await monthlyHubLoyalty(source,first,next,routes,apiRows,courier),...await monthlyHubLoyalty(source,first,next,excelRows,excelSummary,courier)];
     }else resultRows=await monthlyHubLoyalty(source,first,next,selectedSource==='excel'?excelRows:routes,resultRows,courier);
+  }
+  if(summary&&resultRows.length){
+    if(selectedSource==='both'){
+      resultRows=[...await monthlyHubEfo(source,first,next,routes,resultRows.filter(row=>row.source==='API'),courier),...await monthlyHubEfo(source,first,next,excelRows,resultRows.filter(row=>row.source==='Excel'),courier)];
+    }else resultRows=await monthlyHubEfo(source,first,next,selectedSource==='excel'?excelRows:routes,resultRows,courier);
   }
   if(summary&&includeManual&&resultRows.length)resultRows=await hubFinanceRpc(env,'hub_apply_published_rows',{p_period:first,p_rows:resultRows});
   return jsonResponse({month,updatedAt:selectedSource==='excel'?excel.updatedAt:updatedAt,
@@ -5346,14 +5380,18 @@ async function hubFetch(request, env, executionContext) {
       if (access.error) return access.error;
       if(request.method==='POST'){
         if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
-        const body=await request.json().catch(()=>null),id=String(body?.courier||''),classification=body?.classification;
-        if(!/^\d{1,12}$/.test(id)||!['efo','alanyi','afas'].includes(classification))return jsonResponse({error:'Érvénytelen besorolás.'},400);
-        const values=classification==='efo'?{employment_type:'efo'}:{employment_type:'egyeni_vallalkozo',vat_status:classification==='alanyi'?'Alanyi adómentes':'ÁFA-alany'};
-        const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_master');target.searchParams.set('courier_id','eq.'+id);
-        const result=await fetch(target,{method:'PATCH',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-type':'application/json',prefer:'return=representation'},body:JSON.stringify(values)});
-        if(!result.ok)return jsonResponse({error:'A besorolás mentése nem sikerült.'},503);
-        const saved=await result.json();if(saved.length!==1)return jsonResponse({error:'A futár nem található.'},404);
-        return jsonResponse({ok:true});
+        const body=await request.json().catch(()=>null),id=String(body?.courier||''),classification=body?.classification,month=body?.month,effective=body?.effectiveFrom;
+        if(!/^\d{1,12}$/.test(id)||!['efo','alanyi','afas'].includes(classification)||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month||'')||(classification==='efo'&&(!/^20\d{2}-(0[1-9]|1[0-2])-\d{2}$/.test(effective||'')||effective.slice(0,7)!==month)))return jsonResponse({error:'Érvényes besorolás és a kiválasztott hónapra eső EFO-kezdőnap szükséges.'},400);
+        try{await hubFinanceRpc(env,'hub_set_courier_classification',{p_courier:id,p_classification:classification,p_effective:classification==='efo'?effective:null,p_actor:access.user.username});}
+        catch(error){return jsonResponse({error:'A besorolás mentése nem sikerült: '+error.message},409);}
+        if(classification!=='efo')return jsonResponse({ok:true,snapshot:'unchanged'});
+        try{
+          const config=await hubPwaFinanceSource(env,month,id);
+          if(!['excel','api'].includes(config.source))return jsonResponse({ok:true,snapshot:'failed',message:'A besorolás mentve, de a snapshot forrása nem támogatott.'});
+          const snapshot=config.phase==='hidden'?await prepareHubFinanceSnapshot(env,month,config.source,id,access.user.username):await saveHubFinancePublication(env,month,config.source,config.phase,access.user.username,true,id);
+          if(snapshot.skipped)return jsonResponse({ok:true,snapshot:'failed',message:'A besorolás mentve, de a snapshot frissítését a rendszer kihagyta.'});
+          return jsonResponse({ok:true,snapshot:config.phase==='hidden'?'prepared':'published',result:snapshot});
+        }catch(error){return jsonResponse({ok:true,snapshot:'failed',message:'A besorolás mentve, de a snapshot nem frissült: '+error.message});}
       }
       try { return await courier360Profile(request, env, access.user); }
       catch { return jsonResponse({error: 'A futár adatlapja most nem tölthető be.'}, 502); }
