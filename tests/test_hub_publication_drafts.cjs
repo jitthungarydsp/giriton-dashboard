@@ -11,6 +11,10 @@ context.supabaseFetch=async(_env,_schema,table,params)=>{
   throw Error('Váratlan lekérdezés: '+table);
 };
 (async()=>{
+  const updated=context.updateSnapshotAdvance({activeAdvanceHuf:400000,finalAmountHuf:10000,manualBaseRow:{activeAdvanceHuf:400000,finalAmountHuf:0}},200000);
+  assert.equal(updated.finalAmountHuf,210000);
+  assert.equal(updated.manualBaseRow.finalAmountHuf,200000);
+  assert.throws(()=>context.updateSnapshotAdvance({activeAdvanceHuf:1,finalAmountHuf:1},null),/biztonságosan/);
   await assert.rejects(()=>context.saveHubFinancePublication({},'2026-11','excel','original','admin'),error=>{
     assert.match(error.message,/2 futár/);
     assert.match(error.message,/Gurzó Balázs #7644/);

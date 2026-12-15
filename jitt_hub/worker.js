@@ -1413,6 +1413,13 @@ async function prepareHubFinanceSnapshot(env,month,source,courier,actor){
   return hubFinanceRpc(env,'hub_prepare_finance_snapshot',{p_period:month+'-01',p_courier:courier,p_source:source,p_actor:actor,p_row:hubFinanceSnapshotRows(result)[0]});
 }
 
+function updateSnapshotAdvance(row, amount){
+  if(!row||row.finalAmountHuf==null||row.activeAdvanceHuf==null||amount==null||!Number.isFinite(Number(amount)))throw Error('A mentett előleg nem frissíthető biztonságosan.');
+  const updated={...row,activeAdvanceHuf:Number(amount),finalAmountHuf:Number(row.finalAmountHuf)+Number(row.activeAdvanceHuf)-Number(amount)};
+  if(row.manualBaseRow)updated.manualBaseRow=updateSnapshotAdvance(row.manualBaseRow,amount);
+  return updated;
+}
+
 async function saveHubFinancePublication(env,month,source,phase,actor,refresh=false,courier=null){
   if(!refresh&&phase!=='hidden'){
     const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
@@ -1434,7 +1441,7 @@ async function saveHubFinancePublication(env,month,source,phase,actor,refresh=fa
       throw Error(`Szerkesztett munkapéldány miatt nem állítható be a megjelenítés (${drafts.length} futár): ${list}. Az érintett futárnál mentsd és publikáld, vagy vesd el a módosításokat.`);
     }
   }
-  let result={rows:[]};
+  let result={rows:[]},advanceOnly=false;
   if(!refresh&&!courier&&phase!=='hidden'&&['excel','api'].includes(source)){
     const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
     const couriers=await hubFinanceEligibleCouriers(env,month,source);
@@ -1470,9 +1477,18 @@ async function saveHubFinancePublication(env,month,source,phase,actor,refresh=fa
       const own=new Set(overrides.map(row=>String(row.courier_id)));result.rows=result.rows.filter(row=>!own.has(String(row.courierId)));
     }
     const missing=result.rows.filter(row=>row.finalAmountHuf==null);
-    if(missing.length)throw Error('Ellenőrizendő elszámolás: '+missing.map(row=>row.courierName||row.courierId).slice(0,8).join(', '));
+    if(missing.length&&refresh&&courier&&result.rows.length===1){
+      const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+      const drafts=await supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_draft',{period_start:'eq.'+month+'-01',courier_id:'eq.'+courier,select:'id',limit:1});
+      if(drafts.length)throw Error('Szerkesztett munkapéldány vár mentésre.');
+      const [snapshot]=await loadLatestFinanceSnapshots(sourceEnv,month+'-01',courier);
+      if(!snapshot?.metadata?.hub_row)throw Error('Nincs mentett elszámolás az előleg frissítéséhez.');
+      const updated=updateSnapshotAdvance(snapshot.metadata.hub_row,missing[0].activeAdvanceHuf);
+      if(updated.activeAdvanceHuf===Number(snapshot.metadata.hub_row.activeAdvanceHuf))return {ok:true,unchanged:1};
+      result={rows:[updated],excelFileName:snapshot.metadata.file_name,excelSessionId:snapshot.metadata.session_id};advanceOnly=true;
+    }else if(missing.length)throw Error('Ellenőrizendő elszámolás: '+missing.map(row=>row.courierName||row.courierId).slice(0,8).join(', '));
   }
-  if(result.rows.length)result.rows=await hubFinanceRpc(env,'hub_apply_published_rows',{p_period:month+'-01',p_rows:result.rows});
+  if(result.rows.length&&!advanceOnly)result.rows=await hubFinanceRpc(env,'hub_apply_published_rows',{p_period:month+'-01',p_rows:result.rows});
   const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/rpc/hub_publish_finance_snapshots',{
     method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,
       'Content-Profile':SETTLEMENT_SCHEMA,'content-type':'application/json'},
