@@ -1415,8 +1415,24 @@ async function prepareHubFinanceSnapshot(env,month,source,courier,actor){
 
 async function saveHubFinancePublication(env,month,source,phase,actor,refresh=false,courier=null){
   if(!refresh&&phase!=='hidden'){
-    const drafts=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_finance_draft',{period_start:'eq.'+month+'-01',...(courier?{courier_id:'eq.'+courier}:{}),select:'courier_id',limit:1});
-    if(drafts.length)throw Error('Van szerkesztett munkapéldány. A futárnál a Mentés és Publikálás gombbal mentsd, vagy vesd el a módosításokat.');
+    const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+    let drafts=await supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_draft',{period_start:'eq.'+month+'-01',...(courier?{courier_id:'eq.'+courier}:{}),select:'courier_id',order:'courier_id.asc',limit:10000});
+    if(!courier&&drafts.length){
+      const aliases=await courierIdentityAliases(sourceEnv);
+      const legacy=new Set(aliases.filter(alias=>alias.effective_from<=month+'-01').map(alias=>String(alias.legacy_courier_id)));
+      drafts=drafts.filter(row=>!legacy.has(String(row.courier_id)));
+    }
+    if(drafts.length){
+      const ids=[...new Set(drafts.map(row=>String(row.courier_id)).filter(id=>/^\d+$/.test(id)))];
+      const names=new Map();
+      for(let start=0;start<ids.length;start+=100){
+        const batch=ids.slice(start,start+100);
+        const profiles=await supabaseFetch(sourceEnv,PUBLIC_SCHEMA,'courier_master',{select:'courier_id,courier_name',courier_id:`in.(${batch.join(',')})`,limit:batch.length}).catch(()=>[]);
+        for(const profile of profiles)names.set(String(profile.courier_id),profile.courier_name);
+      }
+      const list=ids.map(id=>`${names.get(id)||'Ismeretlen futár'} #${id}`).join(', ');
+      throw Error(`Szerkesztett munkapéldány miatt nem állítható be a megjelenítés (${drafts.length} futár): ${list}. Az érintett futárnál mentsd és publikáld, vagy vesd el a módosításokat.`);
+    }
   }
   let result={rows:[]};
   if(!refresh&&!courier&&phase!=='hidden'&&['excel','api'].includes(source)){
@@ -1989,13 +2005,13 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       is_active:'eq.true',deleted_at:'is.null',and:excelMode?
         `(or(valid_from.lt.${next},and(valid_from.is.null,effective_date.lt.${next})),or(valid_to.is.null,valid_to.gte.${first}))`:
         `(effective_date.gte.${first},effective_date.lt.${next})`}),
-    read('courier_salary_advance_plan',{select:'id,courier_id,courier_name',status:'eq.open'}),
+    read('courier_salary_advance_plan',{select:'id,courier_id,courier_name',status:'in.(open,done)'}),
     read('courier_salary_advance_request',{select:'courier_id,courier_name,requested_amount_huf',status:'in.(approved,paid)',plan_id:'is.null'}),
     supabaseFetch(env,PUBLIC_SCHEMA,'bill_jitt_invoice_customer_rating_bonus',{
       ...filter,billing_month:'eq.'+first,select:'source_spreadsheet_id,courier_id,driver_name,average_rating,rating_count,bonus_total_huf',
       order:'imported_at.asc.nullslast,source_spreadsheet_id.asc,source_row_number.asc',limit:10000,
     }).catch(()=>[]),
-    read('courier_salary_advance_installment',{select:'plan_id,amount_huf',status:'eq.open'}),
+    read('courier_salary_advance_installment',{select:'plan_id,amount_huf',status:'in.(open,done)',period_start:'eq.'+first}),
     read('cfg_jitt_customer_rating_rules',{is_active:'eq.true',deleted_at:'is.null',
       valid_from:'lt.'+next,or:`(valid_to.is.null,valid_to.gte.${first})`,order:'priority.asc,id.asc'}),
   ]);
@@ -2130,13 +2146,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       row.activeAdvanceHuf+=remainingByPlan.get(key(advance.id))||0;
     }
   }
-  for(const advance of requests){
-    const row=couriers.get(key(advance.courier_id));
-    if(row){
-      row.activeAdvance=true;
-      row.activeAdvanceHuf+=money(advance.requested_amount_huf);
-    }
-  }
+  // An approved request without a repayment plan is not a monthly installment.
   return [...couriers.values()].map(row=>{
     const hasUploadedAtm=row.adjustments.some(item=>item.type==='atm_deduction');
     const hasUploadedBonus=adjustments.some(item=>key(item.courier_id)===row.courierId&&key(item.source_key).startsWith('hub_monthly_upload:extra-bonus:'));
