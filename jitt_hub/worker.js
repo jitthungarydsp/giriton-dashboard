@@ -1378,6 +1378,7 @@ async function hubFinanceWorkbench(request,env,user){
     if((['add','split_existing','remove_existing'].includes(body.action)&&!draft)||body.action==='recalculate'){const result=await readBase();base=result.row;source=result.source;}
     if(body.action==='publish'){
       if(!draft)throw Error('Nincs mentendő munkapéldány.');
+      if(draft.preview_row?.finalAmountHuf==null)throw Error('Az elszámolás nem teljes: '+(draft.preview_row?.loyaltyStatus||'hiányzik a végösszeghez szükséges adat')+'. Ellenőrizd a lojalitási adatokat, majd számold újra.');
       const context=await readBase();
       if(context.source!==draft.source_mode)throw Error('Az adatforrás megváltozott. Vesd el a munkapéldányt, majd töltsd újra.');
       rows=hubFinanceSnapshotRows({...context,rows:[draft.preview_row]});
@@ -1421,6 +1422,10 @@ function updateSnapshotAdvance(row, amount){
 }
 
 async function saveHubFinancePublication(env,month,source,phase,actor,refresh=false,courier=null){
+  if(refresh&&courier){
+    const drafts=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_finance_draft',{period_start:'eq.'+month+'-01',courier_id:'eq.'+courier,select:'id',limit:1});
+    if(drafts.length)throw Error('Szerkesztett munkapéldány vár mentésre.');
+  }
   if(!refresh&&phase!=='hidden'){
     const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
     let drafts=await supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_draft',{period_start:'eq.'+month+'-01',...(courier?{courier_id:'eq.'+courier}:{}),select:'courier_id',order:'courier_id.asc',limit:10000});
