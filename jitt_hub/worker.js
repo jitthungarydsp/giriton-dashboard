@@ -5355,7 +5355,8 @@ async function wakePendingCourierEmail(env){
   await fetch(target,{headers:{accept:'application/json'},signal:AbortSignal.timeout(60000)});
 }
 export default {
-  async scheduled(event,env,ctx){ctx.waitUntil(refreshPublishedHubSnapshots(env));ctx.waitUntil(wakePendingCourierEmail(env).catch(error=>console.error('Courier email wake failed',error.name)));},
+  // Temporarily pause the expensive full snapshot sweep while database connectivity is degraded.
+  async scheduled(event,env,ctx){ctx.waitUntil(wakePendingCourierEmail(env).catch(error=>console.error('Courier email wake failed',error.name)));},
   async fetch(request,env,ctx){
     let response=await hubFetch(request,env,ctx);
     const path=new URL(request.url).pathname;
