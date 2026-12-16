@@ -27236,6 +27236,8 @@ def billingo_call(method: str, path: str, *, key: str, payload: dict | None = No
                                     json=payload, params=params, timeout=30, allow_redirects=False)
     except requests.RequestException:
         raise HTTPException(503, "A Billingo nem válaszolt. Ellenőrizd a számlát a Billingóban; az ismétlés nem állít ki új számlát.")
+    if response.status_code == 402:
+        raise HTTPException(503, "A Billingo-előfizetés nem tartalmazza a kért API-műveletet. Ellenőrizd a Billingóban az API + Tömeges számlagenerálás kiegészítőt és az API-keretet.")
     if not response.ok:
         raise HTTPException(503, f"A Billingo kérése sikertelen (HTTP {response.status_code}). Ellenőrizd a Billingo-beállításokat és a számlát.")
     if pdf:
