@@ -8769,6 +8769,14 @@ function fillBillingProfile(data = {}) {
 
 async function loadBillingProfile() {
   updateBillingProfileEditState();
+  $("#billing-provider-section").hidden = isAdminPreviewMode();
+  if (!isAdminPreviewMode()) {
+    api("/api/profile/billing-provider").then(settings => {
+      $("#billing-provider").value = settings.provider;
+      $("#billing-provider-key").value = "";
+      $("#billing-provider-message").textContent = settings.hasKey ? "Billingo API-kulcs mentve." : "Még nincs mentett Billingo API-kulcs.";
+    }).catch(error => { $("#billing-provider-message").textContent = error.message; });
+  }
   setBillingMessage("Számlázási adatok betöltése…");
 
   try {
@@ -8809,6 +8817,21 @@ async function loadBillingProfile() {
 }
 
 updateBillingProfileEditState();
+
+$("#billing-provider-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const message = $("#billing-provider-message");
+  button.disabled = true;
+  message.textContent = "Beállítás mentése…";
+  try {
+    await api("/api/profile/billing-provider", {method:"PUT", body:JSON.stringify({provider:$("#billing-provider").value, apiKey:$("#billing-provider-key").value})});
+    $("#billing-provider-key").value = "";
+    message.textContent = "A számlázóprogram beállítását elmentettük.";
+  } catch (error) {
+    message.textContent = error.message;
+  } finally { button.disabled = false; }
+});
 
 const billingProfileForm = $("#billing-profile-form");
 if (billingProfileForm) {

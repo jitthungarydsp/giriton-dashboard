@@ -144,7 +144,7 @@
           <details class="november-guide"><summary>Hogyan állítsd ki a számlát?</summary><div id="november-invoice-guide"></div></details>
           <div class="november-columns">
             <section id="november-income-invoice" class="november-invoice-card"><h4>Bevételi számla</h4>
-              <p id="november-invoice-status" role="status"></p><div id="november-income-documents"></div><div id="november-invoice-form-slot"></div>
+              <p id="november-invoice-status" role="status"></p><div id="november-income-documents"></div><button id="billingo-create-invoice" class="primary full-width" type="button" hidden>Számla elkészítése Billingóval</button><div id="november-invoice-form-slot"></div>
             </section>
             <section class="november-invoice-card"><h4>Kiadási számla</h4><div id="november-expense-invoice"></div></section>
           </div>
@@ -377,6 +377,17 @@
       </div>
 
       <div id="profile-content" class="hidden">
+        <section class="process-card" id="billing-provider-section">
+          <h3>Számlázóprogram</h3>
+          <form id="billing-provider-form" class="process-form">
+            <label>Számlázóprogram<select id="billing-provider"><option value="manual">Kézi számlázás</option><option value="billingo">Billingo</option></select></label>
+            <label>Billingo API-kulcs<input id="billing-provider-key" type="password" autocomplete="new-password" placeholder="Új kulcs megadása" /></label>
+            <p>A kulcsot titkosítva tároljuk; mentés után nem jelenítjük meg újra. Üres mező esetén a meglévő kulcs marad.</p>
+            <button type="submit" class="primary">Számlázóprogram mentése</button>
+          </form>
+          <p id="billing-provider-message" role="status"></p>
+        </section>
+
         <section class="workflow-header">
           <div>
             <p class="eyebrow">PROFIL</p>
@@ -987,7 +998,7 @@
     <script src="/complaint_assignments.js?v=1" defer></script>
     <script src="/settlement-preview.js?v=1" defer></script>
     <script src="/tig-preview.js?v=2" defer></script>
-    <script src="/november-settlement.js?v=10" defer></script>
-    <script src="/app.js?v=331" defer></script>
+    <script src="/november-settlement.js?v=11" defer></script>
+    <script src="/app.js?v=332" defer></script>
   </body>
 </html>

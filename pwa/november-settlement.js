@@ -139,6 +139,9 @@ function renderNovemberSettlement(workflow) {
   if (form.parentElement.id !== "november-invoice-form-slot") $("#november-invoice-form-slot").append(form);
   form.classList.add("november-invoice-form");
   form.hidden = skip || (!preview && (!ready || !config.canAccept || !["empty", "retry"].includes(config.invoiceState)));
+  const billingoButton = $("#billingo-create-invoice");
+  billingoButton.hidden = String(state.user?.courierId || "") !== "7644" || preview || skip || !ready || !["empty", "retry"].includes(config.invoiceState);
+  billingoButton.disabled = billingoButton.hidden || invoiceHeld || !config.canAccept;
   for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden || preview || invoiceHeld;
   renderInvoiceRequirements(form.hidden || preview);
   $("#gross-amount").placeholder = "";
@@ -228,6 +231,23 @@ async function runNovemberComplaint(dialog, workflow, path, body) {
 document.addEventListener("cancel", event => {
   if (event.target.id === "november-complaint" && event.target.dataset.busy) event.preventDefault();
 }, true);
+document.getElementById("billingo-create-invoice").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const workflow = state.workflow;
+  if (!workflow || button.disabled || novemberInvoiceBlocked(workflow)) return;
+  button.disabled = true;
+  showWorkflowMessage("A Billingo-számla készítése folyamatban van…");
+  try {
+    const result = await api("/api/invoices/billingo", {method:"POST", body:JSON.stringify({month:workflow.month, snapshotId:workflow.financialBreakdown?.snapshotId})});
+    state.workflow = result.workflow;
+    renderWorkflow();
+    showWorkflowMessage(`A számla elkészült és beérkezett: ${result.invoiceNumber}.`);
+  } catch (error) {
+    showWorkflowMessage(error.message, true);
+    button.disabled = false;
+  }
+});
+
 document.addEventListener("click", async event => {
   const summaryToggle = event.target.closest("[data-november-summary-toggle]");
   if (summaryToggle) {

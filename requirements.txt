@@ -8,6 +8,7 @@ plotly-express
 altair
 
 requests
+cryptography>=42
 supabase>=2.15.3
 psycopg2-binary
 python-dotenv

@@ -73,6 +73,7 @@ from resources.security import hash_password, verify_password
 from resources.users import generate_password
 from resources.settlement_pdf import build_tig_breakdown, build_tig_pdf
 from resources.november_invoice_example import november_income_invoice
+from resources.billingo_invoice import build_invoice_payload
 from resources.workflow_gates import active_workflow_gates, GLOBAL_GATE_COURIER
 from resources.settlement_workflow_status import settlement_dashboard_status
 
@@ -27174,6 +27175,187 @@ def download_document(
         headers={"Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(file_name)}",
                  "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+def billing_provider_cipher():
+    from cryptography.fernet import Fernet
+    secret = load_setting("PWA_SESSION_SECRET")
+    if not secret:
+        raise HTTPException(503, "A szerver titkosítási beállítása hiányzik.")
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(("billing-provider-v1:" + secret).encode()).digest()))
+
+
+def billing_provider_row(courier_id: str) -> dict:
+    rows = supabase_rest("GET", "pwa_billing_provider", params={"select": "provider,encrypted_api_key", "courier_id": f"eq.{courier_id}", "limit": "1"})
+    return rows[0] if rows else {}
+
+
+@app.get("/api/profile/billing-provider")
+def get_billing_provider(giriton_pwa_session: str | None = Cookie(default=None)):
+    user = require_user(giriton_pwa_session)
+    courier_id, _ = courier_identity(user)
+    row = billing_provider_row(courier_id)
+    return {"provider": row.get("provider") or "manual", "hasKey": bool(row.get("encrypted_api_key"))}
+
+
+@app.put("/api/profile/billing-provider")
+async def save_billing_provider(request: Request, giriton_pwa_session: str | None = Cookie(default=None)):
+    user = require_user(giriton_pwa_session)
+    courier_id, _ = courier_identity(user)
+    data = await request.json()
+    provider = str(data.get("provider") or "")
+    if provider not in {"manual", "billingo"}:
+        raise HTTPException(422, "Ismeretlen számlázóprogram.")
+    old = billing_provider_row(courier_id)
+    key = str(data.get("apiKey") or "").strip()
+    if len(key) > 512:
+        raise HTTPException(422, "A megadott API-kulcs túl hosszú.")
+    encrypted = old.get("encrypted_api_key")
+    if key:
+        org = billingo_call("GET", "/organization", key=key)
+        profile = read_billing_profile(user)
+        own_tax = billingo_tax_root(profile.get("tax_number"))
+        if len(own_tax) != 8 or not isinstance(org, dict) or billingo_tax_root(org.get("tax_code")) != own_tax:
+            raise HTTPException(409, "A Billingo-fiók adószáma nem egyezik a profilban megadott adószámmal.")
+        encrypted = billing_provider_cipher().encrypt(key.encode()).decode()
+    if provider == "billingo" and not encrypted:
+        raise HTTPException(422, "Add meg a Billingo API-kulcsot.")
+    supabase_rest("POST", "pwa_billing_provider", params={"on_conflict": "courier_id"},
+                  payload={"courier_id": courier_id, "provider": provider, "encrypted_api_key": encrypted,
+                           "updated_at": datetime.now(timezone.utc).isoformat()},
+                  prefer="resolution=merge-duplicates,return=representation")
+    return {"provider": provider, "hasKey": bool(encrypted)}
+
+
+def billingo_call(method: str, path: str, *, key: str, payload: dict | None = None, params: dict | None = None, pdf: bool = False) -> Any:
+    if not key:
+        raise HTTPException(503, "A Billingo API-kulcs még nincs beállítva a szerveren.")
+    try:
+        response = requests.request(method, "https://api.billingo.hu/v3" + path,
+                                    headers={"X-API-KEY": key, "Accept": "application/pdf" if pdf else "application/json"},
+                                    json=payload, params=params, timeout=30, allow_redirects=False)
+    except requests.RequestException:
+        raise HTTPException(503, "A Billingo nem válaszolt. Ellenőrizd a számlát a Billingóban; az ismétlés nem állít ki új számlát.")
+    if not response.ok:
+        raise HTTPException(503, f"A Billingo kérése sikertelen (HTTP {response.status_code}). Ellenőrizd a Billingo-beállításokat és a számlát.")
+    if pdf:
+        if not response.content.startswith(b"%PDF-") or len(response.content) > MAX_INVOICE_BYTES:
+            raise HTTPException(503, "A Billingo-számla PDF-je még nem tölthető le. Próbáld újra később.")
+        return response.content
+    try:
+        return response.json()
+    except ValueError:
+        raise HTTPException(503, "A Billingo válasza nem értelmezhető; ellenőrizd a számlát a Billingóban.")
+
+
+def billingo_list(path: str, key: str) -> list[dict]:
+    rows = []
+    for page in range(1, 21):
+        result = billingo_call("GET", path, key=key, params={"page": page, "per_page": 100})
+        if isinstance(result, list):
+            return result
+        if not isinstance(result, dict) or not isinstance(result.get("data"), list):
+            raise HTTPException(503, "A Billingo-lista nem olvasható.")
+        rows.extend(result["data"])
+        if page >= int(result.get("last_page") or 1):
+            return rows
+    raise HTTPException(503, "A Billingo-lista túl hosszú az egyértelmű kiválasztáshoz.")
+
+
+def billingo_tax_root(value: Any) -> str:
+    return re.sub(r"\D", "", str(value or ""))[:8]
+
+
+@app.post("/api/invoices/billingo")
+async def create_billingo_invoice(request: Request, giriton_pwa_session: str | None = Cookie(default=None)):
+    user = require_user(giriton_pwa_session)
+    courier_id, courier_name = courier_identity(user)
+    if courier_id != "7644" or user.get("_previewedBy"):
+        raise HTTPException(403, "Ez a Billingo-kapcsolat csak Gurzó Balázs számára érhető el.")
+    provider = billing_provider_row(courier_id)
+    if provider.get("provider") != "billingo" or not provider.get("encrypted_api_key"):
+        raise HTTPException(409, "A Profilban válaszd ki a Billingót és mentsd el az API-kulcsot.")
+    try:
+        key = billing_provider_cipher().decrypt(provider["encrypted_api_key"].encode()).decode()
+    except Exception:
+        raise HTTPException(503, "A Billingo-kulcs nem olvasható; mentsd el újra a profilban.")
+    data = await request.json()
+    month = parse_month(str(data.get("month") or ""))
+    if month.strftime("%Y-%m") != "2026-11":
+        raise HTTPException(422, "A Billingo-gomb jelenleg a novemberi elszámolásra érhető el.")
+    require_workflow_month_allowed(user, month)
+    require_courier_workflow_unlocked(user, month, "invoice_upload")
+    require_prerequisite(user, month, "invoice_submit", "")
+    documents, status_rows, _ = read_workflow_rows(user, month)
+    states = status_map(status_rows, "")
+    if invoice_document_exists_for_process(documents, ""):
+        raise HTTPException(409, "Ehhez az elszámoláshoz már érkezett számla.")
+    financial = build_financial_breakdown(user, month)
+    if not financial.get("available") or not financial.get("hubPublished") or financial.get("hubPhase") in {None, "hidden", "settlement_only"} or not workflow_done(states, "settlement"):
+        raise HTTPException(409, "Előbb fogadd el a közzétett elszámolást.")
+    snapshot_id = str(financial.get("snapshotId") or "")
+    if not snapshot_id or snapshot_id != str(data.get("snapshotId") or ""):
+        raise HTTPException(409, "Az elszámolás időközben változott. Frissítsd az oldalt.")
+    tig = build_workflow_tig_breakdown(user, month, financial)
+    profile = read_billing_profile(user)
+    own_tax = billingo_tax_root(profile.get("tax_number"))
+    org = billingo_call("GET", "/organization", key=key)
+    if len(own_tax) != 8 or not isinstance(org, dict) or billingo_tax_root(org.get("tax_code")) != own_tax:
+        raise HTTPException(409, "A Billingo-fiók adószáma nem egyezik a futár számlázási adataival.")
+    partners = [p for p in billingo_list("/partners", key) if billingo_tax_root(p.get("taxcode")) == "32649460"]
+    if len(partners) != 1:
+        raise HTTPException(409, "A Billingóban pontosan egy Just in Time partner szükséges a 32649460 adószámmal.")
+    blocks = [b for b in billingo_list("/document-blocks", key) if b.get("id")]
+    configured_block = load_setting("BILLINGO_BLOCK_ID_7644")
+    if configured_block:
+        blocks = [b for b in blocks if str(b["id"]) == configured_block]
+    if len(blocks) != 1:
+        raise HTTPException(409, "Állítsd be a BILLINGO_BLOCK_ID_7644 számlatömb-azonosítót a szerveren.")
+    vendor_id = f"jitt-7644-{month:%Y%m}"
+    try:
+        payload = build_invoice_payload(tig, partner_id=partners[0]["id"], block_id=blocks[0]["id"], vendor_id=vendor_id)
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(409, str(exc))
+    bank_id = load_setting("BILLINGO_BANK_ACCOUNT_ID_7644")
+    if bank_id:
+        if not bank_id.isdigit():
+            raise HTTPException(503, "Hibás Billingo bankszámla-azonosító.")
+        payload["bank_account_id"] = int(bank_id)
+    claim = {"courier_id": courier_id, "courier_name": courier_name, "action_key": "billingo_issue_claim",
+             "document_month": month.isoformat(), "status": "open", "status_note": snapshot_id,
+             "updated_by": courier_name, "updated_at": datetime.now(timezone.utc).isoformat()}
+    inserted = supabase_rest("POST", "peopleforce_card_statuses", params={"on_conflict": "courier_id,document_month,action_key"},
+                             payload=claim, prefer="resolution=ignore-duplicates,return=representation")
+    if inserted:
+        require_courier_workflow_unlocked(user, month, "invoice_upload")
+        current = build_financial_breakdown(user, month)
+        if str(current.get("snapshotId") or "") != snapshot_id or not current.get("hubPublished"):
+            raise HTTPException(409, "Az elszámolás megváltozott; számla nem készült. Kérj admin segítséget.")
+        document = billingo_call("POST", "/documents", key=key, payload=payload)
+    else:
+        previous = next((r for r in status_rows if r.get("action_key") == "billingo_issue_claim"), None)
+        if not previous or previous.get("status_note") != snapshot_id:
+            raise HTTPException(409, "Már indult számlakészítés egy másik elszámolásból. Kérj admin segítséget.")
+        document = billingo_call("GET", "/documents/vendor/" + quote(vendor_id, safe=""), key=key)
+    if not isinstance(document, dict) or not document.get("id") or not document.get("invoice_number"):
+        raise HTTPException(503, "A Billingo számlája még nem azonosítható. Ellenőrizd a Billingóban.")
+    if money_int(document.get("gross_total")) != money_int(tig.get("finalTotalHuf")):
+        raise HTTPException(409, "A kiállított Billingo-számla összege eltér az elszámolástól; admin ellenőrzés szükséges.")
+    content = billingo_call("GET", f"/documents/{int(document['id'])}/download", key=key, pdf=True)
+    require_courier_workflow_unlocked(user, month, "invoice_upload")
+    number = str(document["invoice_number"])
+    document_id = str(uuid5(NAMESPACE_URL, f"jitt/billingo/{courier_id}/{month.isoformat()}"))
+    supabase_rest("POST", "peopleforce_documents", payload={"id": document_id, "courier_id": courier_id,
+        "courier_name": courier_name, "document_type": "invoice", "document_month": month.isoformat(),
+        "title": f"Számla {number}", "file_name": f"billingo_{document['id']}.pdf", "mime_type": "application/pdf",
+        "file_size": len(content), "file_content_base64": base64.b64encode(content).decode("ascii"),
+        "note": f"Fizetési mód: Átutalás; bruttó összesen: {money_int(tig.get('finalTotalHuf'))} Ft; Teljesítés-összesítő/elszámolás: {november_settlement_reference(courier_id, month)}. Billingo ID: {document['id']}",
+        "uploaded_by": courier_name}, prefer="resolution=ignore-duplicates,return=representation", timeout=60)
+    upsert_workflow_status(user, month, "invoice_submit", "done", "A Billingo-számla kiállítva és eltárolva.")
+    upsert_workflow_status(user, month, "invoice_check", "open", "A Billingo-számla feltöltése sikeres. Jóváhagyás szükséges.")
+    upsert_workflow_status(user, month, "my_invoices", "open", "A számla admin ellenőrzésre és kifizetésre vár.")
+    upsert_workflow_status(user, month, "invoice_payment", "open", "Admin számlaelfogadásra és kifizetésre vár.")
+    return {"invoiceNumber": number, "workflow": build_workflow(user, month, "")}
 
 
 @app.post("/api/invoices/check")
