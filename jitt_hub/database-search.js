@@ -7,6 +7,39 @@ const databaseSources={
   routes:['Túrastatisztikák','Route ID, futárnév, futár ID vagy rendszám',['work_date','route_id','courier_name','warehouse_code','vehicle_plate','stops']],
   complaints:['Beküldött panaszok','Futárnév, Route ID vagy panasz szövege',['date','source','courier_name','topic','status']],
 };
+
+const billingoTaxDialog = document.querySelector('#billingo-tax-dialog');
+document.querySelector('#billingo-tax-open').addEventListener('click', () => {
+  document.querySelector('#billingo-tax-status').textContent = '';
+  document.querySelector('#billingo-tax-result').replaceChildren();
+  billingoTaxDialog.showModal();
+});
+document.querySelector('#billingo-tax-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget, button = form.querySelector('button[type="submit"]');
+  const status = document.querySelector('#billingo-tax-status'), output = document.querySelector('#billingo-tax-result');
+  output.replaceChildren(); button.disabled = true; status.textContent = 'Adószám ellenőrzése folyamatban…';
+  try {
+    const response = await fetch('/api/billingo-tax-check', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({taxNumber:form.elements.taxNumber.value.trim()})});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Az ellenőrzés nem sikerült.');
+    const labels = {tax_number:'Adószám', taxNumber:'Adószám', result:'Ellenőrzés eredménye', name:'Név', taxpayer_name:'Adózó neve', taxpayerName:'Adózó neve', address:'Cím', country:'Ország', post_code:'Irányítószám', postal_code:'Irányítószám', city:'Település', address_line:'Cím', street:'Utca', valid:'Érvényes', message:'Üzenet'};
+    const list = document.createElement('dl');
+    const append = (value, path = '') => {
+      if (value !== null && typeof value === 'object') {
+        for (const [key, child] of Object.entries(value)) append(child, path ? `${path} / ${labels[key] || key}` : labels[key] || key);
+      } else {
+        const dt = document.createElement('dt'), dd = document.createElement('dd');
+        dt.textContent = path || 'Eredmény'; dd.textContent = value === true ? 'Igen' : value === false ? 'Nem' : value == null || value === '' ? 'Nincs adat' : String(value);
+        list.append(dt, dd);
+      }
+    };
+    append(data.result);
+    output.append(list);
+    status.textContent = 'A Billingo válasza:';
+  } catch (error) { status.textContent = error.message || 'Az ellenőrzés nem sikerült.'; }
+  finally { button.disabled = false; }
+});
 const databaseLabels={
   date:'Dátum',shift_date:'Műszak napja',work_date:'Nap',shift_time:'Kezdés',user_email:'E-mail',operation:'Művelet',
   booked_at:'Foglalás ideje',warehouse:'Raktár',warehouse_code:'Raktár',courier_id:'Futár ID',courier_name:'Futár',

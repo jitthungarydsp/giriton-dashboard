@@ -153,7 +153,17 @@
           <button class="c360-button" type="button" data-db-step="-1">Előző</button>
           <button class="c360-button" type="button" data-db-step="1">Következő</button>
         </div>
+        <button class="c360-button" type="button" id="billingo-tax-open">Adószám ellenőrzése</button>
       </article>
+      <dialog class="c360-profile-dialog" id="billingo-tax-dialog" aria-labelledby="billingo-tax-title">
+        <header><h2 id="billingo-tax-title">Adószám ellenőrzése</h2><form method="dialog"><button class="c360-button">Bezárás</button></form></header>
+        <form id="billingo-tax-form" class="db-form">
+          <label class="db-query">Ellenőrizendő adószám<input name="taxNumber" inputmode="numeric" placeholder="12345678-1-12" required></label>
+          <button class="c360-button" type="submit">Ellenőrzés</button>
+        </form>
+        <p id="billingo-tax-status" role="status" aria-live="polite"></p>
+        <div id="billingo-tax-result"></div>
+      </dialog>
       <dialog class="c360-profile-dialog" id="database-detail" aria-labelledby="database-title">
         <header><h2 id="database-title">Találat részletei</h2><form method="dialog"><button class="c360-button">Bezárás</button></form></header>
         <div id="database-fields"></div>
@@ -554,7 +564,7 @@
   <script src="/schedule.js?v=live-hub-refresh"></script>
   <script src="/schedule-day-draft.js?v=standby-cards"></script>
   <script src="/schedule-booking.js?v=slot-availability"></script>
-  <script src="/database-search.js"></script>
+  <script src="/database-search.js?v=tax-check-1"></script>
   <script src="/vehicle-comparison.js?v=monthly-calendar" defer></script>
   <script src="/vehicle-calendar.js?v=courier-views" defer></script>
   <script src="/jobs.js?v=5" defer></script>
