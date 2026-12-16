@@ -22,6 +22,9 @@ test('Courier status view shows current status, absent settlement and month-spec
  ctx.dailyStatusFilter='Elszámolás elfogadására vár';ctx.renderDailyCourierStatuses(root,'',null);assert(!root.innerHTML.includes('Ádám'));assert.match(root.innerHTML,/Státuszlevél küldése/);
  ctx.dailyStatusFilter='';ctx.renderDailyCourierStatuses(root,'',null);
  assert.match(root.innerHTML,/Elszámolás elfogadására vár/);assert.match(root.innerHTML,/Nincs rögzített elszámolás/);
+ ctx.dailyTasksPayload.statuses.rows[0].dashboard_status_label='Reklamáció';ctx.renderDailyCourierStatuses(root,'',null);
+ assert.match(root.innerHTML,/data-status-courier="9245" data-status-label="Reklamáció" data-status-month="2026-11"/);
+ ctx.dailyTasksPayload.statuses.rows[0].dashboard_status_label='Elszámolás elfogadására vár';
  assert.match(root.innerHTML,/Nem tölthető be/);
  ctx.dailyTasksPayload.preparedSnapshots={rows:[{courier_id:6909,created_at:'2026-12-14T08:00:00Z'}]};
  ctx.renderDailyCourierStatuses(root,'',null);assert.match(root.innerHTML,/Elmentve · 2026-12-14T08:00:00Z/);assert.match(root.innerHTML,/Nincs mentett snapshot/);
