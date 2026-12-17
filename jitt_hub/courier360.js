@@ -257,6 +257,7 @@ function c360Performance(p) {
     `<span style="height:${peak?Math.max(4,100*Math.abs(row.amount)/peak):4}%" title="${esc(c360Date(row.date,false)+' · '+huf(row.amount))}"></span>`).join('')}</div>`:'';
 
   return `<p class="c360-source">${month}</p>
+    <div class="c360-performance-block"><h4>Óradíj</h4>${p.hourlyRate?.available?`<strong>${huf(p.hourlyRate.hourlyHuf)} / óra</strong><p class="c360-source">Mentett bevétel − kiadás: ${huf(p.hourlyRate.amountHuf)} · Jelenlét: ${Math.floor(p.hourlyRate.seconds/3600)} ó ${Math.floor(p.hourlyRate.seconds%3600/60)} perc · ${p.hourlyRate.days} nap${p.hourlyRate.incomplete?` · ${p.hourlyRate.incomplete} hiányos nap nincs beleszámítva`:''}</p><p class="c360-source">Becsekkolástól kicsekkolásig; szünetekkel együtt. Pénzügyi mentés: ${esc(c360Date(p.hourlyRate.snapshotAt))}</p>`:`<p class="c360-source">${esc(p.hourlyRate?.reason||'Óradíj betöltése…')}</p>`}</div>
     ${routes?`<div class="c360-performance-block">${c360PerformanceHeading('routes')}
       ${bar('Kifutott / rögzített',routes.completed,routes.total,value=>nf.format(value)+' / '+nf.format(routes.total),'route')}
     </div><div class="c360-performance-block">${c360PerformanceHeading('tips')}<strong>${huf(routes.tipHuf)}</strong>${tipChart}</div>
@@ -1366,11 +1367,12 @@ async function c360RefreshPerformance() {
     if (result.courierId!==id || result.performancePeriodStart!==operationalMonth+'-01') throw Error('Eltérő futár vagy hónap.');
     const previous=c360PerformancePayload(payload);
     const sameMonth=previous.performancePeriodStart===result.performancePeriodStart;
-    c360PerformanceRefreshData={sequence,message:result.monthlyPerformance===null || result.performanceAdjustments===null
+    c360PerformanceRefreshData={sequence,message:result.monthlyPerformance===null || result.performanceAdjustments===null || (!window.hubSuperCoordinator && result.hourlyRate===null)
       ? 'Részleges frissítés. A korábbi elérhető adatok látszanak.' : '',values:{
       performancePeriodStart:result.performancePeriodStart,
       monthlyPerformance:result.monthlyPerformance??(sameMonth?previous.monthlyPerformance:null),
       performanceAdjustments:result.performanceAdjustments??(sameMonth?previous.performanceAdjustments:null),
+      hourlyRate:result.hourlyRate??(sameMonth?previous.hourlyRate:null),
     }};
     const target=$('#c360-performance-data');
     const html=c360Performance(c360PerformancePayload(payload));
@@ -1379,7 +1381,7 @@ async function c360RefreshPerformance() {
   } catch {
     if (sequence===courier360State.sequence) {
       const values=c360PerformancePayload(payload);
-      c360PerformanceRefreshData={sequence,values:{performancePeriodStart:values.performancePeriodStart,monthlyPerformance:values.monthlyPerformance,performanceAdjustments:values.performanceAdjustments},
+      c360PerformanceRefreshData={sequence,values:{performancePeriodStart:values.performancePeriodStart,monthlyPerformance:values.monthlyPerformance,performanceAdjustments:values.performanceAdjustments,hourlyRate:values.hourlyRate},
         message:'A frissítés sikertelen. A korábbi adatok látszanak.'};
       $('#c360-performance-update').textContent=c360PerformanceMessage();
     }
@@ -1415,7 +1417,7 @@ async function loadCourier360({search=''}={}){
     const p=await api('/api/courier360?'+new URLSearchParams({courier:id,date,month,operationalMonth:c360OperationalMonth()}));
     if(sequence!==courier360State.sequence)return;
     courier360State.month=p.periodStart.slice(0,7);
-    courier360State.payload=p;renderCourier360();c360RefreshLive();
+    courier360State.payload=p;renderCourier360();c360RefreshLive();c360RefreshPerformance();
     if(search){
       const input=$('#c360-search-input');
       input.value=search;
