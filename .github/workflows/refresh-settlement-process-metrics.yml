@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       month:
-        description: Elszámolási hónap (YYYY-MM). Üresen az aktuális és az előző két hónap.
+        description: Elszámolási hónap (YYYY-MM). Üresen az aktuális hónap.
         type: string
         required: false
 
@@ -35,7 +35,7 @@ jobs:
       - name: Recalculate and verify monthly metrics
         shell: bash
         run: |
-          selection=(--recent-months 3)
+          selection=(--recent-months 1)
           if [[ -n "$SETTLEMENT_METRIC_MONTH" ]]; then
             selection=(--months "$SETTLEMENT_METRIC_MONTH")
           fi

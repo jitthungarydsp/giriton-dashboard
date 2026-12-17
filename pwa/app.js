@@ -3315,10 +3315,7 @@ function renderStatistics() {
   }
 
   const summary = payload.summary || {};
-  const previousPayload = state.statisticsPrevious || {};
-  const previousSummary = previousPayload.summary || {};
   const currentQuality = payload.qualitySummary || {};
-  const previousQuality = previousPayload.qualitySummary || {};
   const routes = Number(summary.routes || 0);
   const orders = Number(summary.orders || 0);
 
@@ -3335,14 +3332,12 @@ function renderStatistics() {
   `;
   const personalComparison = `
     <section class="courier-statistics-compare">
-      <div class="process-title"><span class="step-code">↗</span><div><h3>Havi összehasonlítás</h3><p>Az aktuális hónap eredménye az előző hónaphoz képest.</p></div></div>
+      <div class="process-title"><span class="step-code">∑</span><div><h3>Havi összesítés</h3><p>A kiválasztott hónap eredményei.</p></div></div>
       <div class="admin-stat-donut-grid courier-stat-donut-grid">
-        ${adminDonutCard("Összes kör", "Kivitt túrák", routes, previousSummary.routes)}
-        ${adminDonutCard("Összes cím", "Teljesített rendelések", orders, previousSummary.orders)}
-        ${adminDonutCard("No-show", "Nem jelent meg műszakban", visibleQualityCount(currentQuality, "noShow"), visibleQualityCount(previousQuality, "noShow"))}
-        ${adminDonutCard("Műszakkésés", "Késő sorba állás / műszakkezdés", visibleQualityCount(currentQuality, "lateShift"), visibleQualityCount(previousQuality, "lateShift"))}
-        ${adminMoneyDonutCard("Borravaló", "Összes borravaló", summary.tipsTotalHuf, previousSummary.tipsTotalHuf)}
-        ${adminPlaceholderDonutCard("Várható bevétel", "Havi várható kifizetés")}
+        ${[["Összes kör", formatCount(routes)], ["Összes cím", formatCount(orders)],
+            ["No-show", formatCount(visibleQualityCount(currentQuality, "noShow"))],
+            ["Műszakkésés", formatCount(visibleQualityCount(currentQuality, "lateShift"))],
+            ["Borravaló", formatHuf(summary.tipsTotalHuf)]].map(([label, value]) => `<article class="admin-stat-donut-card"><h3>${escapeHtml(label)}</h3><strong>${value}</strong></article>`).join("")}
       </div>
     </section>
   `;
@@ -3400,17 +3395,10 @@ async function loadStatistics(options = {}) {
     if (state.user?.canPreviewCouriers && state.workflowPreviewCourierId) {
       params.set("courier", state.workflowPreviewCourierId);
     }
-    const previousParams = new URLSearchParams({ month: previousMonthValue(state.statisticsMonth), _: String(Date.now()) });
-    if (state.user?.canPreviewCouriers && state.workflowPreviewCourierId) {
-      previousParams.set("courier", state.workflowPreviewCourierId);
-    }
-    const [payload, previousPayload] = await Promise.all([
-      api(`/api/statistics/monthly?${params.toString()}`),
-      api(`/api/statistics/monthly?${previousParams.toString()}`),
-    ]);
+    const payload = await api(`/api/statistics/monthly?${params.toString()}`);
     if (requestSeq !== state.statisticsRequestSeq) return;
     state.statistics = payload;
-    state.statisticsPrevious = previousPayload;
+    state.statisticsPrevious = null;
     const dates = Object.keys(dailyHistoryByDate(payload.dailyHistory || [])).sort().reverse();
     if (!options.resetHistory && requestedHistoryDate && dates.includes(requestedHistoryDate)) {
       state.statisticsHistoryDate = requestedHistoryDate;

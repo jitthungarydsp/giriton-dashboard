@@ -134,6 +134,9 @@ def publish(cache_file):
             payload = {"headers": headers}
             if backup and (backup.get("Authorization") or backup.get("Cookie")) != new_token:
                 payload["backupHeaders"] = backup
+            if saved.status_code == 200 and previous == payload:
+                print("Hub session unchanged; upload skipped.")
+                return
             response = storage_request("POST", json=payload)
             if response.ok:
                 print("Hub session shared.")
