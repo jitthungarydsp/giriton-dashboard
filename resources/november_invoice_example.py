@@ -17,6 +17,6 @@ def november_income_invoice(tig, financial, build_tig):
     tip = int(round(float((cards.get('tip') or {}).get('amountHuf') or 0)))
     generated = build_tig({'vat_status': 'ÁFÁS' if tig.get('taxMode') == 'vat' else 'AAM'},
                           {'payable': income, 'tip': tip, 'cash': 0})
-    return {**tig, 'rows': generated['rows'], 'finalTotalHuf': generated['finalTotalHuf'],
+    return {**tig, 'incomeOnlyExample': True, 'rows': generated['rows'], 'finalTotalHuf': generated['finalTotalHuf'],
             'transferServiceHuf': generated['transferServiceHuf'], 'tipHuf': generated['tipHuf'],
             'cashGrossHuf': 0, 'cashNetDeductionHuf': 0, 'cashVatHuf': 0}

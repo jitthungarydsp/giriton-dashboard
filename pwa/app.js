@@ -5830,6 +5830,7 @@ function documentTypeLabel(documentType) {
   const labels = {
     settlement: "Elszámolás",
     tig: "Teljesítés-összesítő",
+    financial_correction: "Javított teljesítés-összesítő",
     invoice: "Számla",
     invoice_submit: "Számla",
     invoice_check: "Számla ellenőrzés",

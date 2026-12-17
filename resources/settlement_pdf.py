@@ -516,7 +516,88 @@ def _tig_pdf_vat_cell(row: dict[str, Any]) -> str:
     return ""
 
 
+def build_november_income_example_pdf(courier: dict[str, Any], tig_breakdown: dict[str, Any]) -> bytes:
+    """Render the income-only November document using the PWA invoice example layout."""
+    from reportlab.pdfgen.canvas import Canvas
+
+    regular, bold = _font_names()
+    buf = BytesIO()
+    canvas = Canvas(buf, pagesize=A4)
+    page_width, page_height = A4
+    ink = colors.HexColor('#17231c')
+    muted = colors.HexColor('#65736d')
+    card = colors.HexColor('#f9faf8')
+    border = colors.HexColor('#dce3da')
+    green = colors.HexColor('#eef4e5')
+    margin = 30
+    width = page_width - 2 * margin
+    canvas.setFillColor(green)
+    canvas.rect(0, 0, page_width, page_height, stroke=0, fill=1)
+
+    def rounded(x, top, w, height, fill=card, stroke=border, radius=12):
+        canvas.setFillColor(fill); canvas.setStrokeColor(stroke)
+        canvas.roundRect(x, top-height, w, height, radius, stroke=1, fill=1)
+
+    def paragraph(text, x, top, w, font=regular, size=10, leading=15, color=ink):
+        style = ParagraphStyle('income_pdf', fontName=font, fontSize=size, leading=leading, textColor=color)
+        p = Paragraph(text, style)
+        _, h = p.wrap(w, page_height)
+        p.drawOn(canvas, x, top-h)
+        return h
+
+    meta = _tig_document_dates(courier)
+    seller_name = str(courier.get('company_name') or courier.get('name') or '')
+    seller_address = str(courier.get('address') or courier.get('company_address') or '-')
+    seller_tax = str(courier.get('tax_number') or courier.get('tax_id') or '-')
+    y = page_height - margin
+    paragraph('Teljesítés-összesítő', margin, y, width, bold, 16, 20)
+    y -= 30
+    gap = 10
+    col = (width-gap)/2
+    buyer_lines = '<b>VEVŐ</b><br/><b>Just in Time Transport Hungary Kft.</b><br/>1201 Budapest<br/>Atléta utca 44.<br/>Adószám: 32649460-2-43'
+    seller_lines = '<b>ELADÓ</b><br/><b>'+escape(seller_name)+'</b><br/>'+escape(seller_address)+'<br/><br/>Adószám: '+escape(seller_tax)
+    style = ParagraphStyle('party_measure',fontName=bold,fontSize=10.5,leading=16)
+    heights = [Paragraph(lines,style).wrap(col-28,page_height)[1] for lines in (buyer_lines,seller_lines)]
+    box_height = max(heights)+28
+    for x, lines in ((margin,buyer_lines),(margin+col+gap,seller_lines)):
+        rounded(x,y,col,box_height)
+        paragraph(lines,x+14,y-14,col-28,bold,10.5,16)
+    y -= box_height+10
+    detail = (f"<u><b>Teljesítési időszak: {escape(str(meta['periodLabel']))}</b></u><br/>"
+              f"<b>Teljesítés: {escape(str(meta['performanceDate']))} (T+8 nap)</b><br/>"
+              f"<b>Fizetési határidő: {escape(str(meta['paymentDueDate']))} (T+8 nap)</b><br/>"
+              f"<b>Megjegyzés: {escape(str(meta['note']))}</b>")
+    h = Paragraph(detail,style).wrap(width-28,page_height)[1]+28
+    rounded(margin,y,width,h)
+    paragraph(detail,margin+14,y-14,width-28,bold,10.5,16)
+    y -= h+10
+    rows = [r for r in tig_breakdown.get('rows') or [] if r.get('key') not in {'cash_service','cash_deduction','tig_cash_deduction'}]
+    header_h, row_h = 34, 52
+    total_h = header_h+len(rows)*row_h
+    rounded(margin,y,width,total_h)
+    canvas.setFillColor(ink)
+    canvas.roundRect(margin,y-header_h,width,header_h,10,stroke=0,fill=1)
+    canvas.rect(margin,y-header_h,width,header_h-10,stroke=0,fill=1)
+    positions = [margin+12, margin+width*0.58, margin+width*0.76, margin+width-12]
+    canvas.setFillColor(colors.white); canvas.setFont(bold,9)
+    canvas.drawString(positions[0],y-21,'TÉTEL')
+    for x, label in zip(positions[1:],('NETTÓ','ÁFA','BRUTTÓ')): canvas.drawRightString(x,y-21,label)
+    y -= header_h
+    for row in rows:
+        canvas.setStrokeColor(border); canvas.line(margin,y,margin+width,y)
+        paragraph('<b>'+escape(str(row.get('label') or ''))+'</b>',positions[0],y-8,width*.43,bold,10,13)
+        if row.get('note'): paragraph(escape(str(row['note'])),positions[0],y-24,width*.43,regular,8,10,muted)
+        canvas.setFillColor(ink); canvas.setFont(bold,10)
+        for x, value in zip(positions[1:],(_money(row.get('netHuf')), _tig_pdf_vat_cell(row), _money(row.get('grossHuf')))):
+            canvas.drawRightString(x,y-24,str(value))
+        y -= row_h
+    canvas.showPage(); canvas.save()
+    return buf.getvalue()
+
+
 def build_tig_pdf(courier: dict[str, Any], amounts: dict[str, float], tig_breakdown: dict[str, Any] | None = None) -> bytes:
+    if (tig_breakdown or {}).get('incomeOnlyExample'):
+        return build_november_income_example_pdf(courier, tig_breakdown)
     regular, bold = _font_names()
     base_styles = _styles(regular, bold)
     styles = {

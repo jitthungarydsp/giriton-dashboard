@@ -18659,6 +18659,16 @@ def acceptance_action_label(action: str) -> str:
     }.get(str(action or "").strip(), str(action or "").strip() or "Dokumentum")
 
 
+def acceptance_financial_sections(financial_breakdown: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Use card totals once; aggregate and detail cards must not be added twice."""
+    income_keys = {"base", "delay_bonus", "compliance_bonus", "address_bonus_kifli", "loyalty_bonus", "customer_rating", "bonus", "correction_income"}
+    cards = financial_breakdown.get("cards") or []
+    def pick(keys):
+        return [card for card in cards if card.get("key") in keys and card.get("amountKind") != "count"]
+    incomes, tips = pick(income_keys), pick({"tip"})
+    return [("Bevételi tételek", incomes), ("Borravaló", tips)]
+
+
 def acceptance_snapshot_rows(action: str, financial_breakdown: dict[str, Any], tig_breakdown: dict[str, Any]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     if action == "tig":
@@ -18784,14 +18794,12 @@ def build_acceptance_snapshot_pdf(payload: dict[str, Any]) -> bytes:
         ),
         Spacer(1, 6 * mm),
         Table(
-            [
-                [Paragraph("PWA elszámolás végösszeg", styles["body"]), Paragraph("Teljesítés-összesítő végösszeg", styles["body"])],
-                [
-                    Paragraph(format_snapshot_huf(payload.get("payable_huf")), styles["amount"]),
-                    Paragraph(format_snapshot_huf(payload.get("tig_final_total_huf")), styles["amount"]),
-                ],
-            ],
-            colWidths=[86 * mm, 86 * mm],
+            [[Paragraph("Teljesítés-összesítő bevételi összeg", styles["body"])],
+             [Paragraph(format_snapshot_huf(payload.get("tig_final_total_huf")), styles["amount"])]]
+            if payload.get("action_key") == "tig" else
+            [[Paragraph("PWA elszámolás végösszeg", styles["body"]), Paragraph("Teljesítés-összesítő végösszeg", styles["body"])],
+             [Paragraph(format_snapshot_huf(payload.get("payable_huf")), styles["amount"]), Paragraph(format_snapshot_huf(payload.get("tig_final_total_huf")), styles["amount"])]] ,
+            colWidths=[172 * mm] if payload.get("action_key") == "tig" else [86 * mm, 86 * mm],
         ),
         Spacer(1, 7 * mm),
         Paragraph("Látható PWA tételek az elfogadás pillanatában", styles["body"]),
@@ -18824,6 +18832,27 @@ def build_acceptance_snapshot_pdf(payload: dict[str, Any]) -> bytes:
         )
     )
     story.append(detail_table)
+    financial = snapshot.get("financialBreakdown") or {}
+    for heading, cards in acceptance_financial_sections(financial):
+        if not cards:
+            continue
+        story.append(Spacer(1, 5 * mm))
+        story.append(Paragraph(html.escape(heading), styles["body"]))
+        financial_rows = []
+        for card in cards:
+            value = card.get("amountHuf")
+            financial_rows.append([
+                Paragraph(html.escape(str(card.get("label") or card.get("key") or "-")), styles["small"]),
+                Paragraph(html.escape("Nincs adat" if value is None else format_snapshot_huf(value)), styles["small"]),
+            ])
+        section_table = Table(financial_rows, colWidths=[138 * mm, 34 * mm])
+        section_table.setStyle(TableStyle([
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#dce3da")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+            ("ROWBACKGROUNDS", (0, 0), (-1, -1), [colors.white, colors.HexColor("#f9faf8")]),
+        ]))
+        story.append(section_table)
     story.append(Spacer(1, 5 * mm))
     story.append(Paragraph("Ez a dokumentum a PWA elfogadás pillanatában látható értékek automatikus másolata.", styles["small"]))
     doc.build(story)
