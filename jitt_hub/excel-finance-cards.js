@@ -105,7 +105,7 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
       const subtotal = amounts.length ? amounts.reduce((sum, value) => sum + Number(value), 0) : null;
       const upload = kind === 'income'
         ? '<button type="button" class="c360-button" data-c360-finance-step="invoice_submit">Számla feltöltése</button>'
-        : '<button type="button" class="c360-button" data-c360-expense-invoices aria-haspopup="dialog">Számla feltöltése</button>';
+        : '<button type="button" class="c360-button" data-c360-expense-invoices="expense" aria-haspopup="dialog">Kiadási számla feltöltése</button><button type="button" class="c360-button" data-c360-expense-invoices="device" aria-haspopup="dialog">Eszközhasználati számla feltöltése</button>';
       const review = kind === 'income' && month === '2026-11'
         ? '<button type="button" class="c360-button" data-c360-finance-step="invoice_check">Számla jóváhagyása</button>' : '';
       return {

@@ -27,7 +27,8 @@ test('Courier finance pins summary and totals and opens Excel route details and 
  assert.equal(await groups.nth(0).locator('h4').innerText(),'Bevétel');
  assert.equal(await groups.nth(1).locator('h4').innerText(),'Kiadás');
  assert.equal(await groups.nth(0).getByRole('button',{name:'Számla feltöltése'}).count(),1);
- assert.equal(await groups.nth(1).getByRole('button',{name:'Számla feltöltése'}).count(),1);
+ assert.equal(await groups.nth(1).getByRole('button',{name:'Kiadási számla feltöltése',exact:true}).count(),1);
+ assert.equal(await groups.nth(1).getByRole('button',{name:'Eszközhasználati számla feltöltése',exact:true}).count(),1);
  assert.equal(await groups.nth(1).locator('[data-daily-finance-card="vehicle_fee"]').count(),1);
  const incomeSubtotal=page.locator('[data-finance-subtotal="income"] strong');
  const expenseSubtotal=page.locator('[data-finance-subtotal="expense"] strong');
@@ -75,8 +76,8 @@ test('Courier finance pins summary and totals and opens Excel route details and 
  });
  await page.addScriptTag({content:`async function api(url,opt){
   if(url.startsWith('/api/courier360-expense-invoices?')){
-   if(opt?.method==='POST'){calls.push({action:'expense_upload', filename:opt.body.get('invoice_file').name});return {ok:true};}
-   return {files:calls.some(row=>row.action==='expense_upload')?[{file:'stored--kiadas.pdf',name:'kiadas.pdf'}]:[]};
+   if(opt?.method==='POST'){calls.push({action:'expense_upload', filename:opt.body.get('invoice_file').name,type:opt.body.get('invoice_type')});return {ok:true};}
+   return {files:calls.filter(row=>row.action==='expense_upload').map(row=>({file:'stored--'+row.filename,name:row.filename,type:row.type}))};
   }
   if(!opt)return url.startsWith('/api/pwa-finance-source')?{source:'excel',phase:'original'}:structuredClone(courier360State.payload.hubExcelFinance);
   const payload=opt.body instanceof FormData?JSON.parse(opt.body.get('payload')):JSON.parse(opt.body);calls.push({url,...payload});
@@ -90,7 +91,7 @@ test('Courier finance pins summary and totals and opens Excel route details and 
   if(payload.action==='recheck_invoice')return {validation:{ok:true,checks:[{title:'Összeg',status:'ok',detail:'Egyezik'}]}};
   return {ok:true,message:'Mentve'};
  }async function loadCourier360(){const p=courier360State.payload;delete p.financeWorkflow;document.querySelector('.c360-content').innerHTML=c360Finance(p);await c360LoadFinanceWorkflow(p);}`});
- await groups.nth(1).getByRole('button',{name:'Számla feltöltése'}).click();
+ await groups.nth(1).getByRole('button',{name:'Kiadási számla feltöltése',exact:true}).click();
  const expenseDialog=page.getByRole('dialog',{name:'Kiadási számlák'});
  await expenseDialog.locator('[name="invoice_file"]').setInputFiles({name:'kiadas.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});
  await expenseDialog.getByRole('button',{name:'Számla feltöltése'}).click();
@@ -98,6 +99,14 @@ test('Courier finance pins summary and totals and opens Excel route details and 
  assert.equal(await page.evaluate(()=>calls.find(c=>c.action==='expense_upload').filename),'kiadas.pdf');
  await expenseDialog.getByRole('button',{name:'Bezárás'}).click();
  await expenseDialog.waitFor({state:'hidden'});
+ await groups.nth(1).getByRole('button',{name:'Eszközhasználati számla feltöltése',exact:true}).click();
+ const deviceDialog=page.getByRole('dialog',{name:'Eszközhasználati díj számlái'});
+ assert.equal(await deviceDialog.getByRole('link',{name:'kiadas.pdf'}).count(),0);
+ await deviceDialog.locator('[name="invoice_file"]').setInputFiles({name:'eszkoz.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});
+ await deviceDialog.getByRole('button',{name:'Számla feltöltése'}).click();
+ await deviceDialog.getByRole('link',{name:'eszkoz.pdf'}).waitFor();
+ assert.equal(await page.evaluate(()=>calls.find(c=>c.filename==='eszkoz.pdf').type),'device');
+ await deviceDialog.getByRole('button',{name:'Bezárás'}).click();
 
  await page.locator('[data-daily-finance-card="vehicle_fee"]').click();
  assert.match(await detail.textContent(),/ABC123/);

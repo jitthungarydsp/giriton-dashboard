@@ -94,13 +94,15 @@ async function c360RunWorkflowAction(action,form,button){
     const output=document.querySelector('[data-c360-workflow-status]');if(output)output.textContent=result.message||(result.validation?(result.validation.ok?'A számlaellenőrzés sikeres.':'A számlán javítandó tételek vannak.'):'A művelet mentve.');
   }catch(error){status.textContent=error.message;button.disabled=false;}
 }
-function c360OpenExpenseInvoices(p) {
+function c360OpenExpenseInvoices(p, type = 'expense') {
+  type = type === 'device' ? 'device' : 'expense';
+  const heading = type === 'device' ? 'Eszközhasználati díj számlái' : 'Kiadási számlák';
   const params = new URLSearchParams({courier:p.courier.id,month:p.periodStart.slice(0,7)});
   const url = '/api/courier360-expense-invoices?' + params;
   const dialog = document.createElement('dialog');
   dialog.className = 'c360-profile-dialog c360-expense-invoice-dialog';
   dialog.setAttribute('aria-labelledby','c360-expense-invoice-title');
-  dialog.innerHTML = `<header><h2 id="c360-expense-invoice-title">Kiadási számlák</h2>
+  dialog.innerHTML = `<header><h2 id="c360-expense-invoice-title">${heading}</h2>
       <button type="button" class="c360-button" data-expense-close>Bezárás</button></header>
     <p class="c360-source">${esc(p.courier.name||p.courier.id)} · ${esc(monthLabel(p.periodStart.slice(0,7)))}</p>
     <form><label>Számlafájl (PDF, legfeljebb 10 MB)
@@ -116,14 +118,15 @@ function c360OpenExpenseInvoices(p) {
     try {
       const result = await api(url);
       const list = document.createElement('ul');
-      for (const invoice of result.files) {
+      const selected = result.files.filter(invoice => (invoice.type || 'expense') === type);
+      for (const invoice of selected) {
         const row = list.appendChild(document.createElement('li'));
         const link = row.appendChild(document.createElement('a'));
         link.href = url + '&file=' + encodeURIComponent(invoice.file);
         link.textContent = invoice.name;
       }
       files.replaceChildren(list);
-      if (!result.files.length) files.textContent = 'Még nincs feltöltött kiadási számla.';
+      if (!selected.length) files.textContent = 'Ehhez a típushoz még nincs feltöltött számla.';
     } catch (error) {
       files.textContent = error.message;
     }
@@ -133,9 +136,11 @@ function c360OpenExpenseInvoices(p) {
     close.disabled = submit.disabled = true;
     status.textContent = 'Feltöltés…';
     try {
-      const result = await api(url,{method:'POST',body:new FormData(form)});
+      const data = new FormData(form);
+      data.set('invoice_type', type);
+      const result = await api(url,{method:'POST',body:data});
       form.reset();
-      status.textContent = result.emailWarning || 'A kiadási számla feltöltve; az értesítés sorba állítva.';
+      status.textContent = result.emailWarning || 'A számla feltöltve; az értesítés sorba állítva.';
       await reload();
     } catch (error) {
       status.textContent = error.message;
@@ -167,7 +172,7 @@ document.addEventListener('click',async event=>{
     if(!state?.courier||!state.month)return;
     const courier=String(state.courier),periodStart=state.month+'-01';
     if(expenseButton){
-      c360OpenExpenseInvoices({courier:{id:courier,name:state.row?.courierName},periodStart});
+      c360OpenExpenseInvoices({courier:{id:courier,name:state.row?.courierName},periodStart}, expenseButton.dataset.c360ExpenseInvoices);
     }else{
       courier360State.financeStep=financeButton.dataset.c360FinanceStep;
       courier360State.financeStepContext=courier+':'+periodStart;
@@ -177,7 +182,7 @@ document.addEventListener('click',async event=>{
   }
   if(expenseButton){
     const p = courier360State.payload;
-    if(p){c360OpenExpenseInvoices(p);}
+    if(p){c360OpenExpenseInvoices(p, expenseButton.dataset.c360ExpenseInvoices);}
     return;
   }
   if(event.target.closest('[data-c360-pwa-settlement-refresh]')){c360LoadPwaSettlement(courier360State.payload,true);return;}

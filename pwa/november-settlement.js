@@ -162,9 +162,12 @@ function renderNovemberSettlement(workflow) {
     status.append(note);
   }
   const docs = config.expenseInvoices || [];
-  $("#november-expense-invoice").innerHTML = docs.length ? docs.map(doc =>
-    `<a class="download-link" href="${escapeHtml(doc.downloadUrl)}">${escapeHtml(doc.name)}</a>`).join("") :
-    `<p>${escapeHtml(config.expenseError || "Céges feltöltésre vár a Hubból.")}</p>`;
+  for (const [type, selector] of [["expense", "#november-expense-invoice"], ["device", "#november-device-invoice"]]) {
+    const selected = docs.filter(doc => (doc.type || "expense") === type);
+    $(selector).innerHTML = selected.length ? selected.map(doc =>
+      `<a class="download-link" href="${escapeHtml(doc.downloadUrl)}">${escapeHtml(doc.name)}</a>`).join("") :
+      `<p>${escapeHtml(config.expenseError || "Céges feltöltésre vár a Hubból.")}</p>`;
+  }
 }
 
 function openNovemberCase(action) {

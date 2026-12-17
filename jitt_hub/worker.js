@@ -1303,7 +1303,8 @@ async function hubExpenseInvoices(request, env, user=null) {
     const files = await response.json().catch(()=>null);
     if (!response.ok || !Array.isArray(files)) return jsonResponse({error:'A számlák listája nem tölthető be.'},502);
     return jsonResponse({files:files.filter(row=>validFile.test(row.name)).map(row=>({
-      name:row.name.split('--').slice(1).join('--'),file:row.name,
+      name:row.name.split('--').slice(1).join('--').replace(/^device__/,''),file:row.name,
+      type:row.name.split('--').slice(1).join('--').startsWith('device__')?'device':'expense',
     }))});
   }
 
@@ -1313,13 +1314,15 @@ async function hubExpenseInvoices(request, env, user=null) {
     return jsonResponse({error:'Legfeljebb 10 MB-os PDF tölthető fel.'},413);
   const form = await request.formData().catch(()=>null);
   const upload = form?.get('invoice_file');
+  const invoiceType = String(form?.get('invoice_type') || 'expense');
+  if (!['expense','device'].includes(invoiceType)) return jsonResponse({error:'Érvénytelen számlatípus.'},422);
   if (!upload || typeof upload.arrayBuffer !== 'function' || upload.size < 5 || upload.size > limit)
     return jsonResponse({error:'Válassz legfeljebb 10 MB-os PDF-et.'},422);
   if (await upload.slice(0,5).text() !== '%PDF-') return jsonResponse({error:'PDF számlafájl szükséges.'},422);
   const label = upload.name.replace(/\.pdf$/i,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-    .replace(/[^A-Za-z0-9_.-]+/g,'-').replace(/^[.-]+|[.-]+$/g,'').slice(0,110) || 'kiadasi-szamla';
+    .replace(/[^A-Za-z0-9_.-]+/g,'-').replace(/^[.-]+|[.-]+$/g,'').slice(0,102) || 'szamla';
   const eventId = crypto.randomUUID();
-  const filename = eventId + '--' + label + '.pdf';
+  const filename = eventId + '--' + (invoiceType === 'device' ? 'device__' : '') + label + '.pdf';
   const response = await fetch(`${storage}/${bucket}/${prefix}/${filename}`,{method:'POST',
     headers:{...headers,'content-type':'application/pdf'},body:upload});
   if (!response.ok) return jsonResponse({error:'A kiadási számlát nem sikerült feltölteni.'},502);
@@ -1327,7 +1330,7 @@ async function hubExpenseInvoices(request, env, user=null) {
     const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
     const [profile]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+courier,select:'courier_id,courier_name',limit:1});
     await hubFinanceRpc(env,'hub_enqueue_status_emails',{p_batch:eventId,p_actor:user?.username||'Hub',p_template:'document_uploaded',p_rows:[{
-      courier_id:courier,courier_name:key(profile?.courier_name),variables:{month,document_type:'Kiadási számla',document_title:upload.name}}]});
+      courier_id:courier,courier_name:key(profile?.courier_name),variables:{month,document_type:invoiceType === 'device' ? 'Eszközhasználati díj számla' : 'Kiadási számla',document_title:upload.name}}]});
     return jsonResponse({ok:true});
   }catch(error){console.error('Expense invoice email queue failed',error.name);return jsonResponse({ok:true,emailWarning:'A számla feltöltődött, de az e-mail értesítést nem sikerült sorba állítani.'});}
 }

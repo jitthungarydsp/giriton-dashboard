@@ -18964,7 +18964,8 @@ def november_expense_invoices(courier_id: str, month: date) -> list[dict]:
         rows = response.json()
     except (requests.RequestException, ValueError) as exc:
         raise HTTPException(502, "A Hub kiadási számlatára nem érhető el.") from exc
-    return [{"name": row["name"].split("--", 1)[1],
+    return [{"name": row["name"].split("--", 1)[1].removeprefix("device__"),
+             "type": "device" if row["name"].split("--", 1)[1].startswith("device__") else "expense",
              "downloadUrl": "/api/workflow/november-expense-invoice?" + urlencode({"file": row["name"]})}
             for row in rows
             if re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", str(row.get("name") or ""))]
@@ -19366,7 +19367,7 @@ def build_workflow(
             "canAccept": available and hub_phase != "settlement_only" and settlement_acceptance_enabled,
             "accepted": accepted, "expenseInvoices": expenses, "expenseError": expense_error,
             "invoiceState": invoice_state, "invoiceNote": check_note,
-            "paymentReady": accepted and bool(expenses) and (invoice_skip or invoice_approved),
+            "paymentReady": accepted and any(doc.get("type", "expense") == "expense" for doc in expenses) and (invoice_skip or invoice_approved),
         }
     if not preview_read_only:
         summary_blocked = individual_hold or month_gates['summary']['locked']
@@ -25545,7 +25546,7 @@ def admin_close_monthly_payment(
         raise HTTPException(status_code=409, detail="A mentett elszámolás megváltozott. Frissítsd a Kifizetés fület.")
     if not payment["canClose"]:
         raise HTTPException(status_code=409, detail=payment["blockingReason"])
-    if november_courier_settlement(month) and not november_expense_invoices(courier_id, month):
+    if november_courier_settlement(month) and not any(doc.get("type", "expense") == "expense" for doc in november_expense_invoices(courier_id, month)):
         raise HTTPException(409, "A kifizetés rögzítéséhez céges kiadási PDF szükséges.")
 
     note = str(payload.note or "").strip()
