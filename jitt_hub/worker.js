@@ -401,7 +401,14 @@ async function loadLatestFinanceSnapshots(env, periodStart, courierId, { trendOn
     try{
       const rows=await supabaseFetch(env,SETTLEMENT_SCHEMA,'rpc/hub_dashboard_finance_totals',{
         p_period_start:periodStart,order:'courier_id',limit:10000});
-      return rows.map(row=>({...row,items:Object.entries(row.amounts||{}).map(([item_key,amount_value])=>({section:'finance',amount_kind:'huf',item_key,amount_value}))}));
+      const result=rows.map(row=>({...row,items:Object.entries(row.amounts||{}).map(([item_key,amount_value])=>({section:'finance',amount_kind:'huf',item_key,amount_value}))}));
+      const byId=new Map(result.map(row=>[row.id,row]));
+      for(let offset=0;offset<result.length;offset+=40){
+        const batch=result.slice(offset,offset+40);
+        const fees=await supabaseFetch(env,SETTLEMENT_SCHEMA,'courier_finance_snapshot_item',{select:'snapshot_id,section,item_key,amount_value,amount_kind',snapshot_id:`in.(${batch.map(row=>row.id).join(',')})`,section:'eq.finance',amount_kind:'eq.huf',item_key:'in.(vehicle_fee,device_fee)',order:'snapshot_id.asc,item_key.asc',limit:1000});
+        for(const item of fees)byId.get(item.snapshot_id)?.items.push(item);
+      }
+      return result;
     }catch(error){if(!/HTTP (400|403|404)\b/.test(String(error.message)))throw error;}
   }
   // Load the whole month's identities, including couriers without an import row.
@@ -441,7 +448,7 @@ async function loadLatestFinanceSnapshots(env, periodStart, courierId, { trendOn
     const items = await supabaseFetch(env, SETTLEMENT_SCHEMA, "courier_finance_snapshot_item", {
       select: trendOnly||amountsOnly?'snapshot_id,section,item_key,amount_value,amount_kind':"snapshot_id,section,item_key,item_label,amount_value,amount_kind,note,display_order",
       ...(trendOnly||amountsOnly?{section:'eq.finance',amount_kind:'eq.huf'}:{}),
-      ...(amountsOnly?{item_key:'in.(base,tip,delay_bonus,compliance_bonus,address_bonus_kifli,kiflis_bonus_malus,monthly_bonus,monthly_malus,bonus_malus,manual_bonus,manual_malus,customer_rating,loyalty_bonus,correction,correction_income,correction_deduction,atm_effect,other_expense,salary_advance,reserve,insurance_fee,income,deductions,payable)'}:{}),
+      ...(amountsOnly?{item_key:'in.(base,tip,delay_bonus,compliance_bonus,address_bonus_kifli,kiflis_bonus_malus,monthly_bonus,monthly_malus,bonus_malus,manual_bonus,manual_malus,customer_rating,loyalty_bonus,correction,correction_income,correction_deduction,atm_effect,vehicle_fee,device_fee,other_expense,salary_advance,reserve,insurance_fee,income,deductions,payable)'}:{}),
       ...(trendOnly?{item_key:'in.(delay_bonus,compliance_bonus,address_bonus_kifli,kiflis_bonus_malus,monthly_bonus,monthly_malus,bonus_malus,manual_bonus,manual_malus,customer_rating,loyalty_bonus)'}:{}),
       // Match the unique (snapshot_id, section, item_key) index for stable, bounded paging.
       snapshot_id: `in.(${batch.map(row => row.id).join(",")})`, order: "snapshot_id.asc,section.asc,item_key.asc", limit: 100000,
@@ -560,11 +567,14 @@ function buildCourierRow(row, profile, workload, closure, snapshot, processMetri
     correctionIncome,
     correctionDeduction,
     atm,
+    vehicleFee: values.has('vehicle_fee') ? Math.abs(values.get('vehicle_fee')) : null,
+    deviceFee: values.has('device_fee') ? Math.abs(values.get('device_fee')) : null,
     salaryAdvance,
     reserve,
     insurance,
     otherDeduction,
     income,
+    financeIncomeAvailable: snapshotHasFinance && (values.has('income') || values.has('base') || values.has('tip')),
     deductions,
     deductionImpact,
     payable,
@@ -592,6 +602,29 @@ function buildCourierRow(row, profile, workload, closure, snapshot, processMetri
       openingToPaidHours: metricNumber(metric.opening_to_paid_hours),
     },
   };
+}
+
+async function financeAttendance(request, env) {
+  const periodStart=parseMonth(new URL(request.url).searchParams.get('month'));
+  const [people,rows]=await Promise.all([
+    supabaseFetch(env,PUBLIC_SCHEMA,'courier_master',{select:'courier_id,courier_name',order:'courier_id.asc',limit:10000}),
+    supabaseFetch(env,PUBLIC_SCHEMA,'giriton_attendance_raw',{select:'courier_name,work_date,checkin_start,checkin_end',source_name:'eq.giriton-attendance-robot',and:`(work_date.gte.${periodStart},work_date.lte.${monthEnd(periodStart)})`,order:'work_date.asc,id.asc',limit:15000}),
+  ]);
+  if(people.length>=10000||rows.length>=15000)throw new Error('A jelenléti adatok nem teljesek.');
+  const names=new Map();
+  for(const person of people){const name=key(person.courier_name);if(name)names.set(name,names.has(name)?null:key(person.courier_id));}
+  const map=new Map(),seen=new Set();
+  const parse=value=>{const m=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value||'');return m&&+m[1]<24&&+m[2]<60&&+(m[3]||0)<60?+m[1]*3600+ +m[2]*60+ +(m[3]||0):null;};
+  for(const row of rows){
+    const id=names.get(key(row.courier_name));if(!id)continue;
+    const record=map.get(id)||{courierId:id,seconds:0,days:0,incomplete:false};map.set(id,record);
+    const daily=id+'|'+row.work_date;if(seen.has(daily)){record.incomplete=true;continue;}seen.add(daily);
+    if(!row.checkin_start&&!row.checkin_end)continue;
+    const start=parse(row.checkin_start),end=parse(row.checkin_end);
+    if(start===null||end===null){record.incomplete=true;continue;}
+    record.seconds+=(end<start?end+86400:end)-start;record.days++;
+  }
+  return jsonResponse({periodStart,rows:[...map.values()]});
 }
 
 async function settlementDashboard(request, env) {
@@ -5545,6 +5578,12 @@ async function hubFetch(request, env, executionContext) {
       } catch (error) {
         return jsonResponse({error:error instanceof Error ? error.message : String(error)},500);
       }
+    }
+
+    if (url.pathname === "/api/finance-attendance") {
+      if(request.method!=='GET')return jsonResponse({error:'Read-only endpoint. Use GET.'},405);
+      try {const access=await requireDashboardUser(request,env);if(access.error)return access.error;return await financeAttendance(request,env);}
+      catch(error){return jsonResponse({error:error instanceof Error?error.message:String(error)},500);}
     }
 
     if (url.pathname === "/api/settlement-dashboard") {
