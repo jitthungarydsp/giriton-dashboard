@@ -1,4 +1,5 @@
 import hashlib
+from resources.statistics_cache import StatisticsCache
 import logging
 from resources.http_pool import database_http_request
 from resources.finance_adjustment_details import snapshot_manual_adjustment_details
@@ -22054,6 +22055,8 @@ def update_profile_password(
     raise HTTPException(status_code=404, detail="A felhasználó nem található a jelszómódosításhoz.")
 
 
+monthly_statistics_cache = StatisticsCache(ttl=120)
+
 @app.get("/api/statistics/monthly")
 def monthly_statistics(
     month: str = Query(default=""),
@@ -22063,11 +22066,13 @@ def monthly_statistics(
     user = require_user(giriton_pwa_session)
     view_user, preview_read_only = workflow_view_user(user, courier)
     privileged_viewer = can_view_financial_amounts(user)
-    payload = build_monthly_courier_statistics(
-        view_user,
-        parse_month(month),
-        allow_unpublished=preview_read_only or privileged_viewer,
-    )
+    month_value = parse_month(month)
+    allow_unpublished = preview_read_only or privileged_viewer
+    identity = json.dumps(view_user, sort_keys=True, default=str, ensure_ascii=False)
+    cache_key = (hashlib.sha256(identity.encode('utf-8')).hexdigest(), month_value.isoformat(), allow_unpublished)
+    payload = monthly_statistics_cache.get(cache_key, lambda: build_monthly_courier_statistics(
+        view_user, month_value, allow_unpublished=allow_unpublished,
+    ))
     if preview_read_only:
         payload["viewingAs"] = public_user(view_user)
         payload["viewerReadOnly"] = True
@@ -22080,7 +22085,9 @@ def save_statistics_route_note(
     giriton_pwa_session: str | None = Cookie(default=None),
 ):
     user = require_user(giriton_pwa_session)
-    return save_route_note_for_user(user, payload)
+    result = save_route_note_for_user(user, payload)
+    monthly_statistics_cache.clear()
+    return result
 
 
 @app.put("/api/profile/billing")

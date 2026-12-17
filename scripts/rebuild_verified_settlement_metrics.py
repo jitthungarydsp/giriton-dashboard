@@ -59,6 +59,31 @@ def recent_months(today, count):
         month = (month - timedelta(days=1)).replace(day=1)
 
 
+def metrics_unchanged(summary, details, previous_summary, previous_details):
+    """Skip a full generation only when the saved generation is complete and equal."""
+    if len(previous_summary) != 1:
+        return False
+    old = previous_summary[0]
+    ignored = {'summary_id', 'courier_metric_id', 'calculated_at', 'calculated_by'}
+    def same(expected, actual):
+        return all(key in actual and actual[key] == value for key, value in expected.items() if key not in ignored)
+    old_by_id = {row['courier_id']: row for row in previous_details}
+    if len(old_by_id) != len(previous_details) or set(old_by_id) != {row['courier_id'] for row in details}:
+        return False
+    if not same(summary, old) or not all(same(row, old_by_id[row['courier_id']]) for row in details):
+        return False
+    try:
+        generation = datetime.fromisoformat(old['calculated_at'].replace('Z', '+00:00'))
+        if not all(row['summary_id'] == old['summary_id'] and
+                   datetime.fromisoformat(row['calculated_at'].replace('Z', '+00:00')) == generation
+                   for row in previous_details):
+            return False
+        validate(old, previous_details)
+    except (AssertionError, KeyError, TypeError, ValueError):
+        return False
+    return True
+
+
 def publish(summary, details, previous_summary, previous_details):
     period = summary['period_start']
     expected_ids = {r['courier_id'] for r in details}
@@ -99,11 +124,13 @@ def rebuild_month(month, now, folder, write):
     if previous_summary:
         summary['summary_id']=previous_summary[0]['summary_id']
     (folder/(month+'_calculated.json')).write_text(json.dumps({'summary':summary,'details':details},ensure_ascii=False),encoding='utf-8')
-    if write:
+    unchanged = metrics_unchanged(summary, details, previous_summary, previous_details)
+    if write and not unchanged:
         publish(summary, details, previous_summary, previous_details)
     line={'month':month,'couriers':len(details),'complete':summary['completed_flow_count'],'complaints':summary['complaint_total'],
           'answered':summary['response_count'],'timed_responses':summary['source_counts']['response_timed_count'],
-          'deductions':summary['deductions_total_huf'],'finance_coverage':summary['source_counts']['finance_covered_couriers'],'written':write}
+          'deductions':summary['deductions_total_huf'],'finance_coverage':summary['source_counts']['finance_covered_couriers'],'written':write and not unchanged,
+          'unchanged':unchanged}
     return line
 
 
