@@ -6147,7 +6147,7 @@ function renderFinancialBreakdown(locked, accepted, blocksAcceptance) {
         : readOnly
           ? `<button class="primary" disabled>Előnézeti módban nem módosítható</button>`
         : settlementAcceptanceDisabled
-          ? `<div class="notice">Az elszámolás ebben a módban csak áttekinthető. Az elfogadás az eredeti folyamat visszaállításakor válik elérhetővé.</div>`
+          ? `<div class="notice">${state.workflow?.settlementModificationInProgress ? 'Az elszámolás módosítása folyamatban van, az elfogadás a véglegesítésig nem elérhető.' : 'Az elszámolás ebben a módban csak áttekinthető. Az elfogadás az eredeti folyamat visszaállításakor válik elérhetővé.'}</div>`
         : !locked && !blocksAcceptance
           ? `<button class="primary" id="accept-settlement">✓ Elfogadom az összeget</button>`
           : !locked

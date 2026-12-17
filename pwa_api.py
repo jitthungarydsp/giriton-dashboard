@@ -11020,6 +11020,16 @@ def read_hub_finance_config(courier_id: str, month: date) -> dict[str,Any]:
     return rows[0] if rows else {}
 
 
+def hub_finance_draft_in_progress(courier_id: str, month: date) -> bool:
+    if not str(courier_id or '').strip():
+        return False
+    rows = supabase_rest('GET', 'hub_finance_draft', schema='settlement', params={
+        'period_start': f'eq.{month.replace(day=1).isoformat()}',
+        'courier_id': f'eq.{courier_id}', 'select': 'id', 'limit': '1',
+    })
+    return bool(rows)
+
+
 def read_latest_courier_finance_snapshot(
     courier_id: str,
     month: date,
@@ -19110,6 +19120,9 @@ def build_workflow(
         "message": "Egyedi folyamatnál a havi pénzügyi bontás a havi folyamatnál látható.",
     }
     hub_phase = financial_breakdown.get("hubPhase")
+    finance_in_progress = not preview_read_only and not process_id and hub_finance_draft_in_progress(courier_identity(user)[0], month)
+    if finance_in_progress:
+        settlement_acceptance_enabled = False
     if hub_phase and hub_phase != "hidden":
         amount_access = True
         visibility_mode = hub_phase
@@ -19406,6 +19419,8 @@ def build_workflow(
         summary_blocked = individual_hold or month_gates['summary']['locked']
         invoice_blocked = summary_blocked or month_gates['invoice_manage']['locked'] or month_gates['invoice_upload']['locked']
         for step in steps:
+            if finance_in_progress and step.get('key') == 'settlement':
+                step['locked'] = True
             if (summary_blocked and step.get('key') in {'settlement', 'tig'}) or (invoice_blocked and step.get('key') in {'invoice_submit', 'invoice_check', 'invoice_payment'}):
                 step['locked'] = True
     return {
@@ -19435,6 +19450,7 @@ def build_workflow(
         "visibilityMode": "settlement_and_tig" if individual_tig_visibility_enabled else visibility_mode,
         "individualTigVisibilityEnabled": individual_tig_visibility_enabled,
         "settlementAcceptanceEnabled": settlement_acceptance_enabled,
+        "settlementModificationInProgress": finance_in_progress,
         "updatedAt": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -26618,6 +26634,8 @@ def accept_workflow_document(
     require_workflow_month_allowed(user, month)
     require_courier_workflow_unlocked(user, month, "summary")
     process_id = normalize_process_id(payload.process)
+    if action == 'settlement' and not process_id and hub_finance_draft_in_progress(courier_identity(user)[0], month):
+        raise HTTPException(409, 'Az elszámolás módosítása folyamatban van. A véglegesítés után fogadható el.')
     visibility_mode = normalize_mobile_visibility_mode(
         read_mobile_settlement_period_config(month).get("visibility_mode")
     )
@@ -26755,6 +26773,8 @@ def accept_november_summary(payload: WorkflowActionRequest, giriton_pwa_session:
     if not payload.snapshotId:
         raise HTTPException(422, "Hiányzik az elszámolási verzió.")
     user = require_user(giriton_pwa_session)
+    if hub_finance_draft_in_progress(courier_identity(user)[0], date(2026, 11, 1)):
+        raise HTTPException(409, 'Az elszámolás módosítása folyamatban van. A véglegesítés után fogadható el.')
     _, statuses, _ = read_workflow_rows(user, date(2026, 11, 1))
     states = status_map(statuses, "")
     if not workflow_done(states, "settlement"):

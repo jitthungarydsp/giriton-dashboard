@@ -77,6 +77,10 @@
 .daily-roster-table { width: 100%; min-width: 650px; border-collapse: collapse; }
 .daily-roster-table th, .daily-roster-table td { padding: .65rem .5rem; border-bottom: 1px solid var(--line); text-align: center; }
 .daily-roster-table th:first-child { text-align: left; }
+.daily-roster-table tr.daily-finance-in-progress > * { border-top: 2px solid #e65353; border-bottom: 2px solid #e65353; }
+.daily-roster-table tr.daily-finance-in-progress > :first-child { border-left: 2px solid #e65353; }
+.daily-roster-table tr.daily-finance-in-progress > :last-child { border-right: 2px solid #e65353; }
+.daily-finance-in-progress-label { display: block; margin-top: .35rem; color: #e65353; font-size: .75rem; font-weight: 700; }
 .daily-roster-table .daily-roster-name { text-align: left; }
 .daily-roster-name::before { content: '›'; margin-right: .4rem; }
 .daily-roster-name[aria-expanded="true"]::before { content: '⌄'; }

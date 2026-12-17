@@ -3683,7 +3683,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     if (!month) throw new Error('Nincs elérhető elszámolási időszak.');
     return read(`${month}-01`);
   });
-  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses, preparedSnapshots, workflowHolds, workflowGates] = await Promise.allSettled([
+  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses, preparedSnapshots, workflowHolds, workflowGates, financeDrafts] = await Promise.allSettled([
     canManageQuality ? dailyWrittenComplaints(sourceEnv, operationalMonth) : null,
     forSettlement(periodStart => supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_complaints', {
       select: 'id,courier_id,courier_name,document_month,document_type,status,created_at',
@@ -3723,6 +3723,11 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     }),
     forSettlement(periodStart=>supabaseFetch(sourceEnv,PUBLIC_SCHEMA,'peopleforce_card_statuses',{select:'courier_id,status',document_month:'eq.'+periodStart,action_key:'eq.manual_process_hold',status:'eq.done',limit:10000})),
     forSettlement(periodStart=>supabaseFetch(sourceEnv,PUBLIC_SCHEMA,'peopleforce_card_statuses',{select:'courier_id,action_key,status,status_note',courier_id:'eq.__workflow_gate__',document_month:'eq.'+periodStart,action_key:'in.(manual_gate_summary,manual_gate_invoice_manage,manual_gate_invoice_upload)',status:'eq.done',limit:3})),
+    forSettlement(async periodStart=>{
+      const rows=await supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_draft',{select:'courier_id',period_start:'eq.'+periodStart,limit:10000});
+      if(rows.length>=10000)throw new Error('A munkapéldányok listája nem teljes.');
+      return rows;
+    }),
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
   const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
@@ -3745,6 +3750,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     preparedSnapshots: section(preparedSnapshots),
     workflowHolds: section(workflowHolds),
     workflowGates: section(workflowGates),
+    financeDrafts: section(financeDrafts),
   });
 }
 

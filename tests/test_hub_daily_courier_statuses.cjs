@@ -24,7 +24,16 @@ test('Courier status view shows current status, absent settlement and month-spec
  assert.match(root.innerHTML,/Elszámolás elfogadására vár/);assert.match(root.innerHTML,/Nincs rögzített elszámolás/);
  ctx.dailyTasksPayload.statuses.rows[0].dashboard_status_label='Reklamáció';ctx.renderDailyCourierStatuses(root,'',null);
  assert.match(root.innerHTML,/data-status-courier="9245" data-status-label="Reklamáció" data-status-month="2026-11"/);
+ for(const status of ['Számla ellenőrzésre vár','Számlaellenőrzésre vár']){
+  ctx.dailyTasksPayload.statuses.rows[0].dashboard_status_label=status;ctx.renderDailyCourierStatuses(root,'',null);
+  assert(root.innerHTML.includes(`data-status-courier="9245" data-status-label="${status}" data-status-month="2026-11" aria-haspopup="dialog"`));
+ }
  ctx.dailyTasksPayload.statuses.rows[0].dashboard_status_label='Elszámolás elfogadására vár';
+ ctx.dailyTasksPayload.financeDrafts={rows:[{courier_id:9245}]};ctx.renderDailyCourierStatuses(root,'',null);
+ assert.match(root.innerHTML,/<tr class="daily-finance-in-progress"><th>.*Noel #9245/);
+ assert.match(root.innerHTML,/Pénzügyi szerkesztés folyamatban/);
+ ctx.dailyTasksPayload.financeDrafts={rows:[]};ctx.renderDailyCourierStatuses(root,'',null);
+ assert.doesNotMatch(root.innerHTML,/daily-finance-in-progress-label/);
  assert.match(root.innerHTML,/Nem tölthető be/);
  ctx.dailyTasksPayload.preparedSnapshots={rows:[{courier_id:6909,created_at:'2026-12-14T08:00:00Z'}]};
  ctx.renderDailyCourierStatuses(root,'',null);assert.match(root.innerHTML,/Elmentve · 2026-12-14T08:00:00Z/);assert.match(root.innerHTML,/Nincs mentett snapshot/);

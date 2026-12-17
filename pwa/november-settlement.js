@@ -111,7 +111,7 @@ function renderNovemberSettlement(workflow) {
     $(id).classList.add("hidden");
   }
   const summary = $("#november-summary");
-  summary.hidden = ready && !preview;
+  summary.hidden = ready && !preview && !workflow.settlementModificationInProgress;
   const blocked = ["settlement","tig"].some(action => {
     const item = novemberCase(workflow, action);
     return item && !novemberCaseAnswered(item);
@@ -120,6 +120,7 @@ function renderNovemberSettlement(workflow) {
     <p class="november-reference">Elszámolás azonosítója <strong>${escapeHtml(config.reference)}</strong></p>
     ${novemberGroup(workflow, false)}${novemberGroup(workflow, true)}
     ${held ? '<p class="notice">Az elszámolási folyamatot az adminisztrátor átmenetileg zárolta.</p>' : ''}
+    ${workflow.settlementModificationInProgress ? '<p class="notice" role="status">Az elszámolás módosítása folyamatban van, az elfogadás a véglegesítésig nem elérhető.</p>' : ''}
     ${(!ready && config.canAccept) || preview ? `<button type="button" class="primary full-width" data-november-accept ${blocked || preview || held ? "disabled" : ""}>Elfogadom a teljesítés-összesítőt</button>` : ""}
     ${blocked ? "<p class='notice'>Az elfogadáshoz várd meg a reklamáció megválaszolását, vagy vond vissza.</p>" : ""}
   ` : `<p class="notice">${escapeHtml(workflow.financialBreakdown?.message || "A novemberi elszámolás még nincs publikálva.")}</p>`}`;
@@ -138,10 +139,10 @@ function renderNovemberSettlement(workflow) {
   const form = $("#invoice-submit-form");
   if (form.parentElement.id !== "november-invoice-form-slot") $("#november-invoice-form-slot").append(form);
   form.classList.add("november-invoice-form");
-  form.hidden = skip || (!preview && (!ready || !config.canAccept || !["empty", "retry"].includes(config.invoiceState)));
+  form.hidden = skip || (!preview && (!ready || (!config.canAccept && !workflow.settlementModificationInProgress) || !["empty", "retry"].includes(config.invoiceState)));
   const billingoButton = $("#billingo-create-invoice");
   billingoButton.hidden = String(state.user?.courierId || "") !== "7644" || preview || skip || !ready || !["empty", "retry"].includes(config.invoiceState);
-  billingoButton.disabled = billingoButton.hidden || invoiceHeld || !config.canAccept;
+  billingoButton.disabled = billingoButton.hidden || invoiceHeld || (!config.canAccept && !workflow.settlementModificationInProgress);
   for (const control of form.querySelectorAll("input, textarea, button")) control.disabled = form.hidden || preview || invoiceHeld;
   renderInvoiceRequirements(form.hidden || preview);
   $("#gross-amount").placeholder = "";
