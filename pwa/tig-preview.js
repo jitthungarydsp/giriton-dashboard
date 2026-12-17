@@ -40,12 +40,15 @@ function render(tig = {}, options = {}) {
       ${party.postalCity ? `<small>${escapeHtml(party.postalCity || "")}</small>` : ""}
       ${party.address ? `<small>${escapeHtml(party.address || "")}</small>` : ""}
       ${party.taxNumber ? `<small>Adószám: ${escapeHtml(party.taxNumber || "")}</small>` : ""}
-      ${party.periodLabel ? `<small>Teljesítési időszak: ${escapeHtml(party.periodLabel)}</small>` : ""}
-      ${party.performanceDate ? `<small>Teljesítés: ${escapeHtml(party.performanceDate)}</small>` : ""}
-      ${party.paymentDueDate ? `<small>Fizetési határidő: ${escapeHtml(party.paymentDueDate)}</small>` : ""}
-      ${party.note ? `<small>Megjegyzés: ${escapeHtml(party.note)}</small>` : ""}
     </section>
   ` : "";
+  const renderInvoiceDetails = (party, cash = false) => `
+    <section class="tig-invoice-details" aria-label="Számla adatai">
+      ${party.periodLabel ? `<div class="tig-invoice-period"><strong>Teljesítési időszak: ${escapeHtml(party.periodLabel)}</strong></div>` : ""}
+      ${party.performanceDate ? `<div>Teljesítés: ${escapeHtml(party.performanceDate)}${cash ? "" : " (T+8 nap)"}</div>` : ""}
+      ${party.paymentDueDate ? `<div>Fizetési határidő: ${escapeHtml(party.paymentDueDate)}${cash ? "" : " (T+8 nap)"}</div>` : ""}
+      ${party.note ? `<div>Megjegyzés: ${escapeHtml(party.note)}</div>` : ""}
+    </section>`;
   const buyerBlock = renderPartyBlock(buyer, "Vevő");
   const sellerBlock = renderPartyBlock(seller, "Eladó");
   const cashDates = tig.cashDocumentMeta || cashRows[0] || {};
@@ -64,6 +67,7 @@ function render(tig = {}, options = {}) {
       <small>${escapeHtml(tigIdentifier)}</small>
     </section>`}
     <div class="tig-party-grid">${buyerBlock}${sellerBlock}</div>
+    ${renderInvoiceDetails(buyer)}
     ${transferRows.length ? renderTigRows(transferRows) : ""}
     ${cashRows.length && cashTotalHuf > 1000 ? `
       <section class="tig-cash-invoice">
@@ -74,6 +78,7 @@ function render(tig = {}, options = {}) {
           <small>A KP tételt külön számlán kell kiállítani. Aznapi teljesítés, aznapi kifizetés, TAM.</small>
         </div>
         <div class="tig-party-grid">${cashBuyerBlock}${cashSellerBlock}</div>
+        ${renderInvoiceDetails({ ...buyer, performanceDate: cashDates.performanceDate || "", paymentDueDate: cashDates.paymentDueDate || "" }, true)}
         ${renderTigRows(cashRows)}
       </section>
     ` : ""}

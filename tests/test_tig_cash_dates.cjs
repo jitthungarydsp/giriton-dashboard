@@ -15,5 +15,8 @@ assert(cash.includes('Teljesítés: 2026-11-17'));
 assert(cash.includes('Fizetési határidő: 2026-11-17'));
 assert(!cash.includes('2026-11-25'));
 assert(html.split('<section class="tig-cash-invoice">')[0].includes('2026-11-25'));
+assert(html.split('<section class="tig-cash-invoice">')[0].includes('Teljesítés: 2026-11-25 (T+8 nap)'));
+assert(html.split('<section class="tig-cash-invoice">')[0].includes('Fizetési határidő: 2026-11-25 (T+8 nap)'));
+assert(!cash.includes('(T+8 nap)'));
 assert.equal(tig.buyer.performanceDate,'2026-11-25');
 console.log('Cash buyer, line dates and unchanged transfer dates verified');
