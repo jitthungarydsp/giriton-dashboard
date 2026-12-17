@@ -68,4 +68,17 @@
 .reki-state[data-state="review"],.reki-state[data-state="unknown"] { color:#6333a2; background:#f0e8ff; }
 .reki-state[data-state="pending"] { color:#195789; background:#e2f1ff; }
 .reki-state[data-state="closed"] { color:#475467; background:#eaecf0; }
+/* The operational overview supplies dark theme variables to this board. */
+.attendance-active #courier360-reki > .panel {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.attendance-active #courier360-reki .reki-toolbar :is(input, select) {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.attendance-active #courier360-reki .reki-toolbar input::placeholder { color: var(--muted); opacity: 1; }
+.attendance-active #courier360-reki .reki-table { background: var(--card); color: var(--ink); }
 @media (max-width:800px){ .reki-overview{grid-template-columns:repeat(2,minmax(0,1fr));} }
