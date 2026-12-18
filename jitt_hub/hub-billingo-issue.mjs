@@ -25,14 +25,15 @@ export async function issueTemplateInvoice({store,billingo,archive,key,document,
   return archiveIssued({store,billingo,archive,key,documentId,context});
 }
 
-async function archiveIssued({store,billingo,archive,key,documentId,context}) {
+export async function archiveIssued({store,billingo,archive,key,documentId,context}) {
   try {
     const pdf=await billingo.download(documentId);
     await archive.put({key,documentId,pdf,context});
     await store.update(key,{state:'archived',documentId});
     return {state:'archived',documentId};
-  } catch {
-    return {state:'issued',documentId,message:'A számla a Billingóban elkészült, de a futár dokumentumtárába még nem került be. A feltöltés újrapróbálható.'};
+  } catch(error) {
+    console.error('Billingo invoice archive failed',String(error?.message||'unknown').slice(0,200));
+    return {state:'issued',documentId,message:'A számla a Billingóban elkészült, de a futár dokumentumtárába még nem került be. Billingo-azonosító: '+documentId+'. A feltöltés újrapróbálható.'};
   }
 }
 
@@ -56,11 +57,11 @@ export function createBillingoAdapters({base,service,apiKey,actor,fetcher=fetch}
     }
   };
   async function billing(path,options={}){
-    const response=await fetcher('https://api.billingo.hu/v3'+path,{...options,redirect:'manual',headers:{'X-API-KEY':apiKey,accept:'application/json',...(options.body?{'content-type':'application/json'}:{})},signal:AbortSignal.timeout(30000)});
+    const response=await fetcher('https://api.billingo.hu/v3'+path,{...options,redirect:'manual',headers:{'X-API-KEY':apiKey,accept:options.accept||'application/json',...(options.body?{'content-type':'application/json'}:{})},signal:AbortSignal.timeout(30000)});
     if(!response.ok)throw new Error('Billingo HTTP '+response.status);
     return response;
   }
-  const billingo={create:async(document)=>(await billing('/documents',{method:'POST',body:JSON.stringify(document)})).json(),download:async(id)=>(await billing('/documents/'+id+'/download')).arrayBuffer()};
+  const billingo={create:async(document)=>(await billing('/documents',{method:'POST',body:JSON.stringify(document)})).json(),download:async(id)=>(await billing('/documents/'+id+'/download',{accept:'application/pdf'})).arrayBuffer()};
   const archive={async put({key,documentId,pdf,context}){
     const bytes=new Uint8Array(pdf);
     if(bytes.length<5||bytes.length>10*1024*1024||String.fromCharCode(...bytes.slice(0,5))!=='%PDF-')throw new Error('A Billingo nem PDF-et adott vissza.');

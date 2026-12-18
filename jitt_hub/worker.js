@@ -4903,13 +4903,34 @@ async function hubFetch(request, env, executionContext) {
         const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
         const [profile]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+courier,select:'courier_id,company_name,company_address,tax_number',limit:1});
         const tax=String(profile?.tax_number||'').replace(/\D/g,'');
-        if(tax.length!==11)return jsonResponse({error:'A futár profiljában teljes adószám szükséges.'},422);
         const {getHubCompanyKey,billingRequest}=await import('./hub-billingo.mjs');
         const apiKey=await getHubCompanyKey(env);
+        if(['downloadIssued','retryArchive'].includes(data.action)){
+          const templateId=String(data.templateId||'');
+          if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(templateId))return jsonResponse({error:'Érvénytelen sablonazonosító.'},422);
+          if(data.action==='downloadIssued'&&request.method!=='GET'||data.action==='retryArchive'&&request.method!=='POST')return jsonResponse({error:'Nem támogatott művelet.'},405);
+          const [record]=await supabaseFetch(source,PUBLIC_SCHEMA,'hub_billingo_issuance',{courier_id:'eq.'+courier,period_start:'eq.'+month+'-01',template_id:'eq.'+templateId,select:'state,billingo_document_id',limit:1});
+          const documentId=Number(record?.billingo_document_id);
+          if(!record||!['issued','archived'].includes(record.state)||!Number.isSafeInteger(documentId)||documentId<=0)return jsonResponse({error:'Ehhez a sablonhoz nincs igazolt Billingo-számla.'},404);
+          const {createBillingoAdapters,archiveIssued}=await import('./hub-billingo-issue.mjs');
+          const adapters=createBillingoAdapters({base:cleanEnv(env.SUPABASE_URL),service:cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY),apiKey,actor:String(access.user.username||'Hub').slice(0,100)});
+          const issueKey={courier,month,templateId};
+          if(data.action==='retryArchive'){
+            const result=await archiveIssued({...adapters,key:issueKey,documentId,context:{invoiceType:data.invoiceType==='device'?'device':'expense'}});
+            return jsonResponse(result.state==='archived'?result:{...result,error:result.message},result.state==='archived'?200:502);
+          }
+          const pdf=await adapters.billingo.download(documentId),bytes=new Uint8Array(pdf);
+          if(bytes.length<5||bytes.length>10*1024*1024||String.fromCharCode(...bytes.slice(0,5))!=='%PDF-')return jsonResponse({error:'A Billingo nem olvasható PDF-et adott vissza.'},502);
+          return new Response(pdf,{headers:{'content-type':'application/pdf','content-disposition':`inline; filename="billingo-${documentId}.pdf"`,'cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+        }
+        if(tax.length!==11)return jsonResponse({error:'A futár profiljában teljes adószám szükséges.'},422);
         const [blocksResult,partnersResult]=await Promise.all([billingRequest('/document-blocks',apiKey),billingRequest('/partners?query='+encodeURIComponent(tax.slice(0,8)),apiKey)]);
         const rows=value=>Array.isArray(value)?value:Array.isArray(value?.data)?value.data:[];
         const blocks=rows(blocksResult),partners=rows(partnersResult).filter(p=>String(p.taxcode||'').replace(/\D/g,'').slice(0,8)===tax.slice(0,8));
-        if(request.method==='GET')return jsonResponse({blocks,partners,profile});
+        if(request.method==='GET'){
+          const issuances=await supabaseFetch(source,PUBLIC_SCHEMA,'hub_billingo_issuance',{courier_id:'eq.'+courier,period_start:'eq.'+month+'-01',select:'template_id,state,billingo_document_id',limit:100});
+          return jsonResponse({blocks,partners,profile,issuances});
+        }
         if(data.action==='createPartner'){
           if(partners.length)return jsonResponse({error:'Ehhez az adószámhoz már található Billingo-partner; frissítsd a listát.'},409);
           const {partnerFromCourier}=await import('./hub-billingo-partner.mjs');

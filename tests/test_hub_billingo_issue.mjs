@@ -32,3 +32,4 @@ const complete=await issueTemplateInvoice({...adapters,key:k,document:{items:[]}
 assert.equal(complete.state,'archived');
 assert.match(calls.find(c=>c.url.includes('/storage/v1/object/')).url,/2026-11\/7644\/.*--device__template_/);
 assert.equal(calls.filter(c=>c.url.endsWith('/v3/documents')).length,1);
+assert.equal(calls.find(c=>c.url.endsWith('/v3/documents/44/download')).options.headers.accept,'application/pdf');
