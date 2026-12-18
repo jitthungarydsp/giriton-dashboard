@@ -3745,7 +3745,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     if (!month) throw new Error('Nincs elérhető elszámolási időszak.');
     return read(`${month}-01`);
   });
-  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses, preparedSnapshots, workflowHolds, workflowGates, financeDrafts] = await Promise.allSettled([
+  const [quality, settlement, shifts, absences, payments, advances, shiftBlocks, roster, workflows, statuses, preparedSnapshots, workflowHolds, workflowGates, financeDrafts, taxChecks] = await Promise.allSettled([
     canManageQuality ? dailyWrittenComplaints(sourceEnv, operationalMonth) : null,
     forSettlement(periodStart => supabaseFetch(env, PUBLIC_SCHEMA, 'peopleforce_complaints', {
       select: 'id,courier_id,courier_name,document_month,document_type,status,created_at',
@@ -3771,7 +3771,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
       work_date: `eq.${date}`, dsp_id: 'eq.8', order: 'id.asc', limit: 1000,
     }),
     supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'courier_master', {
-      select: 'courier_id,courier_name', order: 'courier_id.asc', limit: 10000,
+      select: canManageQuality ? 'courier_id,courier_name,tax_number' : 'courier_id,courier_name', order: 'courier_id.asc', limit: 10000,
     }),
     forSettlement(periodStart => dailyOpenSettlements(sourceEnv,periodStart)),
     forSettlement(periodStart=>supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'vw_admin_settlement_dashboard_fast',{
@@ -3790,6 +3790,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
       if(rows.length>=10000)throw new Error('A munkapéldányok listája nem teljes.');
       return rows;
     }),
+    canManageQuality ? supabaseFetch(sourceEnv,PUBLIC_SCHEMA,'hub_courier_tax_check',{select:'courier_id,tax_number,status,checked_at',limit:10000}) : null,
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
   const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
@@ -3813,6 +3814,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     workflowHolds: section(workflowHolds),
     workflowGates: section(workflowGates),
     financeDrafts: section(financeDrafts),
+    taxChecks: canManageQuality ? section(taxChecks) : {error:'Admin jogosultság szükséges.'},
   });
 }
 

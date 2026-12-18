@@ -20,7 +20,7 @@ async function decrypt(value,secret){
   if(version!=='hub-aes-gcm-v1'||!iv||!cipher)throw new Error('Unsupported key format');
   return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(iv)},await encryptionKey(secret),decode(cipher)));
 }
-async function billingRequest(path,key){
+export async function billingRequest(path,key){
   let response;
   try { response=await fetch('https://api.billingo.hu/v3'+path,{method:'GET',redirect:'manual',headers:{'X-API-KEY':key,accept:'application/json'},signal:AbortSignal.timeout(30000)}); }
   catch (error) {
@@ -54,6 +54,14 @@ async function databaseRequest(env,method,body){
     catch {throw new HubBillingoError('A Hub adatbázisának válasza nem értelmezhető.',502,'DATABASE_INVALID_JSON');}
   }
 }
+export async function getHubCompanyKey(env){
+  const secret=String(env.SUPABASE_SERVICE_ROLE_KEY||'').trim();
+  if(!secret)throw new HubBillingoError('A Hub titkosítási beállítása hiányzik.',503,'MISSING_ENCRYPTION_KEY');
+  const rows=await databaseRequest(env,'GET');
+  if(!rows[0]?.encrypted_api_key)throw new HubBillingoError('Előbb mentsd el a céges Billingo API-kulcsot a Hubban.',409,'COMPANY_KEY_MISSING');
+  try {return await decrypt(rows[0].encrypted_api_key,secret);}
+  catch {throw new HubBillingoError('A céges kulcs nem olvasható; mentsd el újra a Hubban.',503,'COMPANY_KEY_DECRYPT_ERROR');}
+}
 export async function hubBillingoAction(env,{action,apiKey,taxNumber}){
   try{
     const secret=String(env.SUPABASE_SERVICE_ROLE_KEY||'').trim();
@@ -65,11 +73,7 @@ export async function hubBillingoAction(env,{action,apiKey,taxNumber}){
       await databaseRequest(env,'POST',{courier_id:recordId,provider:'billingo',encrypted_api_key:encrypted,updated_at:new Date().toISOString()});
       return {status:200,body:{saved:true}};
     }
-    const rows=await databaseRequest(env,'GET');
-    if(!rows[0]?.encrypted_api_key)throw new HubBillingoError('Előbb mentsd el a céges Billingo API-kulcsot a Hubban.',409,'COMPANY_KEY_MISSING');
-    let key;
-    try {key=await decrypt(rows[0].encrypted_api_key,secret);}
-    catch {throw new HubBillingoError('A céges kulcs nem olvasható; mentsd el újra a Hubban.',503,'COMPANY_KEY_DECRYPT_ERROR');}
+    const key=await getHubCompanyKey(env);
     const result=await billingRequest('/utils/check-tax-number/'+encodeURIComponent(taxNumber),key);
     return {status:200,body:{result}};
   }catch(error){
