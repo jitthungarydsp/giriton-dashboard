@@ -6,7 +6,31 @@ from threading import Event, Thread
 logger = logging.getLogger(__name__)
 
 
-def deliver_pending(rest, send_template, read_template, limit=10):
+def payment_notice(variables):
+    if variables.get('notice_version') != 1:
+        raise ValueError('missing_payment_notice')
+    invoices = variables.get('company_invoice_numbers')
+    income, expense, payable = (variables.get(k) for k in ('income_huf','expense_huf','payable_huf'))
+    if not isinstance(invoices,list) or not invoices or any(not isinstance(n,str) or not n.strip() for n in invoices):
+        raise ValueError('missing_invoice_numbers')
+    if any(not isinstance(v,int) or isinstance(v,bool) for v in (income,expense,payable)) or income-expense != payable:
+        raise ValueError('invalid_payment_amounts')
+    if not str(variables.get('invoice_number') or '').strip():
+        raise ValueError('missing_income_invoice')
+    money=lambda n: format(n, ',').replace(',', ' ')+' Ft'
+    name=str(variables.get('payment_recipient_name') or 'Futár')
+    month=str(variables.get('month') or '')
+    subject=f'Elszámolási és kifizetési értesítő – {month}'
+    body=(f'Szia {name}!\n\nA {month} havi elszámolásod alapján a bevételeid és a kapcsolódó kiadások különbözetét rögzítettük.\n\n'
+          f'Bevételek összesen: {money(income)}\nKiadások összesen: {money(expense)}\nKifizetett különbözet: {money(payable)}\n\n'
+          f'Kifizetés rögzítve: {variables.get("payment_date", "")}\nBevételi számla sorszáma: {variables["invoice_number"]}\n'
+          'Céges kiadási számlák sorszámai: '+', '.join(invoices)+'\n\n'
+          'Az elszámolás részleteit és a kapcsolódó számlákat a futárfelületen találod. Ha kérdésed van, kérjük, jelezd nekünk.\n\n'
+          'Üdvözlettel:\nJust in Time Transport Hungary Kft.')
+    return subject, body
+
+
+def deliver_pending(rest, send_template, read_template, limit=10, sender_address=None):
     sent = 0
     for _ in range(limit):
         rows = rest('POST', 'rpc/claim_hub_courier_email', schema='settlement', payload={}) or []
@@ -21,6 +45,11 @@ def deliver_pending(rest, send_template, read_template, limit=10):
                 state, error = 'skipped', 'missing_invoice_number'
             else:
                 overrides = {}
+                if row['template_key'] == 'invoice_paid' and row['variables'].get('notice_version') == 1:
+                    if sender_address is None or str(sender_address()).strip().lower() != 'system@jitt.hu':
+                        raise ValueError('payment_sender_not_system')
+                    subject, body = payment_notice(row['variables'])
+                    overrides = {'subject_override':subject, 'body_override':body}
                 if row['template_key'] == 'free_text':
                     overrides = {'subject_override':row['variables']['custom_subject'], 'body_override':row['variables']['custom_body']}
                 result = send_template(courier_id=row['courier_id'], courier_name=row['courier_name'],
@@ -55,7 +84,7 @@ def start_hub_courier_email_notifier(rest):
             delay = 15
             try:
                 smtp_config()
-                deliver_pending(rest, send_courier_template_email, read_template)
+                deliver_pending(rest, send_courier_template_email, read_template, sender_address=lambda: smtp_config()['from_email'])
             except Exception:
                 logger.warning('Hub courier email worker unavailable')
                 delay = 60

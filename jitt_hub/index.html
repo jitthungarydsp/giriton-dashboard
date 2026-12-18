@@ -570,7 +570,7 @@
     <div class="status-dialog-body"><p class="finance-breakdown-total"><span>Kártyán szereplő összeg</span><strong id="courier-finance-total"></strong></p><div id="courier-finance-body" aria-live="polite"></div></div>
   </dialog>
   <script src="/finance-breakdown.js"></script>
-  <script src="/status-dialog.js?v=profile-tax-1"></script>
+  <script src="/status-dialog.js?v=payment-notice-1"></script>
   <script src="/trends.js"></script>
   <script src="/finance-impact.js"></script>
   <script src="/courier360.js?v=complaint-pin-21"></script>
@@ -583,7 +583,7 @@
   <script src="/finance-parameters.js?v=efo-daily-6"></script>
   <script src="/excel-finance-cards.js?v=17-invoices"></script>
   <script src="/daily-finance-preview.js?v=expense-only-1"></script>
-  <script src="/c360-finance-workflow.js?v=10"></script>
+  <script src="/c360-finance-workflow.js?v=invoice-number-2"></script>
   <script src="/monthly-financial-overview.js?v=27"></script>
   <script src="/schedule.js?v=live-hub-refresh"></script>
   <script src="/schedule-day-draft.js?v=standby-cards"></script>
@@ -892,6 +892,6 @@
     $('#logout').onclick=async()=>{await fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});$('#password').value='';if($('#app').classList.contains('courier360-open'))closeCourier360();courier360State.payload=null;showLogin()};(async()=>{try{const session=await api('/api/me');await startHubSession(session.user)}catch{showLogin()}})();
   </script>
   <script src="/invoice-templates.js?v=2"></script>
-  <script src="/payment-invoice-template.js?v=invoice-source-fix-1"></script>
+  <script src="/payment-invoice-template.js?v=invoice-number-2"></script>
 </body>
 </html>

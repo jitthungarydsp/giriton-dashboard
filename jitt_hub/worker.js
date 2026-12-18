@@ -1334,20 +1334,34 @@ async function hubExpenseInvoices(request, env, user=null) {
       headers:{...headers,'content-type':'application/json'},
       body:JSON.stringify({prefix,limit:100,sortBy:{column:'created_at',order:'desc'}})});
     const files = await response.json().catch(()=>null);
-    if (!response.ok || !Array.isArray(files)) return jsonResponse({error:'A számlák listája nem tölthető be.'},502);
+    if (!response.ok || !Array.isArray(files) || files.length>=100) return jsonResponse({error:'A teljes számlalista nem tölthető be.'},502);
+    const meta=await supabaseFetch({...env,SUPABASE_READ_KEY:credentials},PUBLIC_SCHEMA,'hub_expense_invoice_metadata',{courier_id:'eq.'+courier,period_start:'eq.'+month+'-01',select:'storage_file,invoice_number',limit:1000});
+    const numbers=new Map(meta.map(row=>[row.storage_file,row.invoice_number]));
     return jsonResponse({files:files.filter(row=>validFile.test(row.name)).map(row=>{
       const stored=row.name.split('--').slice(1).join('--'),type=stored.startsWith('device__')?'device':'expense',clean=stored.replace(/^device__/,''),match=clean.match(/^template_([0-9a-f-]{36})__(.*)$/i);
-      return {name:match?match[2]:clean,file:row.name,type,templateId:match?match[1]:null};
+      return {name:match?match[2]:clean,file:row.name,type,templateId:match?match[1]:null,invoiceNumber:numbers.get(row.name)||null};
     })});
   }
 
   if (request.headers.get('origin') !== url.origin) return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+  if(request.headers.get('content-type')?.includes('application/json')){
+    const data=await request.json().catch(()=>null),name=String(data?.file||''),number=String(data?.invoiceNumber||'').trim();
+    if(data?.action!=='saveInvoiceNumber'||!validFile.test(name)||!number||number.length>120||/[\r\n\x00-\x1f]/.test(number))return jsonResponse({error:'Érvénytelen számlaszám vagy fájl.'},422);
+    const existing=await fetch(`${storage}/authenticated/${bucket}/${prefix}/${encodeURIComponent(name)}`,{method:'HEAD',headers});
+    if(!existing.ok)return jsonResponse({error:'A számlafájl nem található.'},404);
+    const metaUrl=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_expense_invoice_metadata');metaUrl.searchParams.set('on_conflict','courier_id,period_start,storage_file');
+    const saved=await fetch(metaUrl,{method:'POST',headers:{...headers,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({courier_id:courier,period_start:month+'-01',storage_file:name,invoice_number:number,updated_by:String(user?.username||'Hub').slice(0,100)})});
+    if(!saved.ok)return jsonResponse({error:'A számlaszám mentése nem sikerült.'},503);
+    return jsonResponse({ok:true});
+  }
   const limit = 10*1024*1024;
   if (Number(request.headers.get('content-length')) > limit+65536)
     return jsonResponse({error:'Legfeljebb 10 MB-os PDF tölthető fel.'},413);
   const form = await request.formData().catch(()=>null);
   const upload = form?.get('invoice_file');
   const invoiceType = String(form?.get('invoice_type') || 'expense');
+  const invoiceNumber=String(form?.get('invoice_number')||'').trim();
+  if(!invoiceNumber||invoiceNumber.length>120||/[\r\n\x00-\x1f]/.test(invoiceNumber)) return jsonResponse({error:'Add meg a számla sorszámát.'},422);
   if (!['expense','device'].includes(invoiceType)) return jsonResponse({error:'Érvénytelen számlatípus.'},422);
   const templateId=String(form?.get('template_id')||'');
   if(templateId){
@@ -1366,6 +1380,8 @@ async function hubExpenseInvoices(request, env, user=null) {
   const response = await fetch(`${storage}/${bucket}/${prefix}/${filename}`,{method:'POST',
     headers:{...headers,'content-type':'application/pdf'},body:upload});
   if (!response.ok) return jsonResponse({error:'A kiadási számlát nem sikerült feltölteni.'},502);
+  const meta=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_expense_invoice_metadata',{method:'POST',headers:{apikey:credentials,authorization:'Bearer '+credentials,'content-type':'application/json',prefer:'return=minimal'},body:JSON.stringify({courier_id:courier,period_start:month+'-01',storage_file:filename,invoice_number:invoiceNumber,updated_by:String(user?.username||'Hub').slice(0,100)})});
+  if(!meta.ok)return jsonResponse({error:'A PDF feltöltődött, de a számlaszám mentése sikertelen. Ellenőrizd a számlatárat; ne töltsd fel újra automatikusan.'},503);
   if(templateId)return jsonResponse({ok:true,templateId});
   try{
     const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
@@ -2971,6 +2987,33 @@ async function courier360ClosePayment(request,env,user) {
     is_active:'eq.true',deleted_at:'is.null',updated_at:'gt.'+data.financeSnapshot.createdAt,select:'id',limit:1,
   });
   if(pendingCorrections.length)return jsonResponse({error:'A mentett korrekció miatt előbb számítsd újra az elszámolást.'},409);
+  // Prepare an exact, snapshot-bound notice before the transactional closure.
+  const invoiceUrl=new URL('/api/courier360-expense-invoices',request.url);
+  invoiceUrl.search=new URLSearchParams({courier:body.courierId,month:body.month});
+  const invoiceResponse=await hubExpenseInvoices(new Request(invoiceUrl),env);
+  if(!invoiceResponse.ok)return jsonResponse({error:'A céges számlák ellenőrzése sikertelen.'},503);
+  const invoiceFiles=(await invoiceResponse.json()).files;
+  if(!Array.isArray(invoiceFiles)||!invoiceFiles.length)return jsonResponse({error:'A kifizetéshez és az értesítőhöz céges számla szükséges.'},409);
+  const billingFiles=invoiceFiles.filter(file=>/^billingo-\d+\.pdf$/.test(file.name));
+  const manualFiles=invoiceFiles.filter(file=>!/^billingo-\d+\.pdf$/.test(file.name));
+  if(manualFiles.some(file=>!file.invoiceNumber))return jsonResponse({error:'Előbb add meg minden feltöltött céges számla sorszámát.'},409);
+  let billingNumbers=[];
+  if(billingFiles.length){
+    const {getHubCompanyKey,billingRequest}=await import('./hub-billingo.mjs');
+    const {resolveInvoiceNumbers}=await import('./hub-billingo-invoice-numbers.mjs');
+    const credentials=await getHubCompanyKey(env);
+    const records=billingFiles.map(file=>({billingo_document_id:Number(file.name.match(/^billingo-(\d+)\.pdf$/)[1])}));
+    billingNumbers=(await resolveInvoiceNumbers(records,billingRequest,credentials)).map(row=>row.invoice_number);
+  }
+  const numbers=[...new Set([...manualFiles.map(file=>file.invoiceNumber),...billingNumbers])];
+  const amounts=new Map((data.financeSnapshot?.items||[]).filter(item=>item.section==='finance').map(item=>[item.item_key,item.amount_value]));
+  const income=amounts.get('income'),deductions=amounts.get('deductions');
+  if(income==null||deductions==null||!Number.isSafeInteger(Number(income))||!Number.isSafeInteger(Number(deductions))||Number(income)+Number(deductions)!==Number(payment.amountHuf))return jsonResponse({error:'A bevétel, kiadás és kifizetendő összeg nem egyeztethető. Ellenőrizd a mentett elszámolást.'},409);
+  const service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY),stageUrl=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_payment_notice_stage');
+  stageUrl.searchParams.set('on_conflict','courier_id,period_start,snapshot_id');
+  const notice={month:body.month,invoice_number:payment.invoiceNumber,company_invoice_numbers:numbers,income_huf:Number(income),expense_huf:Math.abs(Number(deductions)),payable_huf:Number(payment.amountHuf),payment_recipient_name:payment.recipientName,notice_version:1};
+  const staged=await fetch(stageUrl,{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-profile':SETTLEMENT_SCHEMA,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({courier_id:body.courierId,period_start:body.month+'-01',snapshot_id:body.snapshotId,payload:notice})});
+  if(!staged.ok)return jsonResponse({error:'Az értesítő nem készíthető elő. Ellenőrizd az adatbázis-migrációt.'},503);
   const supabaseUrl=cleanEnv(env.SUPABASE_URL),supabaseKey=cleanEnv(env.SUPABASE_READ_KEY||env.SUPABASE_SERVICE_ROLE_KEY);
   // Reuse the existing transactional closure: no independent Hub financial writes.
   const result=await fetch(`${supabaseUrl}/rest/v1/rpc/pwa_close_monthly_payment`,{method:'POST',headers:{
@@ -2978,7 +3021,7 @@ async function courier360ClosePayment(request,env,user) {
   },body:JSON.stringify({p_courier_id:body.courierId,p_period_start:body.month+'-01',p_snapshot_id:body.snapshotId,p_invoice_number:payment.invoiceNumber,p_note:note,p_actor:'hub-email:'+user.username})});
   const payload=await result.json().catch(()=>null);
   if(!result.ok||!payload?.ok)return jsonResponse({error:result.status===409?'Az elszámolás időközben megváltozott. Frissítsd az ablakot.':'A kifizetés lezárása nem sikerült. A meglévő adminisztrátori kifizetési felületen ellenőrizd a feltételeket.'},409);
-  return jsonResponse({ok:true,alreadyClosed:Boolean(payload.alreadyClosed)});
+  return jsonResponse({ok:true,alreadyClosed:Boolean(payload.alreadyClosed),emailStatus:payload.alreadyClosed?'unchanged':'queued'});
 }
 
 function normalizePaymentBankAccount(value) {
@@ -4949,7 +4992,11 @@ async function hubFetch(request, env, executionContext) {
         const {findBillingoPartners}=await import('./hub-billingo-partner.mjs');
         const blocks=rows(blocksResult),partners=await findBillingoPartners({request:billingRequest,apiKey,taxNumber:tax,companyName:profile.company_name,documentIds:[...issuances,...(history||[])].map(row=>row.billingo_document_id)});
         if(request.method==='GET'){
-          return jsonResponse({blocks,partners,profile,historyAvailable:history!==null,issuances:[...issuances,...(history||[]).map(row=>({...row,historical:true}))]});
+          const records=[...issuances,...(history||[]).map(row=>({...row,historical:true}))];
+          let numbered=records,invoiceNumbersAvailable=true;
+          try { const {resolveInvoiceNumbers}=await import('./hub-billingo-invoice-numbers.mjs');numbered=await resolveInvoiceNumbers(records,billingRequest,apiKey); }
+          catch { invoiceNumbersAvailable=false; }
+          return jsonResponse({blocks,partners,profile,historyAvailable:history!==null,invoiceNumbersAvailable,issuances:numbered});
         }
         if(data.action==='createPartner'){
           if(partners.length)return jsonResponse({error:'Ehhez az adószámhoz már található Billingo-partner; frissítsd a listát.'},409);

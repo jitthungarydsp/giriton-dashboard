@@ -105,7 +105,7 @@ function c360OpenExpenseInvoices(p, type = 'expense') {
   dialog.innerHTML = `<header><h2 id="c360-expense-invoice-title">${heading}</h2>
       <button type="button" class="c360-button" data-expense-close>Bezárás</button></header>
     <p class="c360-source">${esc(p.courier.name||p.courier.id)} · ${esc(monthLabel(p.periodStart.slice(0,7)))}</p>
-    <form><label>Számlafájl (PDF, legfeljebb 10 MB)
+    <form><label>Számla sorszáma<input name="invoice_number" maxlength="120" required></label><label>Számlafájl (PDF, legfeljebb 10 MB)
       <input type="file" name="invoice_file" accept="application/pdf,.pdf" required>
     </label><div><button type="submit" class="c360-button">Számla feltöltése</button></div></form>
     <p role="status"></p><div data-expense-files></div>`;
@@ -124,6 +124,8 @@ function c360OpenExpenseInvoices(p, type = 'expense') {
         const link = row.appendChild(document.createElement('a'));
         link.href = url + '&file=' + encodeURIComponent(invoice.file);
         link.textContent = invoice.name;
+        const field=row.appendChild(document.createElement('input'));field.value=invoice.invoiceNumber||'';field.placeholder='Számla sorszáma';field.maxLength=120;field.setAttribute('aria-label','Számla sorszáma: '+invoice.name);
+        const save=row.appendChild(document.createElement('button'));save.type='button';save.textContent='Sorszám mentése';save.onclick=async()=>{save.disabled=true;try{await api(url,{method:'POST',body:JSON.stringify({action:'saveInvoiceNumber',file:invoice.file,invoiceNumber:field.value})});status.textContent='A számlaszám mentve.';}catch(error){status.textContent=error.message;}finally{save.disabled=false;}};
       }
       files.replaceChildren(list);
       if (!selected.length) files.textContent = 'Ehhez a típushoz még nincs feltöltött számla.';

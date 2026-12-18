@@ -63,7 +63,7 @@ function statusDialogPayment(p){
       <div class="payment-transfer-total"><div><h3>${payment.closed?'Rögzített kifizetés':Number(payment.amountHuf)<0?'Elszámolási egyenleg':'Átutalandó összeg'}</h3><p>A KP-s számla külön elszámolva</p></div><strong>${amount}</strong></div>
       <p class="payment-meta">Kifizetendő a havi pénzügyi mentés szerint: ${p.finance?huf(p.finance.payable):'Nincs rögzítve'}</p></section>
       ${payment.closed?`<div class="payment-ready is-paid">✓ Kifizetés rögzítve: ${c360Date(payment.closedAt)} · ${esc(payment.closedBy||'Ismeretlen rögzítő')}<small>Adminisztrátori rögzítés; banki visszaigazolást nem tartalmaz.</small></div>`:payment.blockingReasons?.length?`<ul class="payment-blockers">${payment.blockingReasons.map(reason=>`<li>${esc(reason)}</li>`).join('')}</ul>`:'<p class="payment-ready">✓ A kifizetés adminisztrátori rögzítésének feltételei rendelkezésre állnak.</p>'}
-      <div class="payment-footer"><span class="payment-muted">A rögzítés nem indít banki utalást.</span>${!payment.closed?`<button type="button" class="payment-primary" data-payment-record ${payment.canClose?'':'disabled'}>${payment.amountHuf!=null&&Number(payment.amountHuf)<=0?'Havi folyamat lezárása':'Kifizetés rögzítése'}</button>`:''}</div>
+      <div class="payment-footer"><span class="payment-muted">A rögzítés nem indít banki utalást. Az elszámolási értesítőt küldésre sorba állítja.</span>${!payment.closed?`<button type="button" class="payment-primary" data-payment-record ${payment.canClose?'':'disabled'}>${payment.amountHuf!=null&&Number(payment.amountHuf)<=0?'Havi folyamat lezárása':'Kifizetés rögzítése'}</button>`:''}</div>
       <form class="payment-record-form" hidden><h3>Kifizetés rögzítése</h3><p>${amount} · ${esc(payment.recipientName||'Hiányzó kedvezményezett')}</p><label for="payment-close-note">Lezárási megjegyzés (kötelező, az összeggel)</label><textarea id="payment-close-note" name="note" rows="3" maxlength="2000" required>${esc(`Kifizetve: ${amount}`)}</textarea><p class="payment-meta">A rögzítés időpontját és a bejelentkezett felhasználót a rendszer automatikusan menti. Az utalás dátumát és hivatkozását a megjegyzésben adhatod meg.</p><div class="payment-form-actions"><button type="button" class="c360-button" data-payment-cancel>Mégse</button><button type="submit" class="payment-primary">Rögzítés véglegesítése</button></div><p class="payment-save-message" role="alert"></p></form>
     </div>
     <p id="payment-copy-result" class="payment-meta" aria-live="polite"></p>
@@ -301,8 +301,8 @@ document.addEventListener('submit',async event=>{
   if(!p?.payment?.canClose||submit.disabled)return;
   submit.disabled=true;message.textContent='Rögzítés folyamatban…';
   try{
-    await api('/api/courier360-payment-close',{method:'POST',body:JSON.stringify({courierId:p.courier.id,month:p.periodStart.slice(0,7),snapshotId:p.payment.snapshotId,note:form.elements.note.value})});
-    if(sequence===statusDialogSequence&&$('#courier-status-dialog').open)await openStatusDialog(p.courier.id,'Kifizetve',null,p.periodStart.slice(0,7));
+    const result=await api('/api/courier360-payment-close',{method:'POST',body:JSON.stringify({courierId:p.courier.id,month:p.periodStart.slice(0,7),snapshotId:p.payment.snapshotId,note:form.elements.note.value})});
+    if(sequence===statusDialogSequence&&$('#courier-status-dialog').open){await openStatusDialog(p.courier.id,'Kifizetve',null,p.periodStart.slice(0,7));const output=$('#payment-copy-result');if(output)output.textContent=result.emailStatus==='queued'?'Az értesítő küldésre vár; a kézbesítés még nem igazolt.':'A kifizetés már korábban rögzítve volt.';}
     if(typeof load==='function')await load();
   }catch(error){if(sequence===statusDialogSequence){message.textContent=error.message;submit.disabled=false;}}
 });
