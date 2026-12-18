@@ -8,6 +8,14 @@ test('Courier status view shows current status, absent settlement and month-spec
  const root={innerHTML:'',replaceChildren(){this.innerHTML='';}};
  ctx.renderDailyCourierStatuses(root,'',null);
  assert.match(filterUi.innerHTML,/Összes futár · 2/);
+ assert.match(root.innerHTML,/Az adószám adata nem érhető el/);
+ assert.doesNotMatch(root.innerHTML,/Nincs megadva adószám/);
+ ctx.dailyTasksPayload.roster.rows[0].tax_number='91878913-1-33';
+ ctx.dailyTasksPayload.taxChecks={rows:[{courier_id:9245,tax_number:'91878913-1-33',status:'valid',checked_at:new Date().toISOString()}]};
+ ctx.renderDailyCourierStatuses(root,'',null);assert.match(root.innerHTML,/Érvényes adószám/);
+ ctx.dailyTasksPayload.roster.rows[0].tax_number='más adat';ctx.renderDailyCourierStatuses(root,'',null);
+ assert.doesNotMatch(root.innerHTML,/Érvényes adószám/);
+ ctx.dailyTasksPayload.roster.rows[0].tax_number='';ctx.renderDailyCourierStatuses(root,'',null);assert.match(root.innerHTML,/Nincs megadva adószám/);
  assert.match(filterUi.innerHTML,/A lakatok nem tölthetők be/);
  ctx.dailyTasksPayload.workflowHolds={rows:[{courier_id:6909,status:'done'}]};
  ctx.dailyTasksPayload.workflowGates={rows:[{action_key:'manual_gate_invoice_upload',status:'done',status_note:'{}'}]};

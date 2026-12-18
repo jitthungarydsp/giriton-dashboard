@@ -445,10 +445,11 @@ function renderDailyCourierStatuses(root,query,hubId){
   const statuses=new Map(section.rows.map(row=>[String(row.courier_id),row]));
   const taxChecks=new Map((dailyTasksPayload.taxChecks?.rows||[]).map(item=>[String(item.courier_id),item]));
   const taxLamp=row=>{
-    const tax=String(row.tax_number||'').replace(/\D/g,''),check=taxChecks.get(String(row.courier_id));
-    let color='#8c95a2',label=!tax?'Nincs adószám':'Nincs friss adószám-ellenőrzés';
+    const taxKnown=Object.prototype.hasOwnProperty.call(row,'tax_number');
+    const rawTax=String(row.tax_number||'').trim(),tax=rawTax.replace(/\D/g,''),check=taxChecks.get(String(row.courier_id));
+    let color='#8c95a2',label=!taxKnown?'Az adószám adata nem érhető el':!rawTax?'Nincs megadva adószám':!Array.isArray(dailyTasksPayload.taxChecks?.rows)?'Az adószám-ellenőrzés adatai nem érhetők el':'Nincs friss adószám-ellenőrzés';
     const age=check?.checked_at?Date.now()-Date.parse(check.checked_at):NaN;
-    if(tax&&check&&String(check.tax_number||'').replace(/\D/g,'')===tax&&Number.isFinite(age)&&age>=0&&age<48*3600000){
+    if(taxKnown&&rawTax&&check&&String(check.tax_number||'').trim()===rawTax&&Number.isFinite(age)&&age>=0&&age<48*3600000){
       if(check.status==='valid'){color='#62bb82';label='Érvényes adószám';}
       else if(check.status==='invalid'){color='#e26c6c';label='Érvénytelen adószám';}
       else label='Az adószám-ellenőrzés nem sikerült';
