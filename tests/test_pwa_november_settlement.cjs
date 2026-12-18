@@ -25,7 +25,7 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
       const showWorkflowMessage = () => {};
       const state = {workflow: {
         month:'2026-11',
-        novemberSettlement:{available:true,reference:'JITT_42_202611_123456',canAccept:true,accepted:false,invoiceState:'empty'},
+        novemberSettlement:{available:true,reference:'JITT_42_202611_123456',canAccept:true,canComplain:true,accepted:false,invoiceState:'empty'},
         financialBreakdown:{snapshotId:'s1',routeRows:[{day:'2026-11-13',routeId:'1605207',warehouse:'BUD2',routeType:'City',vehiclePlate:'AIGH124',baseFeeHuf:9500}],cards:[
           {key:'base',label:'Alapdíj',amountHuf:9500,items:[{label:'City összesítés',amountHuf:9500},{label:'Kézi módosítás',amountHuf:500,isManual:true}]},
           {key:'tip',label:'Borravaló',amountHuf:200,items:[]},
@@ -38,9 +38,9 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
         const payload = opts.body ? JSON.parse(opts.body) : null;
         requests.push({url,payload});
         const workflow = structuredClone(state.workflow);
-        if (url.endsWith('withdraw')) workflow.complaints.settlement = [];
+        if (url.endsWith('withdraw')) workflow.complaints.settlement = workflow.complaints.settlement.filter(item => !url.includes(item.id));
         else if (url.endsWith('november-summary-accept')) workflow.novemberSettlement.accepted = true;
-        else workflow.complaints.settlement = [{id:'case-1',message:payload.message,status:'new'}];
+        else workflow.complaints[payload.action].unshift({id:'case-' + requests.length,message:payload.message,status:'new'});
         return {workflow};
       }`});
     await page.addScriptTag({path:'pwa/november-settlement.js'});
@@ -48,6 +48,7 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     await page.getByText('JITT_42_202611_123456').waitFor();
     await page.evaluate(() => { state.workflow.settlementModificationInProgress = true; state.workflow.novemberSettlement.canAccept = false; renderWorkflow(); });
     assert.equal(await page.locator('[data-november-accept]').count(), 0);
+    assert(await page.locator('[data-november-case="settlement"]').isEnabled());
     assert.match(await page.locator('#november-summary').innerText(), /módosítása folyamatban/);
     assert.match(await page.locator('#november-summary').innerText(), /Túraalap/);
     await page.evaluate(() => { state.workflow.settlementModificationInProgress = false; state.workflow.novemberSettlement.canAccept = true; renderWorkflow(); });
@@ -67,7 +68,22 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     await page.locator('[data-november-case][data-tone="pending"]').waitFor();
     assert(await page.locator('[data-november-accept]').isDisabled());
     assert.equal((await page.evaluate(() => requests[0].payload.categories)).length, 2);
+    await page.evaluate(() => {
+      const previous = state.workflow.complaints.settlement[0];
+      Object.assign(previous, {status:'closed', admin_response:'Az első ügy válasza.'});
+      renderWorkflow();
+    });
+    await page.getByRole('button', {name:'Új reklamáció · Bevétel'}).click();
+    await complaint.getByText('Lezárt reklamációk (1)').click();
+    assert(await complaint.getByText('Az első ügy válasza.').isVisible());
+    await complaint.getByRole('checkbox').first().check();
+    await complaint.locator('textarea').fill('Újabb eltérést találtam.');
+    await complaint.locator('[type="submit"]').click();
+    await page.locator('[data-november-case][data-tone="pending"]').waitFor();
+    assert(await page.locator('[data-november-accept]').isDisabled());
     await page.locator('[data-november-case="settlement"]').click();
+    assert(await complaint.getByText('Újabb eltérést találtam.').isVisible());
+    assert.equal(await complaint.locator('[data-november-send]').count(), 0);
     await complaint.locator('[data-november-withdraw]').click();
     await page.locator('[data-november-accept]').click();
     await page.locator('#november-invoices').waitFor();
@@ -78,6 +94,10 @@ test('November PWA sends multi-category complaints and unlocks payment after bot
     assert(await page.locator('#november-summary').isVisible());
     assert.match(await page.locator('#november-summary').innerText(), /Túraalap/);
     assert.equal(await summaryToggle.getAttribute('aria-expanded'), 'true');
+    await page.getByRole('button', {name:'Lezárt reklamációk · Bevétel'}).click();
+    assert(await complaint.getByText('Az első ügy válasza.').isVisible());
+    assert.equal(await complaint.locator('[data-november-send]').count(), 0);
+    await complaint.getByRole('button', {name:'Bezárás'}).click();
     assert(await page.locator('#november-invoices').isVisible());
     await page.locator('.november-guide > summary').click();
     const invoiceGuide = page.locator('#november-invoice-guide');

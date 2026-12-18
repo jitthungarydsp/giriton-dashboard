@@ -18619,11 +18619,26 @@ def combine_invoice_validation_results(
     }
 
 
+def workflow_complaint_is_closed(row: dict) -> bool:
+    return str(row.get("status") or "").strip().lower() in {"resolved", "closed", "deleted"}
+
+
+def find_workflow_complaint_response(complaint: dict, action: str, responses: list[dict], *, allow_legacy: bool) -> dict | None:
+    complaint_id = str(complaint.get("id") or "")
+    for response in responses:
+        if complaint_id and complaint_id in str(response.get("title") or ""):
+            return response
+    if allow_legacy and len(responses) == 1:
+        if str(responses[0].get("title") or "").rstrip().endswith(f"({action})"):
+            return responses[0]
+    return None
+
+
 def has_open_complaint(complaints: list[dict], action: str) -> bool:
     for row in complaints:
         if base_action_key(str(row.get("document_type") or "")) != action:
             continue
-        if str(row.get("status") or "").strip().lower() in {"resolved", "closed"}:
+        if workflow_complaint_is_closed(row):
             continue
         if str(row.get("admin_response") or "").strip() or str(row.get("responded_at") or "").strip():
             continue
@@ -19366,14 +19381,11 @@ def build_workflow(
         for complaint in rows:
             if complaint.get("admin_response"):
                 continue
-            complaint_id = str(complaint.get("id") or "")
-            matching_response = next(
-                (
-                    row for row in action_responses
-                    if complaint_id and complaint_id in str(row.get("title") or "")
-                ),
-                action_responses[0],
+            matching_response = find_workflow_complaint_response(
+                complaint, action, action_responses, allow_legacy=len(rows) == 1,
             )
+            if matching_response is None:
+                continue
             complaint["admin_response"] = (
                 matching_response.get("note")
                 or matching_response.get("title")
@@ -19411,6 +19423,7 @@ def build_workflow(
         november_flow = {
             "available": available, "reference": reference if available else "",
             "canAccept": available and hub_phase != "settlement_only" and settlement_acceptance_enabled,
+            "canComplain": available and hub_phase not in {None, "hidden", "settlement_only"} and not accepted and not preview_read_only,
             "accepted": accepted, "expenseInvoices": expenses, "expenseError": expense_error,
             "invoiceState": invoice_state, "invoiceNote": check_note,
             "paymentReady": accepted and any(doc.get("type", "expense") == "expense" for doc in expenses) and (invoice_skip or invoice_approved),
@@ -27013,7 +27026,8 @@ def create_workflow_complaint(
     _documents, _status_rows, complaints = read_workflow_rows(user, month)
     states = status_map(_status_rows, process_id)
     november = november_courier_settlement(month, process_id)
-    if november and payload.action in {"settlement", "tig"}:
+    november_financial_complaint = november and payload.action in {"settlement", "tig"}
+    if november_financial_complaint:
         breakdown = build_financial_breakdown(user, month)
         if not breakdown.get("hubPublished") or not breakdown.get("available") or breakdown.get("hubPhase") in {None, "hidden", "settlement_only"}:
             raise HTTPException(409, "Az elszámolás még nincs megnyitva reklamációra.")
@@ -27033,26 +27047,30 @@ def create_workflow_complaint(
         row for row in complaints
         if process_id_from_action_key(str(row.get("document_type") or "")) == process_id
     ]
-    if november and payload.action in {"settlement", "tig"} and any(
-        base_action_key(str(row.get("document_type") or "")) == payload.action for row in complaints
-    ):
-        raise HTTPException(409, "Ehhez a kategóriához már érkezett reklamáció.")
-    if has_open_complaint(complaints, payload.action):
+    if november_financial_complaint:
+        open_complaint = any(
+            base_action_key(str(row.get("document_type") or "")) == payload.action
+            and not workflow_complaint_is_closed(row)
+            for row in complaints
+        )
+    else:
+        open_complaint = has_open_complaint(complaints, payload.action)
+    if open_complaint:
         raise HTTPException(
             status_code=409,
-            detail="Ehhez a lepeshez mar van nyitott reklamacio. Ujat akkor tudsz kuldeni, ha az admin lezarja az elozo rekordot.",
+            detail="Ehhez a lépéshez már van nyitott reklamáció. Újat az előző lezárása után küldhetsz.",
         )
     deleted_tig_count = 0
     document_type = process_action_key(payload.action, process_id)
     case_id = None
-    if november and payload.action in {"settlement", "tig"}:
+    if november_financial_complaint:
         previous = supabase_rest("GET", "peopleforce_complaints", params={
             "courier_id": f"eq.{courier_id}", "document_month": f"eq.{month.isoformat()}",
             "document_type": f"eq.{document_type}", "select": "id,status",
             "order": "created_at.desc,id.desc", "limit": "1",
         })
-        if previous and previous[0]["status"] != "deleted":
-            raise HTTPException(409, "Ehhez a kategóriához már érkezett reklamáció.")
+        if previous and not workflow_complaint_is_closed(previous[0]):
+            raise HTTPException(409, "Ehhez a lépéshez már van nyitott reklamáció.")
         predecessor = previous[0]["id"] if previous else ""
         case_id = str(uuid5(NAMESPACE_URL, f"jitt/complaint/{courier_id}/{month}/{document_type}/{predecessor}"))
     if payload.action == "settlement" and not november:

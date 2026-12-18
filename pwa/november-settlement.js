@@ -25,12 +25,25 @@ function novemberCards(workflow, expense) {
   });
 }
 
-function novemberCase(workflow, action) {
-  return (workflow.complaints?.[action] || []).find(item => item.status !== "deleted");
+function novemberCases(workflow, action) {
+  return (workflow.complaints?.[action] || []).filter(item => novemberCaseStatus(item) !== "deleted");
+}
+
+function novemberCaseStatus(item) {
+  return String(item?.status || "").trim().toLowerCase();
+}
+
+function novemberCaseClosed(item) {
+  return ["resolved", "closed"].includes(novemberCaseStatus(item));
 }
 
 function novemberCaseAnswered(item) {
-  return Boolean(item?.admin_response || item?.responded_at || ["resolved", "closed"].includes(item?.status));
+  return novemberCaseClosed(item) || Boolean(String(item?.admin_response || "").trim() || item?.responded_at);
+}
+
+function novemberComplaintAllowed(workflow) {
+  const config = workflow.novemberSettlement;
+  return !workflow.viewerReadOnly && !config.accepted && (config.canComplain ?? config.canAccept);
 }
 
 function novemberTable(headers, rows) {
@@ -58,14 +71,18 @@ function novemberCard(card, routeRows) {
 
 function novemberGroup(workflow, expense) {
   const action = expense ? "tig" : "settlement";
-  const item = novemberCase(workflow, action);
+  const cases = novemberCases(workflow, action);
+  const active = cases.find(item => !novemberCaseClosed(item));
   const heading = expense ? "Kiadás" : "Bevétel";
-  const answered = novemberCaseAnswered(item);
-  const label = answered ? "Megválaszolva" : item ? "Reklamálva" : "Reklamáció";
+  const canComplain = novemberComplaintAllowed(workflow);
+  const answered = novemberCaseAnswered(active);
+  let label = "Reklamáció";
+  if (active) label = answered ? "Megválaszolva" : "Reklamálva";
+  else if (cases.length) label = canComplain ? "Új reklamáció" : "Lezárt reklamációk";
   const cards = novemberCards(workflow, expense);
   return `<section class="november-group"><header><h4>${heading}</h4>
-    ${item || workflow.viewerReadOnly || workflow.novemberSettlement.canAccept ? `<button type="button" class="secondary" data-november-case="${action}"
-      data-tone="${answered ? "done" : item ? "pending" : ""}" aria-label="${label} · ${heading}" ${workflow.viewerReadOnly && !item ? "disabled" : ""}>${label}</button>` : ""}</header>
+    ${cases.length || canComplain || workflow.viewerReadOnly ? `<button type="button" class="secondary" data-november-case="${action}"
+      data-tone="${answered ? "done" : active ? "pending" : ""}" aria-label="${label} · ${heading}" ${workflow.viewerReadOnly && !cases.length ? "disabled" : ""}>${label}</button>` : ""}</header>
     ${cards.map(card => novemberCard(card, workflow.financialBreakdown.routeRows || [])).join("") || "<p>Nincs megjeleníthető tétel.</p>"}</section>`;
 }
 
@@ -112,10 +129,9 @@ function renderNovemberSettlement(workflow) {
   }
   const summary = $("#november-summary");
   summary.hidden = ready && !preview && !workflow.settlementModificationInProgress;
-  const blocked = ["settlement","tig"].some(action => {
-    const item = novemberCase(workflow, action);
-    return item && !novemberCaseAnswered(item);
-  });
+  const blocked = ["settlement", "tig"].some(action =>
+    novemberCases(workflow, action).some(item => !novemberCaseAnswered(item))
+  );
   summary.innerHTML = `<h3>Teljesítés-összesítő</h3>${config.available ? `
     <p class="november-reference">Elszámolás azonosítója <strong>${escapeHtml(config.reference)}</strong></p>
     ${novemberGroup(workflow, false)}${novemberGroup(workflow, true)}
@@ -171,11 +187,24 @@ function renderNovemberSettlement(workflow) {
   }
 }
 
+function novemberCaseDetails(item) {
+  return `<p class="complaint-text">${escapeHtml(item.message)}</p>
+    ${novemberCaseAnswered(item)
+      ? `<h4>Válasz</h4><p class="complaint-text">${escapeHtml(item.admin_response || (novemberCaseClosed(item) ? "Lezárva" : "Megválaszolva"))}</p>`
+      : ""}`;
+}
+
 function openNovemberCase(action) {
   const workflow = state.workflow;
   const dialog = $("#november-complaint");
   const body = $("#november-complaint-body");
-  const item = novemberCase(workflow, action);
+  const cases = novemberCases(workflow, action);
+  const item = cases.find(item => !novemberCaseClosed(item));
+  const history = cases.filter(novemberCaseClosed);
+  const historyHtml = history.length
+    ? `<details ${!item && !novemberComplaintAllowed(workflow) ? "open" : ""}><summary>Lezárt reklamációk (${history.length})</summary>
+        ${history.map(closed => `<div class="complaint-row">${novemberCaseDetails(closed)}</div>`).join("")}</details>`
+    : "";
   const expense = action === "tig";
   const title = expense ? "Kiadás" : "Bevétel";
   $("#november-complaint-title").textContent = title + " · Reklamáció";
@@ -183,15 +212,16 @@ function openNovemberCase(action) {
   const close = '<button type="button" class="secondary" data-november-close>Bezárás</button>';
   const readonly = workflow.viewerReadOnly || workflow.novemberSettlement.accepted;
   if (item) {
-    body.innerHTML = `<p class="complaint-text">${escapeHtml(item.message)}</p>
-      ${novemberCaseAnswered(item) ? `<h4>Válasz</h4><p class="complaint-text">${escapeHtml(item.admin_response || "Megválaszolva")}</p>` :
-        (!readonly ? '<button type="button" class="secondary" data-november-withdraw>Visszavonás</button>' : "")}${close}`;
-  } else {
+    const withdraw = !readonly && !novemberCaseAnswered(item)
+      ? '<button type="button" class="secondary" data-november-withdraw>Visszavonás</button>'
+      : "";
+    body.innerHTML = `${novemberCaseDetails(item)}${historyHtml}${withdraw}${close}`;
+  } else if (novemberComplaintAllowed(workflow)) {
     const categories = [...new Set(novemberCards(workflow, expense).map(card => card.label).concat("Egyéb észrevétel"))];
     body.innerHTML = `<form data-november-send><fieldset><legend>Érintett kategóriák</legend>${categories.map(label =>
       `<label class="checkbox-line"><input type="checkbox" name="category" value="${escapeHtml(label)}">${escapeHtml(label)}</label>`).join("")}</fieldset>
       <label>Mi a probléma?<textarea name="message" rows="4" maxlength="1200" required></textarea></label>
-      <button class="primary" type="submit">Reklamáció elküldése</button>${close}</form>`;
+      <button class="primary" type="submit">Reklamáció elküldése</button>${close}</form>${historyHtml}`;
     body.querySelector("form").onsubmit = event => {
       event.preventDefault();
       const values = new FormData(event.currentTarget);
@@ -203,6 +233,8 @@ function openNovemberCase(action) {
       }
       runNovemberComplaint(dialog, workflow, "/api/workflow/complaints", {month:workflow.month, action, categories, message});
     };
+  } else {
+    body.innerHTML = `${historyHtml}${close}`;
   }
   body.querySelector("[data-november-close]").onclick = () => dialog.close();
   const withdraw = body.querySelector("[data-november-withdraw]");

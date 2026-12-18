@@ -5,6 +5,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import NAMESPACE_URL, uuid5
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,61 @@ def load_function(name, ns):
 
 
 class ComplaintResponseTest(unittest.TestCase):
+    def test_november_followup_keeps_the_old_case_and_blocks_a_second_active_case(self):
+        class ApiError(Exception):
+            def __init__(self, status_code, detail):
+                self.status_code = status_code
+                super().__init__(detail)
+
+        cases = []
+
+        def rest(method, table, **kwargs):
+            self.assertEqual(table, "peopleforce_complaints")
+            if method == "GET":
+                return cases[:1]
+            self.assertEqual(method, "POST")
+            self.assertEqual(kwargs["prefer"], "resolution=ignore-duplicates,return=representation")
+            cases.insert(0, kwargs["payload"])
+            return cases[:1]
+
+        ns = {
+            "ComplaintRequest": Any, "Cookie": lambda **kw: None, "HTTPException": ApiError,
+            "require_user": lambda _: {}, "parse_month": lambda value: date.fromisoformat(value + "-01"),
+            "require_workflow_month_allowed": lambda *_: None, "normalize_process_id": str,
+            "courier_identity": lambda _: ("42", "Teszt Futár"),
+            "read_workflow_rows": lambda *_: ([], [], list(cases)), "status_map": lambda *_: {},
+            "november_courier_settlement": lambda *_: True,
+            "build_financial_breakdown": lambda *_: {"hubPublished": True, "available": True, "hubPhase": "settlement_and_tig"},
+            "workflow_done": lambda *_: False, "clean_text": lambda value, limit: value[:limit],
+            "process_id_from_action_key": lambda _: "", "base_action_key": str,
+            "process_action_key": lambda action, _: action, "supabase_rest": rest,
+            "uuid5": uuid5, "NAMESPACE_URL": NAMESPACE_URL, "upsert_workflow_status": lambda *_: None,
+            "build_workflow": lambda *_: {"complaints": list(cases)},
+        }
+        load_function("workflow_complaint_is_closed", ns)
+        create = load_function("create_workflow_complaint", ns)
+        for action, terminal in [("settlement", "closed"), ("tig", "resolved")]:
+            with self.subTest(action=action):
+                closed = {"id": "previous", "document_type": action, "status": terminal, "admin_response": "Korábbi válasz"}
+                cases[:] = [closed]
+                request = SimpleNamespace(action=action, month="2026-11", process="", categories=["Egyéb észrevétel"], message="Új eltérést találtam.")
+                self.assertTrue(create(request)["ok"])
+                self.assertEqual(cases[1], closed)
+                self.assertNotEqual(cases[0]["id"], closed["id"])
+                self.assertEqual(cases[0]["status"], "new")
+                with self.assertRaises(ApiError) as error:
+                    create(request)
+                self.assertEqual(error.exception.status_code, 409)
+                self.assertEqual(len(cases), 2)
+
+    def test_a_response_document_belongs_to_its_original_complaint(self):
+        find = load_function("find_workflow_complaint_response", {})
+        response = {"title": "Reklamáció válasz (settlement) - closed-case"}
+        self.assertEqual(find({"id": "closed-case"}, "settlement", [response], allow_legacy=False), response)
+        self.assertIsNone(find({"id": "new-case"}, "settlement", [response], allow_legacy=False))
+        legacy = {"title": "Reklamáció válasz (settlement)"}
+        self.assertEqual(find({"id": "only-case"}, "settlement", [legacy], allow_legacy=True), legacy)
+
     def test_workflow_load_includes_saved_response_for_admin_and_courier(self):
         row = {"id": "complaint", "admin_response": "Megnéztük a foglalásokat.",
                "responded_by": "admin", "responded_at": "2026-10-17T12:00:00+00:00"}
