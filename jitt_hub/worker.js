@@ -3024,6 +3024,20 @@ async function courier360ClosePayment(request,env,user) {
   return jsonResponse({ok:true,alreadyClosed:Boolean(payload.alreadyClosed),emailStatus:payload.alreadyClosed?'unchanged':'queued'});
 }
 
+async function courier360ReopenPayment(request,env,user) {
+  if(request.headers.get('origin')!==new URL(request.url).origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+  if(!request.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'JSON kérés szükséges.'},415);
+  const body=await request.json().catch(()=>null),courierId=key(body?.courierId),month=key(body?.month),note=key(body?.note);
+  if(!/^\d{1,12}$/.test(courierId)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!note||note.length>1000)return jsonResponse({error:'Adj meg érvényes futárt, hónapot és indoklást.'},422);
+  const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+  const closures=await supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_monthly_closure',{courier_id:'eq.'+courierId,period_start:'eq.'+month+'-01',status:'eq.done',select:'id',limit:1});
+  if(!closures.length)return jsonResponse({error:'A kifizetés már nincs lezárva. Frissítsd az ablakot.'},409);
+  const pending=await supabaseFetch(source,SETTLEMENT_SCHEMA,'hub_courier_email_outbox',{courier_id:'eq.'+courierId,template_key:'eq.invoice_paid',state:'in.(pending,sending)',select:'id',limit:1});
+  if(pending.length)return jsonResponse({error:'A kifizetési értesítő küldése még folyamatban van. Próbáld újra később.'},409);
+  try {const result=await hubFinanceRpc(env,'pwa_reopen_monthly_payment',{p_courier_id:courierId,p_period_start:month+'-01',p_note:note,p_actor:String(user.username||'Hub').slice(0,100)});if(!result?.ok)throw Error('A visszanyitás nem igazolható.');return jsonResponse({ok:true});}
+  catch(error){return jsonResponse({error:String(error?.message||'A visszanyitás nem sikerült.')},409)}
+}
+
 function normalizePaymentBankAccount(value) {
   const text=String(value??'').trim(),digits=text.replace(/[\s-]/g,'');
   if(!/^[0-9\s-]{8,40}$/.test(text)||![16,24,32].includes(digits.length))return null;
@@ -4901,10 +4915,10 @@ async function hubFetch(request, env, executionContext) {
       catch{return jsonResponse({error:'A fizetési előleg adatai most nem érhetők el.'},502);}
     }
 
-    if (['/api/courier360-payment-close','/api/courier360-bank-account','/api/courier360-complaint'].includes(url.pathname)) {
+    if (['/api/courier360-payment-close','/api/courier360-payment-reopen','/api/courier360-bank-account','/api/courier360-complaint'].includes(url.pathname)) {
       if(request.method!=='POST')return jsonResponse({error:'Use POST.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
-      try{return url.pathname.endsWith('complaint')?await courier360ComplaintAction(request,env,access.user,executionContext):url.pathname.endsWith('bank-account')?await courier360SaveBankAccount(request,env,access.user):await courier360ClosePayment(request,env,access.user)}
+      try{return url.pathname.endsWith('payment-reopen')?await courier360ReopenPayment(request,env,access.user):url.pathname.endsWith('complaint')?await courier360ComplaintAction(request,env,access.user,executionContext):url.pathname.endsWith('bank-account')?await courier360SaveBankAccount(request,env,access.user):await courier360ClosePayment(request,env,access.user)}
       catch{return jsonResponse({error:'A művelet nem menthető. Frissítsd az adatokat és ellenőrizd a források elérhetőségét.'},500)}
     }
 

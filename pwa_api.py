@@ -25605,6 +25605,32 @@ def recheck_monthly_invoice_for_admin(payload: DashboardInvoiceRecheckRequest,ad
             "paymentClosed": paid, "checkedBy": actor, "checkedAt": datetime.now(timezone.utc).isoformat()}
 
 
+@app.get("/api/payment-notice")
+def courier_payment_notice(month: str, giriton_pwa_session: str | None = Cookie(default=None)):
+    """Return only the signed-in courier's current payment notice, regardless of email delivery."""
+    from resources.hub_courier_email import payment_notice
+    user = require_user(giriton_pwa_session)
+    courier_id = user_courier_id(user)
+    if not courier_id:
+        return {"notice": None}
+    month_value = parse_month(month)
+    closures = supabase_rest("GET", "courier_monthly_closure", schema="settlement", params={
+        "courier_id": f"eq.{courier_id}", "period_start": f"eq.{month_value.isoformat()}",
+        "status": "eq.done", "select": "closed_at", "limit": "1"}) or []
+    if not closures or not closures[0].get("closed_at"):
+        return {"notice": None}
+    rows = supabase_rest("GET", "hub_courier_email_outbox", schema="settlement", params={
+        "courier_id": f"eq.{courier_id}", "template_key": "eq.invoice_paid",
+        "created_at": f"eq.{closures[0]['closed_at']}", "select": "id,variables", "limit": "1"}) or []
+    if not rows:
+        return {"notice": None}
+    try:
+        subject, body = payment_notice(rows[0].get("variables") or {})
+    except (ValueError, TypeError):
+        return {"notice": None}
+    return {"notice": {"id": rows[0]["id"], "subject": subject, "body": body}}
+
+
 @app.get("/api/admin/settlement-payment")
 def admin_monthly_payment(
     month: str = Query(default=""), courier: str = Query(default=""),

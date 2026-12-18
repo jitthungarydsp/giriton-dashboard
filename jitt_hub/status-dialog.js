@@ -63,7 +63,8 @@ function statusDialogPayment(p){
       <div class="payment-transfer-total"><div><h3>${payment.closed?'Rögzített kifizetés':Number(payment.amountHuf)<0?'Elszámolási egyenleg':'Átutalandó összeg'}</h3><p>A KP-s számla külön elszámolva</p></div><strong>${amount}</strong></div>
       <p class="payment-meta">Kifizetendő a havi pénzügyi mentés szerint: ${p.finance?huf(p.finance.payable):'Nincs rögzítve'}</p></section>
       ${payment.closed?`<div class="payment-ready is-paid">✓ Kifizetés rögzítve: ${c360Date(payment.closedAt)} · ${esc(payment.closedBy||'Ismeretlen rögzítő')}<small>Adminisztrátori rögzítés; banki visszaigazolást nem tartalmaz.</small></div>`:payment.blockingReasons?.length?`<ul class="payment-blockers">${payment.blockingReasons.map(reason=>`<li>${esc(reason)}</li>`).join('')}</ul>`:'<p class="payment-ready">✓ A kifizetés adminisztrátori rögzítésének feltételei rendelkezésre állnak.</p>'}
-      <div class="payment-footer"><span class="payment-muted">A rögzítés nem indít banki utalást. Az elszámolási értesítőt küldésre sorba állítja.</span>${!payment.closed?`<button type="button" class="payment-primary" data-payment-record ${payment.canClose?'':'disabled'}>${payment.amountHuf!=null&&Number(payment.amountHuf)<=0?'Havi folyamat lezárása':'Kifizetés rögzítése'}</button>`:''}</div>
+      <div class="payment-footer"><span class="payment-muted">A rögzítés nem indít banki utalást. Az elszámolási értesítőt küldésre sorba állítja.</span>${!payment.closed?`<button type="button" class="payment-primary" data-payment-record ${payment.canClose?'':'disabled'}>${payment.amountHuf!=null&&Number(payment.amountHuf)<=0?'Havi folyamat lezárása':'Kifizetés rögzítése'}</button>`:'<button type="button" class="c360-button" data-payment-reopen>Vissza kifizetésre vár státuszba</button>'}</div>
+      <form class="payment-reopen-form" hidden><h3>Kifizetés visszanyitása</h3><p>A státusz visszaállítása nem vonja vissza a banki utalást.</p><label>Visszanyitás indoka<textarea name="note" maxlength="1000" required></textarea></label><div class="payment-form-actions"><button type="button" class="c360-button" data-payment-reopen-cancel>Mégse</button><button type="submit" class="payment-primary">Visszaállítás</button></div><p class="payment-save-message" role="alert"></p></form>
       <form class="payment-record-form" hidden><h3>Kifizetés rögzítése</h3><p>${amount} · ${esc(payment.recipientName||'Hiányzó kedvezményezett')}</p><label for="payment-close-note">Lezárási megjegyzés (kötelező, az összeggel)</label><textarea id="payment-close-note" name="note" rows="3" maxlength="2000" required>${esc(`Kifizetve: ${amount}`)}</textarea><p class="payment-meta">A rögzítés időpontját és a bejelentkezett felhasználót a rendszer automatikusan menti. Az utalás dátumát és hivatkozását a megjegyzésben adhatod meg.</p><div class="payment-form-actions"><button type="button" class="c360-button" data-payment-cancel>Mégse</button><button type="submit" class="payment-primary">Rögzítés véglegesítése</button></div><p class="payment-save-message" role="alert"></p></form>
     </div>
     <p id="payment-copy-result" class="payment-meta" aria-live="polite"></p>
@@ -240,6 +241,8 @@ document.addEventListener('click',event=>{
   if(tab){const view=tab.closest('.payment-view');view.querySelectorAll('[data-payment-tab]').forEach(button=>{const selected=button===tab;button.setAttribute('aria-selected',String(selected));view.querySelector('#'+button.dataset.paymentTab).hidden=!selected});return;}
   const copy=event.target.closest('[data-payment-copy]');
   if(copy){const output=$('#payment-copy-result');if(!navigator.clipboard){output.textContent='Jelöld ki és másold az adatot.';return;}navigator.clipboard.writeText(copy.dataset.paymentCopy).then(()=>{output.textContent='Adat a vágólapra másolva.'}).catch(()=>{output.textContent='A másolás nem sikerült. Jelöld ki és másold az adatot.'});return;}
+  if(event.target.closest('[data-payment-reopen]')){const form=$('.payment-reopen-form');form.hidden=false;form.querySelector('textarea').focus();return;}
+  if(event.target.closest('[data-payment-reopen-cancel]')){$('.payment-reopen-form').hidden=true;return;}
   if(event.target.closest('[data-payment-record]')){const form=$('.payment-record-form');form.hidden=false;form.querySelector('textarea').focus();return;}
   if(event.target.closest('[data-payment-cancel]')){$('.payment-record-form').hidden=true;return;}
   const button=event.target.closest('[data-status-courier],[data-status-retry]');
@@ -295,6 +298,12 @@ document.addEventListener('submit',async event=>{
       if(sequence===statusDialogSequence&&$('#courier-status-dialog').open){await openStatusDialog(p.courier.id,'Kifizetésre vár',null,p.periodStart.slice(0,7));const output=$('#payment-copy-result');if(output)output.textContent=result.warning||'Bankszámlaszám mentve. A kifizetési feltételeket újra ellenőriztük.';}
     }catch(error){if(sequence===statusDialogSequence){message.textContent=error.message;submit.disabled=false;}}
     return;
+  }
+  if(event.target.matches('.payment-reopen-form')){
+    event.preventDefault();const p=statusDialogPayload,sequence=statusDialogSequence,form=event.target,submit=form.querySelector('[type=submit]'),message=form.querySelector('.payment-save-message');
+    if(!p?.payment?.closed||submit.disabled)return;submit.disabled=true;message.textContent='Visszaállítás…';
+    try{await api('/api/courier360-payment-reopen',{method:'POST',body:JSON.stringify({courierId:p.courier.id,month:p.periodStart.slice(0,7),note:form.elements.note.value})});if(sequence===statusDialogSequence&&$('#courier-status-dialog').open)await openStatusDialog(p.courier.id,'Kifizetésre vár',null,p.periodStart.slice(0,7));if(typeof load==='function')await load();}
+    catch(error){if(sequence===statusDialogSequence){message.textContent=error.message;submit.disabled=false;}}return;
   }
   if(!event.target.matches('.payment-record-form'))return;
   event.preventDefault();const p=statusDialogPayload,sequence=statusDialogSequence,form=event.target,submit=form.querySelector('[type="submit"]'),message=form.querySelector('.payment-save-message');

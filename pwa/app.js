@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v335";
+const APP_VERSION = "v336";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -6607,6 +6607,24 @@ function waitingWorkflow() {
   };
 }
 
+async function showPaymentNotice() {
+  if (state.workflowProcess || state.workflowPreviewCourierId || isAdminPreviewMode()) return;
+  const month = state.workflowMonth;
+  try {
+    const result = await api(`/api/payment-notice?month=${encodeURIComponent(month)}`, {silentLoading:true});
+    if (!result.notice || state.workflowMonth !== month || state.workflowPreviewCourierId) return;
+    const notice = result.notice, key = `payment-notice-seen:${notice.id}`;
+    if (localStorage.getItem(key) || document.querySelector('#payment-notice-dialog')) return;
+    const dialog = document.createElement('dialog');
+    dialog.id = 'payment-notice-dialog'; dialog.className = 'monthly-status-editor';
+    dialog.innerHTML = `<div style="padding:24px;max-width:620px"><h2>${escapeHtml(notice.subject)}</h2><p style="white-space:pre-wrap;line-height:1.55">${escapeHtml(notice.body)}</p><button type="button" class="primary" data-dismiss-payment-notice>Rendben</button></div>`;
+    document.body.append(dialog);
+    dialog.querySelector('[data-dismiss-payment-notice]').addEventListener('click',()=>{localStorage.setItem(key,'1');dialog.close();});
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    dialog.showModal();
+  } catch (error) { console.warn('A kifizetési értesítő nem tölthető be.', error); }
+}
+
 async function loadWorkflow(options = {}) {
   const background = Boolean(options.background);
   if (state.workflowLoading) return;
@@ -6634,6 +6652,7 @@ async function loadWorkflow(options = {}) {
     }
     renderWorkflowProcessPicker();
     renderWorkflow();
+    void showPaymentNotice();
     showWorkflowMessage("");
     if (state.hubWorkflowTarget) {
       const target = state.hubWorkflowTarget;
