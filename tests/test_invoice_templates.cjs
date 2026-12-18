@@ -23,6 +23,7 @@ test('Template editor combines selected expenses and saves a reusable template',
   await click('[data-it-preview]');
   assert.match(element('[data-it-buyer]').textContent,/Futár Kft\./);
   assert.match(element('[data-it-lines]').innerHTML,/12\s?000 Ft/);
+  await click('[data-it-add-line]');
   await click('[data-it-save]');
-  assert.equal(saved.length,1);assert.equal(saved[0].name,'Díjsablon');assert.equal(saved[0].blockName,'Futárok');assert.deepEqual([...saved[0].lines[0].sources],['vehicle_fee','device_fee']);
+  assert.equal(saved.length,1);assert.equal(saved[0].lines.length,1);assert.equal(saved[0].name,'Díjsablon');assert.equal(saved[0].blockName,'Futárok');assert.deepEqual([...saved[0].lines[0].sources],['vehicle_fee','device_fee']);
 });

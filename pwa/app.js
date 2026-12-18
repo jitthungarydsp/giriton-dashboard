@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v334";
+const APP_VERSION = "v335";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -6558,6 +6558,10 @@ function renderWorkflow() {
         ? `<div class="notice">Az elszámolás és a számla rendben van. A kifizetés adminisztráció alatt van.</div>`
         : `<div class="notice">A kifizetés a korábbi számla-lépések lezárása után válik aktívvá.</div>`;
   }
+  if (paymentInfo && (state.workflow?.companyExpenseInvoices || []).length) {
+    paymentInfo.innerHTML += `<div class="complaint-box"><strong>Céges számlák</strong>${state.workflow.companyExpenseInvoices.map(doc => `<p><a href="${escapeHtml(doc.downloadUrl)}" target="_blank" rel="noopener">${escapeHtml(doc.type === "device" ? "Eszközhasználati díj számla" : "Kiadási számla")} · ${escapeHtml(doc.name)}</a></p>`).join("")}</div>`;
+  }
+  if (paymentInfo && state.workflow?.companyExpenseError) paymentInfo.innerHTML += `<div class="notice error">${escapeHtml(state.workflow.companyExpenseError)}</div>`;
   const submitInfo = $("#invoice-submit-info");
   if (submitInfo) {
     submitInfo.innerHTML = `${previewNotice}${overrideNotice}${

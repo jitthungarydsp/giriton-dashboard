@@ -1335,10 +1335,10 @@ async function hubExpenseInvoices(request, env, user=null) {
       body:JSON.stringify({prefix,limit:100,sortBy:{column:'created_at',order:'desc'}})});
     const files = await response.json().catch(()=>null);
     if (!response.ok || !Array.isArray(files)) return jsonResponse({error:'A számlák listája nem tölthető be.'},502);
-    return jsonResponse({files:files.filter(row=>validFile.test(row.name)).map(row=>({
-      name:row.name.split('--').slice(1).join('--').replace(/^device__/,''),file:row.name,
-      type:row.name.split('--').slice(1).join('--').startsWith('device__')?'device':'expense',
-    }))});
+    return jsonResponse({files:files.filter(row=>validFile.test(row.name)).map(row=>{
+      const stored=row.name.split('--').slice(1).join('--'),type=stored.startsWith('device__')?'device':'expense',clean=stored.replace(/^device__/,''),match=clean.match(/^template_([0-9a-f-]{36})__(.*)$/i);
+      return {name:match?match[2]:clean,file:row.name,type,templateId:match?match[1]:null};
+    })});
   }
 
   if (request.headers.get('origin') !== url.origin) return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
@@ -1349,16 +1349,24 @@ async function hubExpenseInvoices(request, env, user=null) {
   const upload = form?.get('invoice_file');
   const invoiceType = String(form?.get('invoice_type') || 'expense');
   if (!['expense','device'].includes(invoiceType)) return jsonResponse({error:'Érvénytelen számlatípus.'},422);
+  const templateId=String(form?.get('template_id')||'');
+  if(templateId){
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(templateId))return jsonResponse({error:'Érvénytelen számlasablon.'},422);
+    const source={...env,SUPABASE_READ_KEY:credentials};
+    const templates=await supabaseFetch(source,PUBLIC_SCHEMA,'hub_invoice_template',{id:'eq.'+templateId,select:'id',limit:1});
+    if(!templates.length)return jsonResponse({error:'A kiválasztott számlasablon nem található.'},404);
+  }
   if (!upload || typeof upload.arrayBuffer !== 'function' || upload.size < 5 || upload.size > limit)
     return jsonResponse({error:'Válassz legfeljebb 10 MB-os PDF-et.'},422);
   if (await upload.slice(0,5).text() !== '%PDF-') return jsonResponse({error:'PDF számlafájl szükséges.'},422);
   const label = upload.name.replace(/\.pdf$/i,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-    .replace(/[^A-Za-z0-9_.-]+/g,'-').replace(/^[.-]+|[.-]+$/g,'').slice(0,102) || 'szamla';
+    .replace(/[^A-Za-z0-9_.-]+/g,'-').replace(/^[.-]+|[.-]+$/g,'').slice(0,templateId?50:102) || 'szamla';
   const eventId = crypto.randomUUID();
-  const filename = eventId + '--' + (invoiceType === 'device' ? 'device__' : '') + label + '.pdf';
+  const filename = eventId + '--' + (invoiceType === 'device' ? 'device__' : '') + (templateId?'template_'+templateId+'__':'') + label + '.pdf';
   const response = await fetch(`${storage}/${bucket}/${prefix}/${filename}`,{method:'POST',
     headers:{...headers,'content-type':'application/pdf'},body:upload});
   if (!response.ok) return jsonResponse({error:'A kiadási számlát nem sikerült feltölteni.'},502);
+  if(templateId)return jsonResponse({ok:true,templateId});
   try{
     const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
     const [profile]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+courier,select:'courier_id,courier_name',limit:1});

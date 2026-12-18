@@ -19022,9 +19022,9 @@ def november_expense_invoices(courier_id: str, month: date) -> list[dict]:
         rows = response.json()
     except (requests.RequestException, ValueError) as exc:
         raise HTTPException(502, "A Hub kiadási számlatára nem érhető el.") from exc
-    return [{"name": row["name"].split("--", 1)[1].removeprefix("device__"),
+    return [{"name": re.sub(r"^template_[0-9a-f-]{36}__", "", row["name"].split("--", 1)[1].removeprefix("device__"), flags=re.I),
              "type": "device" if row["name"].split("--", 1)[1].startswith("device__") else "expense",
-             "downloadUrl": "/api/workflow/november-expense-invoice?" + urlencode({"file": row["name"]})}
+             "downloadUrl": "/api/workflow/november-expense-invoice?" + urlencode({"file": row["name"], "month": month.strftime("%Y-%m")})}
             for row in rows
             if re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", str(row.get("name") or ""))]
 
@@ -19428,6 +19428,19 @@ def build_workflow(
             "invoiceState": invoice_state, "invoiceNote": check_note,
             "paymentReady": accepted and any(doc.get("type", "expense") == "expense" for doc in expenses) and (invoice_skip or invoice_approved),
         }
+    company_expenses, company_expense_error = [], ""
+    if not process_id and not november_courier_settlement(month, process_id) and (
+        preview_read_only or (financial_breakdown.get("available") and financial_breakdown.get("hubPublished")
+                              and hub_phase not in {None, "hidden", "settlement_only"} and settlement_done and tig_done)
+    ):
+        try:
+            expense_courier, _ = courier_identity(user)
+            company_expenses = november_expense_invoices(expense_courier, month)
+            if preview_read_only:
+                for expense in company_expenses:
+                    expense["downloadUrl"] += "&" + urlencode({"courier": expense_courier})
+        except HTTPException as exc:
+            company_expense_error = str(exc.detail)
     if not preview_read_only:
         summary_blocked = individual_hold or month_gates['summary']['locked']
         invoice_blocked = summary_blocked or month_gates['invoice_manage']['locked'] or month_gates['invoice_upload']['locked']
@@ -19438,6 +19451,8 @@ def build_workflow(
                 step['locked'] = True
     return {
         "novemberSettlement": november_flow,
+        "companyExpenseInvoices": company_expenses,
+        "companyExpenseError": company_expense_error,
         "workflowHeld": individual_hold,
         "workflowGates": month_gates,
         "month": month.strftime("%Y-%m"),
@@ -21614,20 +21629,25 @@ async def measure_api_response_time(request: Request, call_next):
 
 @app.get("/api/workflow/november-expense-invoice")
 def download_november_expense_invoice(
-    file: str, courier: str = Query(default=""), giriton_pwa_session: str | None = Cookie(default=None)
+    file: str, courier: str = Query(default=""), month: str = Query(default="2026-11"), giriton_pwa_session: str | None = Cookie(default=None)
 ):
     user = require_user(giriton_pwa_session)
     view_user, preview = workflow_view_user(user, courier)
     courier_id, _ = courier_identity(view_user)
-    month = date(2026, 11, 1)
+    month = parse_month(month)
     if not re.fullmatch(r"[0-9]{1,12}", courier_id) or not re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", file):
         raise HTTPException(404, "A számla nem található.")
     require_workflow_month_allowed(user, month, preview=preview)
-    if not preview and read_hub_finance_config(courier_id, month).get("visibility_mode") in {None, "hidden", "settlement_only"}:
-        raise HTTPException(404, "A számla még nem érhető el.")
+    if not preview:
+        if read_hub_finance_config(courier_id, month).get("visibility_mode") in {None, "hidden", "settlement_only"}:
+            raise HTTPException(404, "A számla még nem érhető el.")
+        _, status_rows, _ = read_workflow_rows(view_user, month)
+        invoice_states = status_map(status_rows, "")
+        if not workflow_done(invoice_states, "settlement") or not workflow_done(invoice_states, "tig"):
+            raise HTTPException(404, "A számla még nem érhető el.")
     base = load_setting("SUPABASE_URL").rstrip("/")
     try:
-        response = requests.get(f"{base}/storage/v1/object/authenticated/hub-invoice-archive/hub-expense-invoices/2026-11/{courier_id}/{file}",
+        response = requests.get(f"{base}/storage/v1/object/authenticated/hub-invoice-archive/hub-expense-invoices/{month:%Y-%m}/{courier_id}/{file}",
                                 headers=supabase_headers(), timeout=12)
         response.raise_for_status()
     except requests.RequestException as exc:

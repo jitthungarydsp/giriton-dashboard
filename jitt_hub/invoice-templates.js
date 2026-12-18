@@ -43,9 +43,10 @@
     if(el.matches('[data-it-add-source]')){const index=Number(el.dataset.itAddSource),select=q(`[data-it-select="${index}"]`);addSource(index,select?.value);return;}
     if(el.matches('[data-it-save]')){
       const name=q('[data-it-name]').value.trim(),blockName=q('[data-it-block]').value.trim();
-      if(!blockName||!name||state.lines.some(line=>!line.name.trim()||!line.sources.length)){status('Adj nevet a sablonnak és minden számlasornak, majd válassz hozzá tételeket.');return;}
+      const lines=state.lines.filter(line=>line.name.trim()||line.sources.length);
+      if(!blockName||!name||!lines.length||lines.some(line=>!line.name.trim()||!line.sources.length)){status('Add meg a számlatömb és a sablon nevét; minden megkezdett számlasorhoz megnevezés és legalább egy tétel szükséges.');return;}
       el.disabled=true;status('Mentés…');
-      try{const result=await api('/api/hub/invoice-templates',{method:'POST',body:JSON.stringify({id:state.id,blockName,name,lines:state.lines})});state.id=result.template.id;await load();status('A számlasablon elmentve.');renderList();}
+      try{const result=await api('/api/hub/invoice-templates',{method:'POST',body:JSON.stringify({id:state.id,blockName,name,lines})});state.id=result.template.id;state.lines=lines;await load();status('A számlasablon elmentve.');render();}
       catch(error){status(error.message||'A sablon nem menthető.');}finally{el.disabled=false;}return;
     }
     if(el.matches('[data-it-preview]')){

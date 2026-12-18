@@ -142,11 +142,11 @@
     <section class="board" data-view="invoice-templates" hidden>
       <div class="invoice-template-layout">
         <aside class="panel invoice-template-list"><div class="panel-head"><h2>Számlasablonok</h2><button class="c360-button" type="button" data-it-new>+ Új sablon</button></div><div data-it-list></div><p data-it-list-status role="status"></p></aside>
-        <article class="panel invoice-template-editor"><div class="panel-head"><div><h2>Új számlasablon</h2><p>A megnevezéshez húzd be vagy válaszd ki az elszámolás kiadási tételeit.</p></div><button class="c360-button" type="button" data-it-save>Mentés</button></div>
+        <article class="panel invoice-template-editor"><div class="panel-head"><div><h2>Új számlasablon</h2><p>A megnevezéshez húzd be vagy válaszd ki az elszámolás kiadási tételeit.</p></div><div><button class="c360-button" type="button" data-it-save>Sablon mentése</button><p role="status" data-it-status></p></div></div>
           <label>Számlatömb neve<input data-it-block maxlength="120" placeholder="Például: Futárok díjai"></label><label>Sablon neve<input data-it-name maxlength="120" placeholder="Például: Használati díjak"></label>
           <div class="invoice-template-parties"><div><h3>Eladó</h3><strong>Just in Time Transport Hungary Kft.</strong><p>1201 Budapest, Atléta utca 44.</p><p>Adószám: 32649460-2-43</p></div><div><h3>Vevő</h3><p data-it-buyer>Válassz futárt az előnézethez; a számlázási adatok a profiljából érkeznek.</p></div></div>
           <div class="invoice-template-preview-controls"><label>Futár ID<input data-it-courier inputmode="numeric" placeholder="Például: 7644"></label><label>Elszámolási hónap<input data-it-month type="month"></label><button class="c360-button" type="button" data-it-preview>Futár és összegek betöltése</button></div><p role="status" data-it-preview-status></p>
-          <div class="invoice-template-work"><div><h3>Kiadási tételek</h3><p>Húzd át a tételeket egy számlasorba.</p><div data-it-sources></div></div><div><div class="panel-head"><h3>Számlasorok</h3><button class="c360-button" type="button" data-it-add-line>+ Számlasor</button></div><div data-it-lines></div></div></div><p role="status" data-it-status></p>
+          <div class="invoice-template-work"><div><h3>Kiadási tételek</h3><p>Húzd át a tételeket egy számlasorba.</p><div data-it-sources></div></div><div><div class="panel-head"><h3>Számlasorok</h3><button class="c360-button" type="button" data-it-add-line>+ Számlasor</button></div><div data-it-lines></div></div></div>
         </article>
       </div>
     </section>
@@ -570,7 +570,7 @@
     <div class="status-dialog-body"><p class="finance-breakdown-total"><span>Kártyán szereplő összeg</span><strong id="courier-finance-total"></strong></p><div id="courier-finance-body" aria-live="polite"></div></div>
   </dialog>
   <script src="/finance-breakdown.js"></script>
-  <script src="/status-dialog.js?v=complaint-tools-2"></script>
+  <script src="/status-dialog.js?v=payment-template-1"></script>
   <script src="/trends.js"></script>
   <script src="/finance-impact.js"></script>
   <script src="/courier360.js?v=complaint-pin-21"></script>
@@ -891,6 +891,7 @@
     });
     $('#logout').onclick=async()=>{await fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});$('#password').value='';if($('#app').classList.contains('courier360-open'))closeCourier360();courier360State.payload=null;showLogin()};(async()=>{try{const session=await api('/api/me');await startHubSession(session.user)}catch{showLogin()}})();
   </script>
-  <script src="/invoice-templates.js?v=1"></script>
+  <script src="/invoice-templates.js?v=2"></script>
+  <script src="/payment-invoice-template.js?v=1"></script>
 </body>
 </html>
