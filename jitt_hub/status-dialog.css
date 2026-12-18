@@ -145,3 +145,8 @@
 .finance-breakdown-items { list-style: none; padding: 0; margin: 10px 0; }
 .finance-breakdown-items li { padding: 9px 0; border-bottom: 1px solid #dce3ef; }
 .finance-breakdown-items small { display: block; color: #5b6c83; }
+.payment-template-panel { margin-top: 16px; padding-top: 16px; border-top: 1px solid #dce3ee; }
+.payment-template-panel header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.payment-template-panel label { display: block; margin: 12px 0; }
+.payment-template-panel label input, .payment-template-panel label select { display: block; max-width: 100%; margin-top: 6px; }
+.payment-template-panel fieldset { margin: 16px 0; border: 1px solid #dce3ee; border-radius: 10px; }

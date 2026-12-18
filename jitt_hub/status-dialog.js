@@ -52,7 +52,8 @@ function statusDialogPayment(p){
     <div class="payment-heading"><span class="payment-state ${payment.closed?'is-paid':''}">${payment.closed?'✓ Kifizetve':'Kifizetésre vár'}</span><span class="payment-meta">${payment.snapshotVersion!==null&&payment.snapshotVersion!==undefined?`Pénzügyi mentés: ${esc(payment.snapshotVersion)}. verzió`:'Nincs pénzügyi mentés'}</span></div>
     <ol class="payment-steps">${steps.map(([action,label])=>`<li class="${states[action]?.status==='done'?'is-done':''}"><span>${states[action]?.status==='done'?'✓':'○'}</span> ${label}</li>`).join('')}</ol>
     <div id="payment-overview">
-      <div class="payment-section-heading"><h3>Teljesítésigazolás és számlák</h3><button type="button" class="c360-button" data-payment-template>Számlasablon alkalmazása és számla feltöltése</button></div>
+      <section class="payment-bank"><div class="payment-section-heading"><h3>Céges számla készítése</h3><button type="button" class="c360-button" data-payment-template>Számlasablonok betöltése</button></div><p>Válassz sablont, ellenőrizd a futár adatait és az összegeket, majd állítsd be az áfát a Billingo-s számlához.</p><div data-payment-template-panel></div></section>
+      <div class="payment-section-heading"><h3>Teljesítésigazolás és számlák</h3></div>
       <div class="payment-invoices">${paymentInvoiceCard(p,'Átutalásos számla',payment.transfer)}${paymentInvoiceCard(p,'KP-s számla',payment.cash)}</div>
       ${p.periodStart==='2026-11-01'&&payment.transfer?.document?`<section class="payment-bank"><h3>Számla ellenőrzése és kezelése</h3><p style="white-space:pre-wrap">${esc(states.invoice_check?.status_note||'Nincs rögzített ellenőrzési megjegyzés.')}</p><button type="button" class="c360-button" data-invoice-dialog-recheck ${payment.closed?'disabled':''}>Számla újraellenőrzése</button> <button type="button" class="c360-button" data-invoice-dialog-profile>Futár számlázási adatlapja</button><div data-invoice-dialog-profile-body></div><p role="status" data-invoice-dialog-result></p>${!payment.closed&&states.invoice_submit?.status==='done'&&states.invoice_check?.status!=='done'?`<form data-invoice-dialog-decision><label>Döntés indoka<textarea name="note" maxlength="1000" required></textarea></label><button class="c360-button" name="decision" value="reject_invoice">Vissza számlafeltöltésre</button> <button class="c360-button" name="decision" value="approve_invoice">Számla jóváhagyása</button></form>`:''}</section>`:''}
       <p class="payment-caption payment-muted">Az összevetés a feltöltéskor rögzített számlaösszeget használja; nem végez új PDF-ellenőrzést. A számlák a fenti hivatkozásokkal nyithatók meg.</p>
@@ -181,6 +182,7 @@ async function openStatusDialog(courierId,status,complaintId=null,month=$('#mont
     if(sequence!==statusDialogSequence||!dialog.open)return;
     if(String(p.courier?.id)!==String(courierId)||p.periodStart!==month+'-01')throw new Error('A kapott adatok nem a kiválasztott futárhoz és hónaphoz tartoznak.');
     statusDialogPayload=p;body.innerHTML=statusDialogBody(p,kind);dialog.scrollTop=0;
+    if(kind==='payment')body.querySelector('[data-payment-template]')?.click();
     const params=new URLSearchParams({courier:String(courierId),month,date:today});
     const [stats,finance]=await Promise.allSettled([
       api('/api/courier360?'+new URLSearchParams({...Object.fromEntries(params),scope:'statistics'})),

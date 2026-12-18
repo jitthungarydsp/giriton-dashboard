@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#111a35">
   <title>JITT Hub · Vezetői áttekintő</title>
   <link rel="stylesheet" href="/courier360.css?v=contact-portrait">
-  <link rel="stylesheet" href="/status-dialog.css?v=complaint-tools-2">
+  <link rel="stylesheet" href="/status-dialog.css?v=payment-template-3">
   <link rel="stylesheet" href="/daily-tasks.css?v=workflow-timeline-1">
   <link rel="stylesheet" href="/reki.css?v=dashboard-redesign-2">
   <style>
@@ -570,7 +570,7 @@
     <div class="status-dialog-body"><p class="finance-breakdown-total"><span>Kártyán szereplő összeg</span><strong id="courier-finance-total"></strong></p><div id="courier-finance-body" aria-live="polite"></div></div>
   </dialog>
   <script src="/finance-breakdown.js"></script>
-  <script src="/status-dialog.js?v=payment-template-1"></script>
+  <script src="/status-dialog.js?v=payment-template-2"></script>
   <script src="/trends.js"></script>
   <script src="/finance-impact.js"></script>
   <script src="/courier360.js?v=complaint-pin-21"></script>
@@ -579,7 +579,7 @@
   <script defer src="/courier-attendance.js?v=courier-id-search"></script>
   <script src="/reki.js?v=manual-confirm-2"></script>
   <script src="/work-dock.js?v=monthly-absences"></script>
-  <script src="/daily-tasks.js?v=tax-check-daily-2"></script>
+  <script src="/daily-tasks.js?v=payment-status-1"></script>
   <script src="/finance-parameters.js?v=efo-daily-6"></script>
   <script src="/excel-finance-cards.js?v=17-invoices"></script>
   <script src="/daily-finance-preview.js?v=expense-only-1"></script>
@@ -892,6 +892,6 @@
     $('#logout').onclick=async()=>{await fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});$('#password').value='';if($('#app').classList.contains('courier360-open'))closeCourier360();courier360State.payload=null;showLogin()};(async()=>{try{const session=await api('/api/me');await startHubSession(session.user)}catch{showLogin()}})();
   </script>
   <script src="/invoice-templates.js?v=2"></script>
-  <script src="/payment-invoice-template.js?v=2"></script>
+  <script src="/payment-invoice-template.js?v=3"></script>
 </body>
 </html>

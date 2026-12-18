@@ -2,10 +2,12 @@
 document.addEventListener('click',event=>{
   if(!event.target.closest('[data-payment-template]'))return;
   const p=statusDialogPayload;if(!p?.courier?.id||!p.periodStart)return;
+  const host=event.target.closest('.payment-view')?.querySelector('[data-payment-template-panel]');
+  if(!host||host.firstElementChild)return;
   const courier=String(p.courier.id),month=p.periodStart.slice(0,7);
   const endpoint='/api/courier360-expense-invoices?'+new URLSearchParams({courier,month});
-  const dialog=document.createElement('dialog');dialog.className='c360-profile-dialog';
-  dialog.innerHTML=`<header><h2>Számlasablon alkalmazása</h2><button class="c360-button" type="button" data-pit-close>Bezárás</button></header>
+  const dialog=document.createElement('div');dialog.className='payment-template-panel';
+  dialog.innerHTML=`<header><h3>Számlasablon alkalmazása</h3><button class="c360-button" type="button" data-pit-close>Bezárás</button></header>
     <p>${esc(p.courier.name||courier)} · ${esc(month)}</p><p>Válaszd ki vagy húzd a sablont a futárra, majd töltsd fel a hozzá tartozó számlát.</p>
     <div data-pit-list aria-label="Számlasablonok">Sablonok betöltése…</div>
     <section data-pit-target style="border:1px dashed #8290a4;border-radius:10px;padding:14px;margin:12px 0" aria-label="Kiválasztott futár és számlasablon"><strong>${esc(p.courier.name||courier)}</strong><p data-pit-selection>Még nincs kiválasztva sablon.</p><div data-pit-parties>Vevő adatainak betöltése…</div><div data-pit-lines></div></section>
@@ -22,7 +24,7 @@ document.addEventListener('click',event=>{
     <label>Billingo-partner<select data-pit-partner><option value="">Partnerek betöltése…</option></select></label>
     <label>Billingo-számlatömb<select data-pit-block><option value="">Számlatömbök betöltése…</option></select></label>
     <div data-pit-vat></div><button class="c360-button" type="button" data-pit-issue disabled>Számla kiállítása és feltöltése</button><p data-pit-issue-status role="status" aria-live="polite"></p></section><p data-pit-status role="status" aria-live="polite"></p><div data-pit-files></div>`;
-  document.body.append(dialog);dialog.showModal();
+  host.append(dialog);
   const list=dialog.querySelector('[data-pit-list]'),target=dialog.querySelector('[data-pit-target]'),selection=dialog.querySelector('[data-pit-selection]'),lines=dialog.querySelector('[data-pit-lines]'),status=dialog.querySelector('[data-pit-status]'),form=dialog.querySelector('form'),submit=form.querySelector('button[type=submit]');
   const labels={vehicle_fee:'Autóhasználati díj',device_fee:'Eszközhasználati díj',atm_effect:'ATM hatás',malus:'Körmalusz',salary_advance:'Fizetéselőleg',reserve:'Céltartalék',insurance_fee:'Biztosítási díj',correction_deduction:'Korrekció −'};
   const items=new Map((p.financeSnapshot?.items||[]).filter(item=>item.section==='finance').map(item=>[item.item_key,item]));
@@ -56,9 +58,7 @@ document.addEventListener('click',event=>{
   list.addEventListener('dragstart',e=>{const button=e.target.closest('[data-pit-id]');if(button)e.dataTransfer.setData('text/plain',button.dataset.pitId);});
   target.addEventListener('dragover',e=>e.preventDefault());
   target.addEventListener('drop',e=>{e.preventDefault();select(e.dataTransfer.getData('text/plain'));});
-  dialog.querySelector('[data-pit-close]').onclick=()=>{if(!busy)dialog.close();};
-  dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-  dialog.addEventListener('close',()=>{closed=true;if(pdfUrl)URL.revokeObjectURL(pdfUrl);dialog.remove();},{once:true});
+  dialog.querySelector('[data-pit-close]').onclick=()=>{if(!busy){closed=true;if(pdfUrl)URL.revokeObjectURL(pdfUrl);dialog.remove();}};
   form.elements.invoice_file.addEventListener('change',()=>{if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl=null;const file=form.elements.invoice_file.files[0],preview=dialog.querySelector('[data-pit-pdf]');preview.hidden=!file;if(file){pdfUrl=URL.createObjectURL(file);preview.querySelector('iframe').src=pdfUrl;preview.open=true;}});
   issue.onclick=async()=>{
     const selected=loaded.get(form.elements.template_choice.value),vatByLine=[...vat.querySelectorAll('select')].map(x=>x.value);
