@@ -8,3 +8,9 @@ export function partnerFromCourier(profile, address) {
   if(!/^\d{4}$/.test(postCode)||!city||city.length>100||!street||street.length>200)throw new Error('Adj meg érvényes irányítószámot, települést és címet.');
   return {name,taxcode:tax.slice(0,8)+'-'+tax.slice(8,9)+'-'+tax.slice(9),address:{country_code:'HU',post_code:postCode,city,address:street}};
 }
+
+export function partnerMatchesCourier(partner, partnerId, courierTaxNumber) {
+  const tax=String(courierTaxNumber||'').replace(/\D/g,'');
+  const partnerTax=String(partner?.taxcode||'').replace(/\D/g,'');
+  return Number.isSafeInteger(partnerId)&&partnerId>0&&Number(partner?.id)===partnerId&&tax.length===11&&partnerTax.length>=8&&partnerTax.slice(0,8)===tax.slice(0,8);
+}

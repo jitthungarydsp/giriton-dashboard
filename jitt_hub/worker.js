@@ -4925,7 +4925,11 @@ async function hubFetch(request, env, executionContext) {
         const templateId=String(data.templateId||''),snapshotId=String(data.snapshotId||'');
         if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(templateId)||!snapshotId)return jsonResponse({error:'Sablon és mentett elszámolás szükséges.'},422);
         const partnerId=Number(data.partnerId),blockId=Number(data.blockId);
-        if(!partners.some(p=>Number(p.id)===partnerId)||!blocks.some(b=>Number(b.id)===blockId))return jsonResponse({error:'A Billingo-partner vagy számlatömb nem megfelelő.'},422);
+        if(!Number.isSafeInteger(partnerId)||partnerId<=0)return jsonResponse({error:'Válassz érvényes Billingo-partnert.'},422);
+        if(!Number.isSafeInteger(blockId)||!blocks.some(b=>Number(b.id)===blockId))return jsonResponse({error:'A kiválasztott Billingo-számlatömb nem érhető el. Frissítsd a kifizetési ablakot.'},422);
+        const selectedPartner=await billingRequest('/partners/'+partnerId,apiKey);
+        const {partnerMatchesCourier}=await import('./hub-billingo-partner.mjs');
+        if(!partnerMatchesCourier(selectedPartner,partnerId,tax))return jsonResponse({error:'A kiválasztott Billingo-partner adószáma nem egyezik a futár adatlapjával.'},422);
         const [templates,snapshots]=await Promise.all([supabaseFetch(source,PUBLIC_SCHEMA,'hub_invoice_template',{id:'eq.'+templateId,select:'id,name,lines',limit:1}),loadLatestFinanceSnapshots(source,month+'-01',courier)]);
         if(!templates[0]||!snapshots[0]||snapshots[0].id!==snapshotId)return jsonResponse({error:'A sablon vagy a mentett elszámolás megváltozott; frissítsd az előnézetet.'},409);
         const {buildTemplateInvoice}=await import('./hub-billingo-expense.mjs');
