@@ -22,8 +22,15 @@ async function decrypt(value,secret){
 }
 async function billingRequest(path,key){
   let response;
-  try { response=await fetch('https://api.billingo.hu/v3'+path,{method:'GET',redirect:'error',headers:{'X-API-KEY':key,accept:'application/json'},signal:AbortSignal.timeout(30000)}); }
-  catch { throw new HubBillingoError('A Billingo nem érhető el.',503,'BILLINGO_CONNECTION_ERROR'); }
+  try { response=await fetch('https://api.billingo.hu/v3'+path,{method:'GET',redirect:'manual',headers:{'X-API-KEY':key,accept:'application/json'},signal:AbortSignal.timeout(30000)}); }
+  catch (error) {
+    const name=String(error?.name||'Error');
+    const timeout=name==='TimeoutError'||name==='AbortError';
+    const errorType=/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(name)?name:'Error';
+    const code=timeout?'BILLINGO_TIMEOUT':'BILLINGO_CONNECTION_ERROR';
+    throw new HubBillingoError(timeout?'A Billingo-kérés időtúllépés miatt megszakadt.':'A Hub nem tudott kapcsolódni a Billingóhoz.',503,code,{errorType});
+  }
+  if(response.status>=300&&response.status<400)throw new HubBillingoError('A Billingo átirányítást adott; a kulcs védelmében a Hub nem követte.',502,'BILLINGO_REDIRECT',{billingoStatus:response.status});
   if(!response.ok){
     const message=response.status===402?'A Billingo-előfizetés nem tartalmazza a kért API-műveletet.':response.status===401?'A Billingo API-kulcs érvénytelen vagy hiányzik.':`A Billingo kérése sikertelen (HTTP ${response.status}).`;
     throw new HubBillingoError(message,response.status>=500?502:response.status,'BILLINGO_HTTP_ERROR',{billingoStatus:response.status});
@@ -52,6 +59,7 @@ export async function hubBillingoAction(env,{action,apiKey,taxNumber}){
     const secret=String(env.SUPABASE_SERVICE_ROLE_KEY||'').trim();
     if(!secret)throw new HubBillingoError('A Hub titkosítási beállítása hiányzik.',503,'MISSING_ENCRYPTION_KEY');
     if(action==='saveCompanyKey'){
+      if(typeof apiKey!=='string'||!/^[\x21-\x7e]{1,512}$/.test(apiKey))throw new HubBillingoError('Csak a Billingo API-kulcsot másold be, szóköz, sortörés és felirat nélkül.',400,'INVALID_API_KEY_FORMAT');
       await billingRequest('/organization',apiKey);
       const encrypted=await encrypt(apiKey,secret);
       await databaseRequest(env,'POST',{courier_id:recordId,provider:'billingo',encrypted_api_key:encrypted,updated_at:new Date().toISOString()});

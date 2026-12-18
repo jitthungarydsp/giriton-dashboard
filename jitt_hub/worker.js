@@ -4888,7 +4888,7 @@ async function hubFetch(request, env, executionContext) {
       if(request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
       const data=await request.json().catch(()=>null),taxNumber=String(data?.taxNumber||'').trim();
       const saveKey=data?.action==='saveCompanyKey',apiKey=saveKey?String(data?.apiKey||'').trim():'';
-      if(saveKey&&(!apiKey||apiKey.length>512||/[\r\n]/.test(apiKey)))return jsonResponse({error:'Adj meg egy érvényes Billingo API-kulcsot.'},400);
+      if(saveKey&&!/^[\x21-\x7e]{1,512}$/.test(apiKey))return jsonResponse({error:'Csak a Billingo API-kulcsot másold be, szóköz, sortörés és felirat nélkül.',diagnostics:{stage:'validation',code:'INVALID_API_KEY_FORMAT'}},400);
       if(!saveKey&&!/^(?:\d{8}|\d{11}|\d{8}-\d-\d{2})$/.test(taxNumber))return jsonResponse({error:'Adj meg egy 8 vagy 11 számjegyű magyar adószámot.'},400);
       const {hubBillingoAction}=await import('./hub-billingo.mjs');
       const result=await hubBillingoAction(env,{action:saveKey?'saveCompanyKey':'checkTax',apiKey,taxNumber});
