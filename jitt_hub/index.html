@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#111a35">
   <title>JITT Hub · Vezetői áttekintő</title>
   <link rel="stylesheet" href="/courier360.css?v=contact-portrait">
-  <link rel="stylesheet" href="/status-dialog.css?v=payment-template-3">
+  <link rel="stylesheet" href="/status-dialog.css?v=payment-template-4">
   <link rel="stylesheet" href="/daily-tasks.css?v=workflow-timeline-1">
   <link rel="stylesheet" href="/reki.css?v=dashboard-redesign-2">
   <style>
@@ -892,6 +892,6 @@
     $('#logout').onclick=async()=>{await fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});$('#password').value='';if($('#app').classList.contains('courier360-open'))closeCourier360();courier360State.payload=null;showLogin()};(async()=>{try{const session=await api('/api/me');await startHubSession(session.user)}catch{showLogin()}})();
   </script>
   <script src="/invoice-templates.js?v=2"></script>
-  <script src="/payment-invoice-template.js?v=6"></script>
+  <script src="/payment-invoice-template.js?v=7"></script>
 </body>
 </html>

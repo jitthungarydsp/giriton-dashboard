@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {partnerFromCourier,partnerMatchesCourier} from '../jitt_hub/hub-billingo-partner.mjs';
+import {partnerFromCourier,partnerMatchesCourier,findBillingoPartners} from '../jitt_hub/hub-billingo-partner.mjs';
 const profile={company_name:'Teszt Vállalkozó',tax_number:'12345678-1-42'};
 const address={postCode:'1234',city:'Budapest',street:'Példa utca 1.'};
 assert.deepEqual(partnerFromCourier(profile,address),{name:'Teszt Vállalkozó',taxcode:'12345678-1-42',address:{country_code:'HU',post_code:'1234',city:'Budapest',address:'Példa utca 1.'}});
@@ -9,3 +9,9 @@ assert.throws(()=>partnerFromCourier(profile,{...address,postCode:'123'}));
 assert.equal(partnerMatchesCourier({id:42,taxcode:'12345678-1-42'},42,profile.tax_number),true);
 assert.equal(partnerMatchesCourier({id:42,taxcode:'87654321-1-42'},42,profile.tax_number),false);
 assert.equal(partnerMatchesCourier({id:41,taxcode:profile.tax_number},42,profile.tax_number),false);
+const seen=[];
+const request=async path=>{seen.push(path);if(path.startsWith('/partners?'))return {data:[]};if(path==='/documents/456')return {partner:{id:42}};if(path==='/partners/42')return {id:42,name:'Teszt Vállalkozó',taxcode:'12345678-1-42'};throw Error('unexpected request');};
+const found=await findBillingoPartners({request,apiKey:'test',taxNumber:profile.tax_number,companyName:profile.company_name,documentIds:[456]});
+assert.equal(found.length,1);assert.equal(found[0].id,42);assert.ok(seen.includes('/documents/456'));
+const wrong=await findBillingoPartners({request:async path=>path.startsWith('/partners?')?{data:[{id:7,taxcode:'99999999-1-42'}]}:{},apiKey:'test',taxNumber:profile.tax_number});
+assert.equal(wrong.length,0);

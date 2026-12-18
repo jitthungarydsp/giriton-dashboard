@@ -150,3 +150,25 @@
 .payment-template-panel label { display: block; margin: 12px 0; }
 .payment-template-panel label input, .payment-template-panel label select { display: block; max-width: 100%; margin-top: 6px; }
 .payment-template-panel fieldset { margin: 16px 0; border: 1px solid #dce3ee; border-radius: 10px; }
+.payment-template-panel { color: #17233c; line-height: 1.5; }
+.payment-template-panel h4 { margin: 22px 0 10px; font-size: 15px; }
+.payment-template-panel p { margin: 8px 0; }
+.payment-template-panel .pit-template-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.payment-template-panel .pit-template-list button { background: #f5f7fc; border-color: #d6deec; color: #24395c; }
+.payment-template-panel .pit-template-list button:hover { border-color: #6277cb; background: #eef1ff; }
+.payment-template-panel .pit-preview { border: 1px solid #d6deed; border-left: 4px solid #6378cc; border-radius: 10px; padding: 16px; margin: 12px 0 20px; background: #f7f9fd; overflow-wrap: anywhere; }
+.payment-template-panel .pit-preview h3 { margin: 16px 0 4px; font-size: 16px; }
+.payment-template-panel .pit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.payment-template-panel fieldset { padding: 12px 16px 16px; background: #fafbfe; }
+.payment-template-panel legend { font-weight: 700; padding: 0 6px; }
+.payment-template-panel label { font-weight: 600; color: #34445f; }
+.payment-template-panel label input, .payment-template-panel label select { box-sizing: border-box; width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #cdd7e6; border-radius: 8px; background: #fff; color: #17233c; font: inherit; }
+.payment-template-panel label input[readonly] { background: #f0f3f8; color: #52617a; }
+.payment-template-panel .pit-upload, .payment-template-panel .pit-billing, .payment-template-panel [data-pit-new-partner] { border: 1px solid #d6deed; border-radius: 10px; padding: 16px; margin: 14px 0; background: #fff; }
+.payment-template-panel .pit-billing { background: #f8faff; }
+.payment-template-panel .pit-billing h3 { margin: 0 0 6px; }
+.payment-template-panel summary { cursor: pointer; font-weight: 700; color: #354d91; }
+.payment-template-panel [data-pit-issue] { background: #3b568e; color: #fff; border-color: #3b568e; }
+.payment-template-panel [data-pit-issue]:disabled { opacity: .5; }
+.payment-template-panel [data-pit-issue-status]:not(:empty) { padding: 10px 12px; border-radius: 8px; background: #eef2fa; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .payment-template-panel .pit-fields { grid-template-columns: 1fr; gap: 0; } }

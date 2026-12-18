@@ -4935,14 +4935,15 @@ async function hubFetch(request, env, executionContext) {
           return new Response(pdf,{headers:{'content-type':'application/pdf','content-disposition':`inline; filename="billingo-${documentId}.pdf"`,'cache-control':'private, no-store','x-content-type-options':'nosniff'}});
         }
         if(tax.length!==11)return jsonResponse({error:'A futár profiljában teljes adószám szükséges.'},422);
-        const [blocksResult,partnersResult]=await Promise.all([billingRequest('/document-blocks',apiKey),billingRequest('/partners?query='+encodeURIComponent(tax.slice(0,8)),apiKey)]);
+        const [blocksResult,issuances,history]=await Promise.all([
+          billingRequest('/document-blocks',apiKey),
+          supabaseFetch(source,PUBLIC_SCHEMA,'hub_billingo_issuance',{courier_id:'eq.'+courier,period_start:'eq.'+month+'-01',select:'template_id,state,billingo_document_id',limit:100}),
+          supabaseFetch(source,PUBLIC_SCHEMA,'hub_billingo_issuance_history',{courier_id:'eq.'+courier,period_start:'eq.'+month+'-01',select:'template_id,state,billingo_document_id',order:'archived_at.desc',limit:100}).catch(()=>null)
+        ]);
         const rows=value=>Array.isArray(value)?value:Array.isArray(value?.data)?value.data:[];
-        const blocks=rows(blocksResult),partners=rows(partnersResult).filter(p=>String(p.taxcode||'').replace(/\D/g,'').slice(0,8)===tax.slice(0,8));
+        const {findBillingoPartners}=await import('./hub-billingo-partner.mjs');
+        const blocks=rows(blocksResult),partners=await findBillingoPartners({request:billingRequest,apiKey,taxNumber:tax,companyName:profile.company_name,documentIds:[...issuances,...(history||[])].map(row=>row.billingo_document_id)});
         if(request.method==='GET'){
-          const [issuances,history]=await Promise.all([
-            supabaseFetch(source,PUBLIC_SCHEMA,'hub_billingo_issuance',{courier_id:'eq.'+courier,period_start:'eq.'+month+'-01',select:'template_id,state,billingo_document_id',limit:100}),
-            supabaseFetch(source,PUBLIC_SCHEMA,'hub_billingo_issuance_history',{courier_id:'eq.'+courier,period_start:'eq.'+month+'-01',select:'template_id,state,billingo_document_id',order:'archived_at.desc',limit:100}).catch(()=>null)
-          ]);
           return jsonResponse({blocks,partners,profile,historyAvailable:history!==null,issuances:[...issuances,...(history||[]).map(row=>({...row,historical:true}))]});
         }
         if(data.action==='createPartner'){
