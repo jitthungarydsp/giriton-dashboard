@@ -175,3 +175,5 @@
 .payment-template-panel [data-pit-issue]:disabled { opacity: .5; }
 .payment-template-panel [data-pit-issue-status]:not(:empty) { padding: 10px 12px; border-radius: 8px; background: #eef2fa; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .payment-template-panel .pit-fields { grid-template-columns: 1fr; gap: 0; } }
+
+.payment-template-panel .pit-invoice-check { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: 5px; border-radius: 50%; background: #d8f3e2; color: #19723b; font-size: 15px; font-weight: 800; vertical-align: middle; }

@@ -30,7 +30,17 @@ document.addEventListener('click',event=>{
   const list=dialog.querySelector('[data-pit-list]'),target=dialog.querySelector('[data-pit-target]'),selection=dialog.querySelector('[data-pit-selection]'),lines=dialog.querySelector('[data-pit-lines]'),status=dialog.querySelector('[data-pit-status]'),form=dialog.querySelector('form'),submit=form.querySelector('button[type=submit]');
   const labels={vehicle_fee:'Autóhasználati díj',device_fee:'Eszközhasználati díj',atm_effect:'ATM hatás',malus:'Körmalusz',salary_advance:'Fizetéselőleg',reserve:'Céltartalék',insurance_fee:'Biztosítási díj',correction_deduction:'Korrekció −'};
   const items=new Map((p.financeSnapshot?.items||[]).filter(item=>item.section==='finance').map(item=>[item.item_key,item]));
-  let templates=[],loaded=new Map(),closed=false,busy=false,pdfUrl=null,issuanceRows=[];
+  let templates=[],loaded=new Map(),closed=false,busy=false,pdfUrl=null,issuanceRows=[],uploadedTemplateIds=new Set();
+  function updateTemplateIndicators(){
+    for(const button of list.querySelectorAll('[data-pit-id]')){
+      const id=button.dataset.pitId,issued=issuanceRows.some(row=>String(row.template_id)===id&&['issued','archived'].includes(row.state)&&row.billingo_document_id),uploaded=uploadedTemplateIds.has(id);
+      button.querySelector('.pit-invoice-check')?.remove();
+      button.removeAttribute('title');
+      if(!issued&&!uploaded)continue;
+      const label=issued&&uploaded?'Számla kiállítva és feltöltve':issued?'Számla kiállítva a Billingóban':'Számla feltöltve a futárnak';
+      const mark=document.createElement('span');mark.className='pit-invoice-check';mark.setAttribute('aria-label',label);mark.setAttribute('role','img');mark.textContent='✓';button.append(' ',mark);button.title=label;
+    }
+  }
   const billingEndpoint='/api/hub/billingo-template-invoice?'+new URLSearchParams({courier,month}),issue=dialog.querySelector('[data-pit-issue]'),issueStatus=dialog.querySelector('[data-pit-issue-status]'),partner=dialog.querySelector('[data-pit-partner]'),block=dialog.querySelector('[data-pit-block]'),vat=dialog.querySelector('[data-pit-vat]');
   let billingReady=false,historyReady=false;
   function prefillAddress(raw){
@@ -44,7 +54,7 @@ document.addEventListener('click',event=>{
     const split=comma||tail.match(/^(\S+)\s+(.+\s+(?:utca|u\.|út|útja|tér|körút|köz|sor|rakpart|sétány|fasor|dűlő|dűlőút|tanya|telep)(?:\s|$).*)$/iu);
     if(split){if(!city.value)city.value=split[1].trim();if(!street.value)street.value=split[2].trim();}
   }
-  function showIssued(rows){issuanceRows=rows||[];const visible=issuanceRows.filter(row=>['issued','archived'].includes(row.state)&&row.billingo_document_id);dialog.querySelector('[data-pit-issued]').innerHTML=visible.length?'<h4>Billingóban elkészült számlák</h4>'+visible.map(row=>{const template=templates.find(t=>t.id===row.template_id),query=new URLSearchParams({courier,month,action:'downloadIssued',templateId:row.template_id,...(row.historical?{historical:'1',documentId:String(row.billingo_document_id)}:{})});return `<p>${esc(template?.name||'Számlasablon')} · Billingo-azonosító: ${esc(row.billingo_document_id)} · <a target="_blank" rel="noopener" href="/api/hub/billingo-template-invoice?${esc(query.toString())}">Számla megnyitása (PDF)</a> · ${row.historical?'Korábbi számla':row.state==='archived'?'Futárhoz feltöltve':`Feltöltés még nem sikerült · <button type="button" class="c360-button" data-pit-retry="${esc(row.template_id)}">Feltöltés újrapróbálása</button>`}${!row.historical?` · <button type="button" class="c360-button" data-pit-allow-new="${esc(row.template_id)}" data-document-id="${esc(row.billingo_document_id)}" ${historyReady?'':'disabled'}>Új számla engedélyezése</button>`:''}</p>`;}).join('')+(historyReady?'':'<p>Az új számla engedélyezéséhez az adatbázis-frissítés szükséges.</p>'):'';}
+  function showIssued(rows){issuanceRows=rows||[];updateTemplateIndicators();const visible=issuanceRows.filter(row=>['issued','archived'].includes(row.state)&&row.billingo_document_id);dialog.querySelector('[data-pit-issued]').innerHTML=visible.length?'<h4>Billingóban elkészült számlák</h4>'+visible.map(row=>{const template=templates.find(t=>t.id===row.template_id),query=new URLSearchParams({courier,month,action:'downloadIssued',templateId:row.template_id,...(row.historical?{historical:'1',documentId:String(row.billingo_document_id)}:{})});return `<p>${esc(template?.name||'Számlasablon')} · Billingo-azonosító: ${esc(row.billingo_document_id)} · <a target="_blank" rel="noopener" href="/api/hub/billingo-template-invoice?${esc(query.toString())}">Számla megnyitása (PDF)</a> · ${row.historical?'Korábbi számla':row.state==='archived'?'Futárhoz feltöltve':`Feltöltés még nem sikerült · <button type="button" class="c360-button" data-pit-retry="${esc(row.template_id)}">Feltöltés újrapróbálása</button>`}${!row.historical?` · <button type="button" class="c360-button" data-pit-allow-new="${esc(row.template_id)}" data-document-id="${esc(row.billingo_document_id)}" ${historyReady?'':'disabled'}>Új számla engedélyezése</button>`:''}</p>`;}).join('')+(historyReady?'':'<p>Az új számla engedélyezéséhez az adatbázis-frissítés szükséges.</p>'):'';}
   async function refreshIssued(){const result=await api(billingEndpoint);if(!closed){historyReady=result.historyAvailable===true;showIssued(result.issuances);}}
   dialog.querySelector('[data-pit-issued]').addEventListener('click',async e=>{const button=e.target.closest('[data-pit-retry]');if(!button||busy)return;busy=true;button.disabled=true;issueStatus.textContent='A meglévő számla feltöltése…';try{await api('/api/hub/billingo-template-invoice',{method:'POST',body:JSON.stringify({action:'retryArchive',courier,month,templateId:button.dataset.pitRetry,invoiceType:form.elements.invoice_type.value})});document.dispatchEvent(new CustomEvent('hub-company-invoice-uploaded',{detail:{courier,month}}));issueStatus.textContent='A meglévő számla feltöltve a futárnak.';await refreshIssued();await reloadFiles();}catch(error){issueStatus.textContent=error.message||'A feltöltés nem sikerült.';}finally{busy=false;button.disabled=false;}});
   dialog.querySelector('[data-pit-issued]').addEventListener('click',async e=>{const button=e.target.closest('[data-pit-allow-new]');if(!button||busy)return;if(!confirm('Az új számla engedélyezése nem sztornózza a korábbi Billingo-számlát. Ellenőrizd és szükség esetén rendezd a korábbi számlát. Engedélyezed egy új számla külön kiállítását?'))return;busy=true;button.disabled=true;issueStatus.textContent='Új számla engedélyezése…';try{await api('/api/hub/billingo-template-invoice',{method:'POST',body:JSON.stringify({action:'allowNewInvoice',courier,month,templateId:button.dataset.pitAllowNew,documentId:button.dataset.documentId})});issueStatus.textContent='Új számla engedélyezve. A korábbi számla a Billingóban továbbra is létezik; az új számlát külön kell kiállítani.';await refreshIssued();}catch(error){issueStatus.textContent=error.message||'Az új számla nem engedélyezhető.';}finally{busy=false;button.disabled=false;}});
@@ -85,6 +95,7 @@ document.addEventListener('click',event=>{
   async function reloadFiles(){
     const data=await api(endpoint);if(closed)return;
     const matched=(data.files||[]).filter(file=>file.templateId);
+    uploadedTemplateIds=new Set(matched.map(file=>String(file.templateId)));updateTemplateIndicators();
     dialog.querySelector('[data-pit-files]').innerHTML=matched.length?'<h3>Korábbi sablonos feltöltések</h3>'+matched.map(file=>{const template=templates.find(t=>t.id===file.templateId);return `<p><a href="${esc(endpoint+'&file='+encodeURIComponent(file.file))}" target="_blank" rel="noopener">${esc(file.name)} ↗</a> · ${esc(template?.name||'Korábbi sablon')} · ${file.type==='device'?'Eszközhasználati':'Kiadási'} számla</p>`;}).join(''):'';
   }
   list.addEventListener('click',e=>{const button=e.target.closest('[data-pit-id]');if(button)select(button.dataset.pitId);});
@@ -100,7 +111,7 @@ document.addEventListener('click',event=>{
     if(!paymentMethod){issueStatus.textContent='Válassz támogatott fizetési módot.';return;}
     if(!confirm('A Billingóban végleges számla készül a kiválasztott futárnak. Ellenőrizted a sablont, az összegeket, a partnert és az áfát?'))return;
     busy=true;issue.disabled=true;issueStatus.textContent='Számla kiállítása és mentése…';
-    try {const result=await api('/api/hub/billingo-template-invoice',{method:'POST',body:JSON.stringify({courier,month,templateId:selected.id,snapshotId:p.financeSnapshot?.id,partnerId:partner.value,blockId:block.value,fulfillmentDate:form.elements.fulfillment_date.value,dueDate:form.elements.due_date.value,paymentMethod,vatByLine,invoiceType:form.elements.invoice_type.value})});document.dispatchEvent(new CustomEvent('hub-company-invoice-uploaded',{detail:{courier,month}}));issueStatus.textContent=result.duplicate?'A korábban elkészült számla már a futárnál van.':'A számla elkészült és a futárhoz került. Billingo azonosító: '+result.documentId;await reloadFiles();}
+    try {const result=await api('/api/hub/billingo-template-invoice',{method:'POST',body:JSON.stringify({courier,month,templateId:selected.id,snapshotId:p.financeSnapshot?.id,partnerId:partner.value,blockId:block.value,fulfillmentDate:form.elements.fulfillment_date.value,dueDate:form.elements.due_date.value,paymentMethod,vatByLine,invoiceType:form.elements.invoice_type.value})});document.dispatchEvent(new CustomEvent('hub-company-invoice-uploaded',{detail:{courier,month}}));issueStatus.textContent=result.duplicate?'A korábban elkészült számla már a futárnál van.':'A számla elkészült és a futárhoz került. Billingo azonosító: '+result.documentId;await Promise.all([refreshIssued(),reloadFiles()]);}
     catch(error){issueStatus.textContent=error.message||'A számla állapota nem igazolható.';await refreshIssued().catch(()=>{});}finally{busy=false;renderInvoiceFields();}
   };
   form.onsubmit=async e=>{
@@ -113,6 +124,7 @@ document.addEventListener('click',event=>{
   api('/api/hub/invoice-templates').then(result=>{
     if(closed)return;templates=Array.isArray(result.templates)?result.templates:[];showIssued(issuanceRows);
     list.innerHTML=templates.length?templates.map(t=>`<button class="c360-button" type="button" draggable="true" data-pit-id="${esc(t.id)}">${esc(t.block_name||'Számlatömb')} / ${esc(t.name)}</button>`).join(' '):'Még nincs mentett számlasablon.';
-    return reloadFiles();
+    updateTemplateIndicators();
+    reloadFiles().catch(()=>{if(!closed)status.textContent='A feltöltött számlák listája nem tölthető be.';});
   }).catch(error=>{if(!closed)list.textContent=error.message||'A sablonok nem tölthetők be.';});
 },true);
