@@ -4910,6 +4910,18 @@ async function hubFetch(request, env, executionContext) {
         const rows=value=>Array.isArray(value)?value:Array.isArray(value?.data)?value.data:[];
         const blocks=rows(blocksResult),partners=rows(partnersResult).filter(p=>String(p.taxcode||'').replace(/\D/g,'').slice(0,8)===tax.slice(0,8));
         if(request.method==='GET')return jsonResponse({blocks,partners,profile});
+        if(data.action==='createPartner'){
+          if(partners.length)return jsonResponse({error:'Ehhez az adószámhoz már található Billingo-partner; frissítsd a listát.'},409);
+          const {partnerFromCourier}=await import('./hub-billingo-partner.mjs');
+          let payload;try{payload=partnerFromCourier(profile,data.address);}catch(error){return jsonResponse({error:error.message},422);}
+          let response;
+          try{response=await fetch('https://api.billingo.hu/v3/partners',{method:'POST',redirect:'manual',headers:{'X-API-KEY':apiKey,'content-type':'application/json',accept:'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(30000)});}
+          catch{return jsonResponse({error:'A partner létrehozásának eredménye nem igazolható. Ellenőrizd a Billingóban, mielőtt újra próbálod.'},503);}
+          if(!response.ok)return jsonResponse({error:`A Billingo-partner nem hozható létre (HTTP ${response.status}).`},response.status>=500?502:response.status);
+          const created=await response.json().catch(()=>null);
+          if(!Number.isSafeInteger(Number(created?.id))||Number(created.id)<=0||String(created.taxcode||'').replace(/\D/g,'').slice(0,8)!==tax.slice(0,8))return jsonResponse({error:'A partner létrehozásának eredménye nem igazolható. Ellenőrizd a Billingóban.'},502);
+          return jsonResponse({partner:{id:created.id,name:created.name,taxcode:created.taxcode}});
+        }
         const templateId=String(data.templateId||''),snapshotId=String(data.snapshotId||'');
         if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(templateId)||!snapshotId)return jsonResponse({error:'Sablon és mentett elszámolás szükséges.'},422);
         const partnerId=Number(data.partnerId),blockId=Number(data.blockId);
