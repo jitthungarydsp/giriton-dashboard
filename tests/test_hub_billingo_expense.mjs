@@ -16,6 +16,9 @@ const netExample={...input,snapshot:{items:[{section:'finance',item_key:'vehicle
 delete netExample.priceType;
 const netItem=buildTemplateInvoice(netExample).items[0];
 assert.equal(netItem.unit_price,26600);assert.equal(netItem.unit_price_type,'net');assert.equal(netItem.vat,'27%');
+const atk=buildTemplateInvoice({...input,vatByLine:['ÁKK']}).items[0];
+assert.equal(atk.vat,'ÁKK');assert.equal(atk.entitlement,'ATK');assert.equal(atk.unit_price,12000);
+assert.equal(buildTemplateInvoice(input).items[0].entitlement,undefined);
 assert.throws(()=>buildTemplateInvoice({...input,snapshot:{items:snapshot.items.slice(0,1)}}),/hiányzik/);
 assert.throws(()=>buildTemplateInvoice({...input,vatByLine:[]}),/áfakulcsot/);
 assert.throws(()=>buildTemplateInvoice({...input,vatByLine:['27%','27%'],template:{...template,lines:[...template.lines,...template.lines]}}),/ismételt/);

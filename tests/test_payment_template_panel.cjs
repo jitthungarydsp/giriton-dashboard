@@ -12,6 +12,9 @@ test('Payment panel loads a template, displays net and VAT, and keeps PDF upload
     await page.locator('[data-pit-vat-line="0"]').selectOption('27%');
     const preview=await page.locator('[data-pit-vat-preview="0"]').innerText();
     assert.match(preview,/26\s*600/);assert.match(preview,/7\s*182/);assert.match(preview,/33\s*782/);
+    await page.locator('[data-pit-vat-line="0"]').selectOption('ÁKK');
+    const atkPreview=await page.locator('[data-pit-vat-preview="0"]').innerText();
+    assert.match(atkPreview,/ÁFA:\s*0\s*Ft/);assert.match(atkPreview,/Bruttó:\s*26\s*600/);
     assert.equal(await page.locator('.pit-upload').evaluate(e=>e.open),false);
     assert.equal(await page.locator('[data-pit-partner] option').count(),2);
     assert.equal(await page.locator('[data-pit-postcode]').inputValue(),'2461');
