@@ -9,8 +9,13 @@ assert.throws(()=>buildExpenseInvoice({...args,fulfillmentDate:'2026-02-31'}));a
 console.log('Expense invoice builder: OK');
 const template={id:'12345678-1234-4234-8234-123456789abc',lines:[{name:'Használati díj',sources:['vehicle_fee','device_fee']}]};
 const snapshot={items:[{section:'finance',item_key:'vehicle_fee',amount_value:-10000},{section:'finance',item_key:'device_fee',amount_value:-2000}]};
-const input={...args,template,snapshot,paymentMethod:'wire_transfer',vatByLine:['27%']};
+const input={...args,priceType:'net',template,snapshot,paymentMethod:'wire_transfer',vatByLine:['27%']};
 assert.equal(buildTemplateInvoice(input).items[0].unit_price,12000);
+assert.equal(buildTemplateInvoice(input).items[0].unit_price_type,'net');
+const netExample={...input,snapshot:{items:[{section:'finance',item_key:'vehicle_fee',amount_value:-24500},{section:'finance',item_key:'device_fee',amount_value:-2100}]}};
+delete netExample.priceType;
+const netItem=buildTemplateInvoice(netExample).items[0];
+assert.equal(netItem.unit_price,26600);assert.equal(netItem.unit_price_type,'net');assert.equal(netItem.vat,'27%');
 assert.throws(()=>buildTemplateInvoice({...input,snapshot:{items:snapshot.items.slice(0,1)}}),/hiányzik/);
 assert.throws(()=>buildTemplateInvoice({...input,vatByLine:[]}),/áfakulcsot/);
 assert.throws(()=>buildTemplateInvoice({...input,vatByLine:['27%','27%'],template:{...template,lines:[...template.lines,...template.lines]}}),/ismételt/);

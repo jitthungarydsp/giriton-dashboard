@@ -33,3 +33,6 @@ assert.equal(complete.state,'archived');
 assert.match(calls.find(c=>c.url.includes('/storage/v1/object/')).url,/2026-11\/7644\/.*--device__template_/);
 assert.equal(calls.filter(c=>c.url.endsWith('/v3/documents')).length,1);
 assert.equal(calls.find(c=>c.url.endsWith('/v3/documents/44/download')).options.headers.accept,'application/pdf');
+const updates=calls.filter(c=>c.options.method==='PATCH');
+assert.match(updates[0].url,/state=eq\.reserved/);
+assert.match(updates[1].url,/state=eq\.issued&billingo_document_id=eq\.44/);

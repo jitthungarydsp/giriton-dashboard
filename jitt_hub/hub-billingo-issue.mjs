@@ -52,7 +52,8 @@ export function createBillingoAdapters({base,service,apiKey,actor,fetcher=fetch}
       return {created:false,record:row?{state:row.state,documentId:row.billingo_document_id}:null};
     },
     async update(key,value){
-      const response=await fetcher(table+'?'+rowFilter(key),{method:'PATCH',headers:{...headers,'content-type':'application/json',prefer:'return=representation'},body:JSON.stringify({state:value.state,...(value.documentId?{billingo_document_id:value.documentId}:{}),updated_at:new Date().toISOString()})});
+      const expected=value.state==='archived'?'&state=eq.issued&billingo_document_id=eq.'+encodeURIComponent(value.documentId):'&state=eq.reserved';
+      const response=await fetcher(table+'?'+rowFilter(key)+expected,{method:'PATCH',headers:{...headers,'content-type':'application/json',prefer:'return=representation'},body:JSON.stringify({state:value.state,...(value.documentId?{billingo_document_id:value.documentId}:{}),updated_at:new Date().toISOString()})});
       if(!response.ok||(await response.json()).length!==1)throw new Error('A számlakiállítási napló nem frissíthető.');
     }
   };
