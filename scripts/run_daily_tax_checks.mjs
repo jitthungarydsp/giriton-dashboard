@@ -13,13 +13,16 @@ async function database(path,options={}){
 const key=String(env.BILLINGO_API_KEY||'').trim()||await getHubCompanyKey(env);
 let rows=[],offset=0;
 while(true){
-  const page=await database('courier_master?select=courier_id,tax_number&tax_number=not.is.null&order=courier_id.asc&limit=1000&offset='+offset);
+  const page=await database('courier_master?select=courier_id,tax_number&order=courier_id.asc&limit=1000&offset='+offset);
   rows.push(...page);if(page.length<1000)break;offset+=page.length;
 }
+const withTax=rows.filter(row=>String(row.tax_number||'').trim());
+const missing=rows.length-withTax.length;
+console.log(`Futárok: ${rows.length}; adószám megadva: ${withTax.length}; adószám nélkül kihagyva: ${missing}.`);
 let valid=0,invalid=0,unknown=0;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-for(const row of rows){
-  const tax=String(row.tax_number||'').trim();if(!tax)continue;
+for(const row of withTax){
+  const tax=String(row.tax_number).trim();
   let state='unknown';
   if(!/^(?:\d{8}|\d{11}|\d{8}-\d-\d{2})$/.test(tax)) state='invalid';
   else {

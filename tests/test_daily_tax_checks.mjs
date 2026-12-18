@@ -13,7 +13,7 @@ globalThis.fetch=async (input,opts={})=>{
     if(opts.method==='POST'){record=JSON.parse(opts.body);return new Response(null,{status:201});}
     return Response.json(record?[record]:[]);
   }
-  if(url.includes('/courier_master'))return Response.json([{courier_id:'1',tax_number:'12345678'},{courier_id:'2',tax_number:'00000000'}]);
+  if(url.includes('/courier_master'))return Response.json([{courier_id:'1',tax_number:'12345678'},{courier_id:'2',tax_number:'00000000'},{courier_id:'3',tax_number:null},{courier_id:'4',tax_number:'   '}]);
   if(url.includes('/hub_courier_tax_check')){results.push(JSON.parse(opts.body));return new Response(null,{status:201});}
   throw new Error('Unexpected request');
 };
