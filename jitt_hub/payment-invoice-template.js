@@ -67,14 +67,21 @@ document.addEventListener('click',event=>{
   dateInput.addEventListener('change',()=>{fulfillmentInput.value=dueInput.value=plusEight(dateInput.value);});
   api('/api/courier360-profile?'+new URLSearchParams({courier})).then(({profile})=>{if(closed)return;dialog.querySelector('[data-pit-parties]').textContent='Eladó: Just in Time Transport Hungary Kft. · Vevő: '+[profile?.company_name||profile?.courier_name,profile?.company_address,profile?.tax_number?'Adószám: '+profile.tax_number:'Adószám nincs megadva'].filter(Boolean).join(' · ');}).catch(()=>{if(!closed)dialog.querySelector('[data-pit-parties]').textContent='A vevő adatai nem tölthetők be.';});
   function amountFor(key){const item=items.get(key),v=item?.amount_value;if(v===null||v===undefined||v===''||!Number.isFinite(Number(v)))return null;return key==='atm_effect'?Math.max(0,-Number(v)):Math.abs(Number(v));}
+  function renderLoaded(selectedId){
+    const previous=form.elements.template_choice.value;
+    selection.textContent=loaded.size?'Betöltött sablonok: '+loaded.size:'Még nincs kiválasztva sablon.';
+    lines.innerHTML=[...loaded.values()].map(item=>`<div class="pit-loaded-template"><div class="pit-loaded-header"><h3>${esc(item.block_name||'Számlatömb')} / ${esc(item.name)}</h3><button type="button" class="c360-button" data-pit-remove="${esc(item.id)}" aria-label="${esc(item.name)} sablon eltávolítása">Eltávolítás</button></div>${(item.lines||[]).map(line=>{const values=line.sources.map(amountFor),value=values.length&&values.every(v=>v!==null)?values.reduce((a,b)=>a+b,0):null;return `<p><strong>${esc(line.name)}</strong> · ${esc(line.sources.map(key=>labels[key]||key).join(' + '))} · ${value===null?'A mentett összeg nem érhető el':'Nettó: '+huf(value)}</p>`;}).join('')}</div>`).join('');
+    form.elements.template_choice.innerHTML='<option value="">Válassz betöltött sablont</option>'+[...loaded.values()].map(item=>`<option value="${esc(item.id)}">${esc(item.block_name||'Számlatömb')} / ${esc(item.name)}</option>`).join('');
+    form.elements.template_choice.value=loaded.has(selectedId)?selectedId:'';
+    submit.disabled=!loaded.size;
+    if(previous!==form.elements.template_choice.value)renderInvoiceFields();
+    status.textContent=loaded.size?'Ellenőrizd az előnézetet és válaszd ki a számlához tartozó sablont.':'Válassz számlasablont a folytatáshoz.';
+  }
   function select(id){
     const template=templates.find(item=>item.id===id);if(!template)return;
-    loaded.set(template.id,template);selection.textContent='Betöltött sablonok: '+loaded.size;
-    lines.innerHTML=[...loaded.values()].map(item=>`<div><h3>${esc(item.block_name||'Számlatömb')} / ${esc(item.name)}</h3>${(item.lines||[]).map(line=>{const values=line.sources.map(amountFor),value=values.length&&values.every(v=>v!==null)?values.reduce((a,b)=>a+b,0):null;return `<p><strong>${esc(line.name)}</strong> · ${esc(line.sources.map(key=>labels[key]||key).join(' + '))} · ${value===null?'A mentett összeg nem érhető el':'Nettó: '+huf(value)}</p>`;}).join('')}</div>`).join('');
-    form.elements.template_choice.innerHTML='<option value="">Válassz betöltött sablont</option>'+[...loaded.values()].map(item=>`<option value="${esc(item.id)}">${esc(item.block_name||'Számlatömb')} / ${esc(item.name)}</option>`).join('');
-    form.elements.template_choice.value=template.id;
-    submit.disabled=false;renderInvoiceFields();status.textContent='Ellenőrizd az előnézetet, majd válaszd ki, melyik sablonhoz töltöd fel a számlát.';
+    if(busy)return;loaded.set(template.id,template);renderLoaded(template.id);
   }
+  lines.addEventListener('click',e=>{const button=e.target.closest('[data-pit-remove]');if(!button||busy)return;const id=button.dataset.pitRemove,current=form.elements.template_choice.value;if(!loaded.delete(id))return;const next=current!==id&&loaded.has(current)?current:loaded.size===1?[...loaded.keys()][0]:'';renderLoaded(next);});
   async function reloadFiles(){
     const data=await api(endpoint);if(closed)return;
     const matched=(data.files||[]).filter(file=>file.templateId);

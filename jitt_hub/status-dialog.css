@@ -158,6 +158,9 @@
 .payment-template-panel .pit-template-list button:hover { border-color: #6277cb; background: #eef1ff; }
 .payment-template-panel .pit-preview { border: 1px solid #d6deed; border-left: 4px solid #6378cc; border-radius: 10px; padding: 16px; margin: 12px 0 20px; background: #f7f9fd; overflow-wrap: anywhere; }
 .payment-template-panel .pit-preview h3 { margin: 16px 0 4px; font-size: 16px; }
+.payment-template-panel .pit-loaded-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.payment-template-panel .pit-loaded-header h3 { margin: 8px 0; }
+.payment-template-panel .pit-loaded-header button { padding: 6px 10px; }
 .payment-template-panel .pit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .payment-template-panel fieldset { padding: 12px 16px 16px; background: #fafbfe; }
 .payment-template-panel legend { font-weight: 700; padding: 0 6px; }
