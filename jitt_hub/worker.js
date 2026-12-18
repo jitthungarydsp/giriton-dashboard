@@ -4890,30 +4890,9 @@ async function hubFetch(request, env, executionContext) {
       const saveKey=data?.action==='saveCompanyKey',apiKey=saveKey?String(data?.apiKey||'').trim():'';
       if(saveKey&&(!apiKey||apiKey.length>512||/[\r\n]/.test(apiKey)))return jsonResponse({error:'Adj meg egy érvényes Billingo API-kulcsot.'},400);
       if(!saveKey&&!/^(?:\d{8}|\d{11}|\d{8}-\d-\d{2})$/.test(taxNumber))return jsonResponse({error:'Adj meg egy 8 vagy 11 számjegyű magyar adószámot.'},400);
-      const payload=JSON.stringify({action:saveKey?'saveCompanyKey':'checkTax',...(saveKey?{apiKey}:{taxNumber}),actor:access.user.username,role:access.user.role,expires:Math.floor(Date.now()/1000)+60});
-      let stage='signature';
-      try{
-        if(!cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY))return jsonResponse({error:'A Hub aláírási beállítása hiányzik.',diagnostics:{stage:'configuration',code:'MISSING_SERVICE_KEY'}},503);
-        const encoder=new TextEncoder(),key=await crypto.subtle.importKey('raw',encoder.encode('jitthub-tax-v1:'+cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-        const signature=base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(payload))));
-        stage='upstream_request';
-        const endpoint=new URL('/api/internal/hub-billingo-tax-check',cleanEnv(env.PWA_API_URL||'https://futar.jitt.hu'));
-        if(endpoint.protocol==='http:')endpoint.protocol='https:';
-        const response=await fetch(endpoint,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','x-jitt-tax-signature':signature},body:payload});
-        const upstreamStatus=response.status, contentType=response.headers.get('content-type')||'';
-        if(upstreamStatus>=300&&upstreamStatus<400)return jsonResponse({error:'A PWA háttérszolgáltatás átirányítást adott.',diagnostics:{stage:'upstream_response',code:'UPSTREAM_REDIRECT',upstreamStatus}},503);
-        if(!contentType.includes('application/json'))return jsonResponse({error:'A PWA háttérszolgáltatás nem JSON választ adott.',diagnostics:{stage:'upstream_response',code:'UPSTREAM_NOT_JSON',upstreamStatus,contentType:contentType.slice(0,100)}},502);
-        stage='upstream_json';
-        const result=await response.json();
-        if(response.ok)return jsonResponse(result);
-        let detail=typeof result?.detail==='string'?result.detail:'A háttérszolgáltatás hibát jelzett.';
-        if(apiKey)detail=detail.split(apiKey).join('[kitakarva]');
-        detail=detail.slice(0,500);
-        return jsonResponse({error:detail,diagnostics:{stage:'upstream_response',code:'UPSTREAM_ERROR',upstreamStatus,detail}},response.status);
-      }catch(error){
-        const code=stage==='signature'?'SIGNATURE_ERROR':stage==='upstream_json'?'INVALID_UPSTREAM_JSON':'UPSTREAM_CONNECTION_ERROR';
-        return jsonResponse({error:stage==='upstream_json'?'A háttérszolgáltatás hibás JSON választ adott.':'A Hub nem tudta végrehajtani a kérést.',diagnostics:{stage,code,errorType:String(error?.name||'Error').slice(0,80)}},503);
-      }
+      const {hubBillingoAction}=await import('./hub-billingo.mjs');
+      const result=await hubBillingoAction(env,{action:saveKey?'saveCompanyKey':'checkTax',apiKey,taxNumber});
+      return jsonResponse(result.body,result.status);
     }
 
     if(url.pathname==='/api/courier360-settlement-status'){
