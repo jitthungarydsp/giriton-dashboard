@@ -27,7 +27,11 @@ test('Inline courier cards, modal breakdown and individual publication dialog',a
  const daily=fs.readFileSync('jitt_hub/daily-tasks.js','utf8');await page.addScriptTag({content:daily.slice(daily.indexOf('const dailyWorkflowGateLabels'),daily.indexOf("document.addEventListener('click'",daily.indexOf('function renderDailyCourierStatuses')))});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/excel-finance-cards.js','utf8')});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/daily-finance-preview.js','utf8')});
- await page.evaluate(()=>{dailyTasksPayload.statuses.rows[0].dashboard_status_label='Kifizetésre vár';renderDailyCourierStatuses(document.querySelector('#roster'),'',null);});
+ await page.evaluate(()=>{dailyTasksPayload.companyInvoices={rows:[{courier_id:'6909'}]};dailyTasksPayload.statuses.rows[0].dashboard_status_label='Kifizetésre vár';renderDailyCourierStatuses(document.querySelector('#roster'),'',null);});
+ assert.equal(await page.locator('tr.daily-company-invoice-uploaded').count(),1);
+ assert.match(await page.locator('tr.daily-company-invoice-uploaded').innerText(),/Céges számla feltöltve/);
+ await page.evaluate(()=>{dailyTasksPayload.companyInvoices={rows:[]};renderDailyCourierStatuses(document.querySelector('#roster'),'',null);});
+ assert.equal(await page.locator('tr.daily-company-invoice-uploaded').count(),0);
  const paymentStatus=page.locator('[data-status-courier="6909"][data-status-label="Kifizetésre vár"]');
  assert.equal(await paymentStatus.count(),1);
  assert.equal(await paymentStatus.getAttribute('data-status-month'),'2026-11');

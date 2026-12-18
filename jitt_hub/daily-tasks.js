@@ -444,6 +444,7 @@ function renderDailyCourierStatuses(root,query,hubId){
   renderDailyWorkflowTimeline(dailyTasksPayload);
   const statuses=new Map(section.rows.map(row=>[String(row.courier_id),row]));
   const taxChecks=new Map((dailyTasksPayload.taxChecks?.rows||[]).map(item=>[String(item.courier_id),item]));
+  const companyInvoices=new Set((dailyTasksPayload.companyInvoices?.rows||[]).map(item=>String(item.courier_id)));
   const taxLamp=row=>{
     const taxKnown=Object.prototype.hasOwnProperty.call(row,'tax_number');
     const rawTax=String(row.tax_number||'').trim(),tax=rawTax.replace(/\D/g,''),check=taxChecks.get(String(row.courier_id));
@@ -486,14 +487,14 @@ function renderDailyCourierStatuses(root,query,hubId){
     .sort((a,b)=>String(a.courier_name||'').localeCompare(String(b.courier_name||''),'hu',{numeric:true}));
   const mailable=['Elszámolásra vár','Elszámolás elfogadásra vár','Elszámolás elfogadására vár','Teljesítés-összesítő elfogadására vár','Teljesítés-összesítőre vár','Teljesítés-összesítő áttekintésre vár','Számlafeltöltésre vár','Számlaellenőrzésre vár','Reklamáció','Bejelentések','Kifizetésre vár','Kifizetve','Új fizetés előleg','Kifizetésre vár (Fizetés előleg)','Kifizetve (Fizetés előleg)'].includes(dailyStatusFilter);
   const emailButton=mailable&&rows.length?`<p><button type="button" class="c360-button" data-daily-status-email>Státuszlevél küldése · ${rows.length} futár</button> <span role="status" data-daily-email-result></span></p>`:'';
-  root.innerHTML=emailButton+(!Array.isArray(draftRows)?'<p role="alert">A folyamatban lévő pénzügyi szerkesztések nem tölthetők be.</p>':'')+(rows.length?`<div class="daily-roster-scroll"><table class="daily-roster-table" aria-label="Futárok aktuális elszámolási státusza"><thead><tr><th>Futár</th><th>Aktuális státusz</th><th>Pénzügyi snapshot</th><th>Részletek</th><th>Frissítve</th><th></th></tr></thead><tbody>${rows.map(row=>{
+  root.innerHTML=emailButton+(dailyTasksPayload.companyInvoices?.error?'<p role="alert">A céges számlák feltöltési jelzése nem érhető el.</p>':'')+(!Array.isArray(draftRows)?'<p role="alert">A folyamatban lévő pénzügyi szerkesztések nem tölthetők be.</p>':'')+(rows.length?`<div class="daily-roster-scroll"><table class="daily-roster-table" aria-label="Futárok aktuális elszámolási státusza"><thead><tr><th>Futár</th><th>Aktuális státusz</th><th>Pénzügyi snapshot</th><th>Részletek</th><th>Frissítve</th><th></th></tr></thead><tbody>${rows.map(row=>{
     const status=statuses.get(String(row.courier_id));
     const snapshot=prepared.get(String(row.courier_id));
     const snapshotLabel=!Array.isArray(preparedRows)?'Nem tölthető be':snapshot?'Elmentve · '+c360Date(snapshot.created_at):'Nincs mentett snapshot';
     const locked=holds.has(String(row.courier_id)),holdKnown=Array.isArray(holdRows);
     const statusLabel=status?.dashboard_status_label||'Nincs rögzített elszámolás';
     const statusContent=(statusLabel==='Reklamáció'||/számla\s*ellenőrzésre vár/i.test(statusLabel)||/^kifizetésre vár$/i.test(statusLabel))?`<button type="button" class="c360-button" data-status-courier="${esc(row.courier_id)}" data-status-label="${esc(statusLabel)}" data-status-month="${esc(dailyTasksPayload.settlementMonth||'')}" aria-haspopup="dialog">${esc(statusLabel)}</button>`:`<strong>${esc(statusLabel)}</strong>`;
-    return `<tr class="${drafts.has(String(row.courier_id))?'daily-finance-in-progress':''}"><th><button type="button" class="c360-button" data-daily-finance-toggle="${esc(row.courier_id)}" aria-expanded="false">${esc(row.courier_name||'Ismeretlen futár')} #${esc(row.courier_id)}</button>${drafts.has(String(row.courier_id))?' <span class="daily-finance-in-progress-label">Pénzügyi szerkesztés folyamatban</span>':''}</th><td>${statusContent} <button type="button" class="c360-button" data-daily-workflow-hold="${esc(row.courier_id)}" data-locked="${locked}" ${holdKnown?'':'disabled'} style="color:${locked?'#d97d7d':'#62bb82'}" aria-label="${holdKnown?(locked?'Folyamat zárolva; kattints a feloldáshoz':'Folyamat nyitva; kattints a zároláshoz'):'A lakat állapota nem érhető el'}" title="${holdKnown?(locked?'Zárolva – kattints a feloldáshoz':'Nyitva – kattints a zároláshoz'):'A lakat állapota nem érhető el'}">${holdKnown?(locked?'🔒':'🔓'):'?'}</button></td><td>${esc(snapshotLabel)}</td><td>${esc(status?.dashboard_status_detail||'—')}</td><td>${status?.updated_at?c360Date(status.updated_at):'—'}</td><td><button type="button" class="c360-button" data-daily-status-courier="${esc(row.courier_id)}">Elszámolás megnyitása</button><button type="button" class="c360-button daily-publish-button" data-daily-publish="${esc(row.courier_id)}" data-courier-name="${esc(row.courier_name||row.courier_id)}">Mentés és Publikálás</button>${taxLamp(row)}</td></tr><tr class="daily-inline-finance-row" data-daily-finance-row="${esc(row.courier_id)}" hidden><td colspan="6"><div class="daily-inline-finance" data-daily-finance-preview="${esc(row.courier_id)}"></div></td></tr>`;
+    return `<tr class="${drafts.has(String(row.courier_id))?'daily-finance-in-progress':''} ${companyInvoices.has(String(row.courier_id))?'daily-company-invoice-uploaded':''}"><th><button type="button" class="c360-button" data-daily-finance-toggle="${esc(row.courier_id)}" aria-expanded="false">${esc(row.courier_name||'Ismeretlen futár')} #${esc(row.courier_id)}</button>${drafts.has(String(row.courier_id))?' <span class="daily-finance-in-progress-label">Pénzügyi szerkesztés folyamatban</span>':''}${companyInvoices.has(String(row.courier_id))?' <span class="daily-company-invoice-label">Céges számla feltöltve</span>':''}</th><td>${statusContent} <button type="button" class="c360-button" data-daily-workflow-hold="${esc(row.courier_id)}" data-locked="${locked}" ${holdKnown?'':'disabled'} style="color:${locked?'#d97d7d':'#62bb82'}" aria-label="${holdKnown?(locked?'Folyamat zárolva; kattints a feloldáshoz':'Folyamat nyitva; kattints a zároláshoz'):'A lakat állapota nem érhető el'}" title="${holdKnown?(locked?'Zárolva – kattints a feloldáshoz':'Nyitva – kattints a zároláshoz'):'A lakat állapota nem érhető el'}">${holdKnown?(locked?'🔒':'🔓'):'?'}</button></td><td>${esc(snapshotLabel)}</td><td>${esc(status?.dashboard_status_detail||'—')}</td><td>${status?.updated_at?c360Date(status.updated_at):'—'}</td><td><button type="button" class="c360-button" data-daily-status-courier="${esc(row.courier_id)}">Elszámolás megnyitása</button><button type="button" class="c360-button daily-publish-button" data-daily-publish="${esc(row.courier_id)}" data-courier-name="${esc(row.courier_name||row.courier_id)}">Mentés és Publikálás</button>${taxLamp(row)}</td></tr><tr class="daily-inline-finance-row" data-daily-finance-row="${esc(row.courier_id)}" hidden><td colspan="6"><div class="daily-inline-finance" data-daily-finance-preview="${esc(row.courier_id)}"></div></td></tr>`;
   }).join('')}</tbody></table></div>`:`<p>${esc(query?'Nincs találat a keresésre.':'Nincs futár a kiválasztott hónaphoz.')}</p>`);
 }
 document.addEventListener('click',async event=>{
@@ -535,4 +536,22 @@ document.addEventListener('click',event=>{
   const button=event.target.closest('[data-daily-status-filter]');if(!button)return;
   dailyStatusFilter=button.dataset.dailyStatusFilter;renderDailyTasks();
   document.querySelectorAll('[data-daily-status-filter]').forEach(item=>{if(item.dataset.dailyStatusFilter===dailyStatusFilter)item.focus({preventScroll:true});});
+});
+
+document.addEventListener('hub-company-invoice-uploaded', event => {
+  const {courier, month} = event.detail || {};
+  if (!courier || month !== dailyTasksPayload?.settlementMonth || !Array.isArray(dailyTasksPayload.companyInvoices?.rows)) return;
+  const rows = dailyTasksPayload.companyInvoices.rows;
+  if (!rows.some(row => String(row.courier_id) === String(courier))) rows.push({courier_id: String(courier)});
+  for (const button of document.querySelectorAll('[data-daily-finance-toggle]')) {
+    if (button.dataset.dailyFinanceToggle !== String(courier)) continue;
+    const row = button.closest('tr');
+    row?.classList.add('daily-company-invoice-uploaded');
+    if (row && !row.querySelector('.daily-company-invoice-label')) {
+      const label = document.createElement('span');
+      label.className = 'daily-company-invoice-label';
+      label.textContent = 'Céges számla feltöltve';
+      button.parentElement.append(label);
+    }
+  }
 });

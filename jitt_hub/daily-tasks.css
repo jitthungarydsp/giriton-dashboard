@@ -179,3 +179,8 @@
 .daily-workflow-timeline h3{margin:0 0 6px}.daily-workflow-timeline p{margin:0 0 12px;color:var(--muted)}
 .daily-gate-steps{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.daily-gate-steps strong{white-space:nowrap}.daily-gate-button{min-width:52px}
 .daily-gate-dialog form{display:grid;gap:12px}.daily-gate-dialog input{display:block;margin-top:8px;max-width:100%}
+
+.daily-roster-table tr.daily-company-invoice-uploaded > * { border-top: 2px solid #62bb82; border-bottom: 2px solid #62bb82; }
+.daily-roster-table tr.daily-company-invoice-uploaded > :first-child { border-left: 2px solid #62bb82; }
+.daily-roster-table tr.daily-company-invoice-uploaded > :last-child { border-right: 2px solid #62bb82; }
+.daily-company-invoice-label { display: block; margin-top: .35rem; color: #62bb82; font-size: .75rem; font-weight: 700; }
