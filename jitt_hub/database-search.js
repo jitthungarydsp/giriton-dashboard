@@ -8,6 +8,19 @@ const databaseSources={
   complaints:['Beküldött panaszok','Futárnév, Route ID vagy panasz szövege',['date','source','courier_name','topic','status']],
 };
 
+document.querySelector('#billingo-key-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form=event.currentTarget, button=form.querySelector('button[type="submit"]');
+  const status=document.querySelector('#billingo-key-status');
+  button.disabled=true; status.textContent='Kulcs ellenőrzése és mentése…';
+  try {
+    const response=await fetch('/api/billingo-tax-check',{method:'POST',headers:{'content-type':'application/json'},cache:'no-store',body:JSON.stringify({action:'saveCompanyKey',apiKey:form.elements.apiKey.value})});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'A kulcs mentése nem sikerült.');
+    form.reset(); status.textContent='A céges Billingo API-kulcsot elmentettük.';
+  } catch(error) { status.textContent=error.message||'A kulcs mentése nem sikerült.'; }
+  finally { button.disabled=false; }
+});
 const billingoTaxDialog = document.querySelector('#billingo-tax-dialog');
 document.querySelector('#billingo-tax-open').addEventListener('click', () => {
   document.querySelector('#billingo-tax-status').textContent = '';

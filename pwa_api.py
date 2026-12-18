@@ -27356,17 +27356,33 @@ async def billingo_tax_check(request: Request, giriton_pwa_session: str | None =
     data = json.loads(raw)
     if data.get("role") not in {"admin", "superadmin"} or not time.time() <= float(data.get("expires", 0)) <= time.time() + 120:
         raise HTTPException(403, "Lejárt vagy jogosulatlan kérés.")
+    if data.get("action") == "saveCompanyKey":
+        api_key = str(data.get("apiKey") or "").strip()
+        if not api_key or len(api_key) > 512 or any(c in api_key for c in "\r\n"):
+            raise HTTPException(422, "Adj meg egy érvényes Billingo API-kulcsot.")
+        # Verify the credential before replacing the currently stored company key.
+        org = billingo_call("GET", "/organization", key=api_key)
+        if not isinstance(org, dict):
+            raise HTTPException(503, "A Billingo-fiók adatai nem olvashatók.")
+        encrypted = billing_provider_cipher().encrypt(api_key.encode()).decode()
+        supabase_rest("POST", "pwa_billing_provider", params={"on_conflict": "courier_id"},
+                      payload={"courier_id": "__hub_company__", "provider": "billingo", "encrypted_api_key": encrypted,
+                               "updated_at": datetime.now(timezone.utc).isoformat()},
+                      prefer="resolution=merge-duplicates,return=minimal")
+        return {"saved": True}
+    if data.get("action") not in (None, "checkTax"):
+        raise HTTPException(422, "Ismeretlen művelet.")
     raw_number = str(data.get("taxNumber") or "").strip()
     if not re.fullmatch(r"(?:\d{8}|\d{11}|\d{8}-\d-\d{2})", raw_number):
         raise HTTPException(422, "Adj meg egy 8 vagy 11 számjegyű magyar adószámot.")
-    provider = billing_provider_row("7644")
+    provider = billing_provider_row("__hub_company__")
     encrypted_key = provider.get("encrypted_api_key")
     if not encrypted_key:
-        raise HTTPException(409, "Előbb mentsd el Gurzó Balázs Billingo API-kulcsát a profilban.")
+        raise HTTPException(409, "Előbb mentsd el a céges Billingo API-kulcsot a Hubban.")
     try:
         key = billing_provider_cipher().decrypt(encrypted_key.encode()).decode()
     except Exception:
-        raise HTTPException(503, "A Billingo API-kulcs nem olvasható; mentsd el újra a profilban.")
+        raise HTTPException(503, "A céges Billingo API-kulcs nem olvasható; mentsd el újra a Hubban.")
     result = billingo_call("GET", "/utils/check-tax-number/" + quote(raw_number, safe=""), key=key)
     if not isinstance(result, dict):
         raise HTTPException(503, "A Billingo ellenőrzésének válasza nem értelmezhető.")

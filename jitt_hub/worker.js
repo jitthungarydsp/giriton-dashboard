@@ -4887,8 +4887,10 @@ async function hubFetch(request, env, executionContext) {
       if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
       if(request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
       const data=await request.json().catch(()=>null),taxNumber=String(data?.taxNumber||'').trim();
-      if(!/^(?:\d{8}|\d{11}|\d{8}-\d-\d{2})$/.test(taxNumber))return jsonResponse({error:'Adj meg egy 8 vagy 11 számjegyű magyar adószámot.'},400);
-      const payload=JSON.stringify({taxNumber,actor:access.user.username,role:access.user.role,expires:Math.floor(Date.now()/1000)+60});
+      const saveKey=data?.action==='saveCompanyKey',apiKey=saveKey?String(data?.apiKey||'').trim():'';
+      if(saveKey&&(!apiKey||apiKey.length>512||/[\r\n]/.test(apiKey)))return jsonResponse({error:'Adj meg egy érvényes Billingo API-kulcsot.'},400);
+      if(!saveKey&&!/^(?:\d{8}|\d{11}|\d{8}-\d-\d{2})$/.test(taxNumber))return jsonResponse({error:'Adj meg egy 8 vagy 11 számjegyű magyar adószámot.'},400);
+      const payload=JSON.stringify({action:saveKey?'saveCompanyKey':'checkTax',...(saveKey?{apiKey}:{taxNumber}),actor:access.user.username,role:access.user.role,expires:Math.floor(Date.now()/1000)+60});
       try{
         const encoder=new TextEncoder(),key=await crypto.subtle.importKey('raw',encoder.encode('jitthub-tax-v1:'+cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
         const signature=base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(payload))));
