@@ -177,18 +177,6 @@ jobs:
           if [ "${{ steps.window.outputs.dry_run }}" = "true" ]; then CMD+=(--dry-run); fi
           "${CMD[@]}"
 
-      - name: HUB_JOB export robot ids sheet
-        continue-on-error: true
-        shell: bash
-        run: |
-          if [ -z "$GIRITON_GOOGLE_CREDENTIALS_JSON" ]; then
-            echo "GIRITON_GOOGLE_CREDENTIALS_JSON missing, robot id sheet export skipped."
-            exit 0
-          fi
-          CMD=(python scripts/export_courier_hub_robot_id_sheet.py)
-          if [ "${{ steps.window.outputs.dry_run }}" = "true" ]; then CMD+=(--dry-run); fi
-          "${CMD[@]}"
-
       - name: HUB_JOB sync shift block tables
         continue-on-error: true
         shell: bash
@@ -512,7 +500,6 @@ jobs:
             echo "  - courier_hub_live_monitoring_*"
             echo "  - raw_jitt_invoice_perf_*"
             echo "- Sheet exports:"
-            echo "  - Courier Hub robot IDs"
             echo "  - Courier Hub shift block capacity"
             echo "  - Courier Hub shift bookings"
             echo "  - MuszakPro booking overview"

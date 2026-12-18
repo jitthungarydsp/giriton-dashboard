@@ -1,0 +1,60 @@
+name: Daily Courier Hub roster and Robot IDs
+
+on:
+  schedule:
+    - cron: '27 5 * * *'
+      timezone: Europe/Budapest
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-courier-hub-roster
+  cancel-in-progress: false
+
+jobs:
+  sync-roster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GIRITON_GOOGLE_CREDENTIALS_JSON: ${{ secrets.GIRITON_GOOGLE_CREDENTIALS_JSON }}
+      COURIER_HUB_USERNAME: ${{ secrets.COURIER_HUB_USERNAME }}
+      COURIER_HUB_PASSWORD: ${{ secrets.COURIER_HUB_PASSWORD }}
+      COURIER_HUB_COOKIE: ${{ secrets.COURIER_HUB_COOKIE }}
+      COURIER_HUB_AUTHORIZATION: ${{ secrets.COURIER_HUB_AUTHORIZATION }}
+      COURIER_HUB_API_KEY: ${{ secrets.COURIER_HUB_API_KEY }}
+      COURIER_HUB_AUTH_CACHE_FILE: /tmp/daily-courier-hub-auth.json
+      COURIER_HUB_AUTH_REFRESH_COMMAND: python scripts/refresh_courier_hub_auth.py
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: browser-actions/setup-chrome@v1
+      - uses: nanasess/setup-chromedriver@v2
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Sync today's BUD1 and BUD2 roster
+        shell: bash
+        run: |
+          if [ -n "$COURIER_HUB_USERNAME$COURIER_HUB_PASSWORD$COURIER_HUB_COOKIE$COURIER_HUB_AUTHORIZATION" ]; then
+            python scripts/refresh_courier_hub_auth.py --cache-file "$COURIER_HUB_AUTH_CACHE_FILE" > /dev/null
+          fi
+          roster_date="$(TZ=Europe/Budapest date +%F)"
+          python scripts/sync_courier_hub_master.py --warehouse-ids '1,2' --dsp-id 8 --date "$roster_date"
+
+      - name: Export Robot IDs to Google Sheets
+        shell: bash
+        run: |
+          if [ -z "$GIRITON_GOOGLE_CREDENTIALS_JSON" ]; then
+            echo 'GIRITON_GOOGLE_CREDENTIALS_JSON is required for the Robot ID export.' >&2
+            exit 1
+          fi
+          python scripts/export_courier_hub_robot_id_sheet.py
