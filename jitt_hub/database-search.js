@@ -8,6 +8,10 @@ const databaseSources={
   complaints:['Beküldött panaszok','Futárnév, Route ID vagy panasz szövege',['date','source','courier_name','topic','status']],
 };
 
+function billingoError(data, response) {
+  const details = data && typeof data === 'object' ? data : {error:'Nem értelmezhető válasz.'};
+  return JSON.stringify({httpStatus:response.status, ...details}, null, 2);
+}
 document.querySelector('#billingo-key-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form=event.currentTarget, button=form.querySelector('button[type="submit"]');
@@ -16,7 +20,7 @@ document.querySelector('#billingo-key-form').addEventListener('submit', async ev
   try {
     const response=await fetch('/api/billingo-tax-check',{method:'POST',headers:{'content-type':'application/json'},cache:'no-store',body:JSON.stringify({action:'saveCompanyKey',apiKey:form.elements.apiKey.value})});
     const data=await response.json();
-    if(!response.ok) throw new Error(data.error||'A kulcs mentése nem sikerült.');
+    if(!response.ok) throw new Error(billingoError(data,response));
     form.reset(); status.textContent='A céges Billingo API-kulcsot elmentettük.';
   } catch(error) { status.textContent=error.message||'A kulcs mentése nem sikerült.'; }
   finally { button.disabled=false; }
@@ -35,7 +39,7 @@ document.querySelector('#billingo-tax-form').addEventListener('submit', async ev
   try {
     const response = await fetch('/api/billingo-tax-check', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({taxNumber:form.elements.taxNumber.value.trim()})});
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Az ellenőrzés nem sikerült.');
+    if (!response.ok) throw new Error(billingoError(data,response));
     const labels = {tax_number:'Adószám', taxNumber:'Adószám', result:'Ellenőrzés eredménye', name:'Név', taxpayer_name:'Adózó neve', taxpayerName:'Adózó neve', address:'Cím', country:'Ország', post_code:'Irányítószám', postal_code:'Irányítószám', city:'Település', address_line:'Cím', street:'Utca', valid:'Érvényes', message:'Üzenet'};
     const list = document.createElement('dl');
     const append = (value, path = '') => {
