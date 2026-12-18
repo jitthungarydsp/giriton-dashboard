@@ -4883,6 +4883,29 @@ async function hubFetch(request, env, executionContext) {
       }catch{return jsonResponse({error:'A forrásfrissítés most nem indítható vagy ellenőrizhető.'},502);}
     }
 
+    if(url.pathname==='/api/hub/invoice-templates'){
+      if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Nem támogatott művelet.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY),base=cleanEnv(env.SUPABASE_URL);
+      if(!service||!base)return jsonResponse({error:'A sablontár nincs beállítva.'},503);
+      if(request.method==='GET'){
+        try{const rows=await supabaseFetch({...env,SUPABASE_READ_KEY:service},PUBLIC_SCHEMA,'hub_invoice_template',{select:'id,block_name,name,lines,updated_at',order:'block_name.asc,name.asc',limit:500});return jsonResponse({templates:rows});}
+        catch{return jsonResponse({error:'A számlasablonok nem tölthetők be. Ellenőrizd a sablontár telepítését.'},503);}
+      }
+      if(request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+      if(Number(request.headers.get('content-length'))>65536)return jsonResponse({error:'A sablon túl nagy.'},413);
+      const data=await request.json().catch(()=>null),name=String(data?.name||'').trim(),blockName=String(data?.blockName||'').trim(),lines=data?.lines;
+      const keys=['vehicle_fee','device_fee','atm_effect','malus','salary_advance','reserve','insurance_fee','correction_deduction'];
+      if(!blockName||blockName.length>120||!name||name.length>120||!Array.isArray(lines)||lines.length<1||lines.length>30||lines.some(line=>!line||typeof line.name!=='string'||!line.name.trim()||line.name.length>160||!Array.isArray(line.sources)||!line.sources.length||line.sources.some(source=>!keys.includes(source))))return jsonResponse({error:'Adj nevet a sablonnak és minden számlasornak, majd válassz hozzá tételeket.'},422);
+      const all=lines.flatMap(line=>line.sources);if(new Set(all).size!==all.length)return jsonResponse({error:'Egy kiadási tétel csak egyszer szerepelhet a sablonban.'},422);
+      const id=data.id?String(data.id):crypto.randomUUID();if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return jsonResponse({error:'Érvénytelen sablonazonosító.'},422);
+      const target=new URL(base+'/rest/v1/hub_invoice_template');target.searchParams.set('on_conflict','id');
+      try{const response=await fetch(target,{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({id,block_name:blockName,name,lines:lines.map(line=>({name:line.name.trim(),sources:line.sources})),updated_at:new Date().toISOString(),updated_by:String(access.user.username||'Hub').slice(0,100)})});
+        if(!response.ok)return jsonResponse({error:'A számlasablon nem menthető. Ellenőrizd a sablontár telepítését.'},503);const rows=await response.json();return jsonResponse({template:rows[0]});
+      }catch{return jsonResponse({error:'A számlasablon nem menthető.'},503);}
+    }
+
     if(url.pathname==='/api/billingo-tax-check'){
       if(request.method!=='POST')return jsonResponse({error:'Nem támogatott kérés.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
@@ -5641,7 +5664,7 @@ export default {
       if(wakeUrl.protocol==='http:')wakeUrl.protocol='https:';
       ctx.waitUntil(fetch(wakeUrl,{headers:{accept:'application/json'},signal:AbortSignal.timeout(60000)}).catch(()=>{}));
     }
-    if(!scopedUser&&request.method!=='GET'&&response.ok&&ctx?.waitUntil&&new URL(request.url).pathname.startsWith('/api/')&&!['/api/hub-finance-workbench','/api/courier360-finance-workflow','/api/hub-finance-prepare'].includes(new URL(request.url).pathname))
+    if(!scopedUser&&request.method!=='GET'&&response.ok&&ctx?.waitUntil&&new URL(request.url).pathname.startsWith('/api/')&&!['/api/hub-finance-workbench','/api/courier360-finance-workflow','/api/hub-finance-prepare','/api/hub/invoice-templates'].includes(new URL(request.url).pathname))
       ctx.waitUntil(refreshPublishedHubSnapshots(env).catch(error=>console.error('Hub snapshot background refresh',error.message)));
     return response;
   }
