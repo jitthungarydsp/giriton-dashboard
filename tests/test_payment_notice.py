@@ -8,7 +8,7 @@ class PaymentNoticeTest(unittest.TestCase):
  def data(self):
   return {'notice_version':1,'invoice_number':'BE-1','company_invoice_numbers':['KI-1','KI-2'], 'income_huf':10000,'expense_huf':2000,'payable_huf':8000,'month':'2026-11','payment_date':'2026-12-18'}
  def test_valid(self):
-  subject,body=mod.payment_notice(self.data());self.assertIn('KI-1, KI-2',body);self.assertIn('8 000 Ft',body);self.assertIn('BE-1',body)
+  subject,body=mod.payment_notice(self.data());self.assertIn('KI-1, KI-2',body);self.assertNotIn('8 000 Ft',body);self.assertIn('10 000 Ft',body);self.assertIn('2 000 Ft',body);self.assertIn('BE-1',body)
  def test_missing_data_or_wrong_sum(self):
   for change in ({'company_invoice_numbers':[]},{'payable_huf':3},{'invoice_number':''}):
    with self.assertRaises(ValueError):mod.payment_notice({**self.data(),**change})

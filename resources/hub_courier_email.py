@@ -22,7 +22,7 @@ def payment_notice(variables):
     month=str(variables.get('month') or '')
     subject=f'Elszámolási és kifizetési értesítő – {month}'
     body=(f'Szia {name}!\n\nA {month} havi elszámolásod alapján a bevételeid és a kapcsolódó kiadások különbözetét rögzítettük.\n\n'
-          f'Bevételek összesen: {money(income)}\nKiadások összesen: {money(expense)}\nKifizetett különbözet: {money(payable)}\n\n'
+          f'Bevételek összesen: {money(income)}\nKiadások összesen: {money(expense)}\n\n'
           f'Kifizetés rögzítve: {variables.get("payment_date", "")}\nBevételi számla sorszáma: {variables["invoice_number"]}\n'
           'Céges kiadási számlák sorszámai: '+', '.join(invoices)+'\n\n'
           'Az elszámolás részleteit és a kapcsolódó számlákat a futárfelületen találod. Ha kérdésed van, kérjük, jelezd nekünk.\n\n'
