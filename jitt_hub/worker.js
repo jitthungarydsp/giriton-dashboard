@@ -5012,6 +5012,29 @@ async function hubFetch(request, env, executionContext) {
       if(request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
       const data=await request.json().catch(()=>null),taxNumber=String(data?.taxNumber||'').trim();
       const saveKey=data?.action==='saveCompanyKey',apiKey=saveKey?String(data?.apiKey||'').trim():'';
+      if(data?.action==='checkCourier'){
+        const courier=String(data.courier||'');
+        if(!/^\d{1,12}$/.test(courier))return jsonResponse({error:'Érvénytelen futárazonosító.'},400);
+        const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+        const [profile]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+courier,select:'courier_id,tax_number',limit:1});
+        if(!profile)return jsonResponse({error:'A futár adatlapja nem található.'},404);
+        const savedTax=String(profile.tax_number||'').trim();
+        if(!/^(?:\d{8}|\d{11}|\d{8}-\d-\d{2})$/.test(savedTax))return jsonResponse({error:'Ments el egy érvényes formátumú adószámot az adatlapon.'},422);
+        const {hubBillingoAction}=await import('./hub-billingo.mjs');
+        const result=await hubBillingoAction(env,{action:'checkTax',taxNumber:savedTax});
+        if(result.status!==200)return jsonResponse(result.body,result.status);
+        const resultCode=result.body?.result?.result;
+        const status=resultCode==='validation_ok'?'valid':resultCode==='invalid_tax_number'?'invalid':'unknown';
+        if(status==='unknown')return jsonResponse({error:'A Billingo válasza alapján az adószám érvényessége nem állapítható meg.'},502);
+        const [current]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+courier,select:'tax_number',limit:1});
+        if(String(current?.tax_number||'').trim()!==savedTax)return jsonResponse({error:'Az adószám időközben megváltozott; indítsd újra az ellenőrzést.'},409);
+        const checkedAt=new Date().toISOString(),service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+        const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_courier_tax_check');target.searchParams.set('on_conflict','courier_id');
+        const saved=await fetch(target,{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({courier_id:courier,tax_number:savedTax,status,checked_at:checkedAt})});
+        if(!saved.ok)return jsonResponse({error:'Az ellenőrzés eredményét nem sikerült elmenteni.'},503);
+        return jsonResponse({status,taxNumber:savedTax,checkedAt});
+      }
+
       if(saveKey&&!/^[\x21-\x7e]{1,512}$/.test(apiKey))return jsonResponse({error:'Csak a Billingo API-kulcsot másold be, szóköz, sortörés és felirat nélkül.',diagnostics:{stage:'validation',code:'INVALID_API_KEY_FORMAT'}},400);
       if(!saveKey&&!/^(?:\d{8}|\d{11}|\d{8}-\d-\d{2})$/.test(taxNumber))return jsonResponse({error:'Adj meg egy 8 vagy 11 számjegyű magyar adószámot.'},400);
       const {hubBillingoAction}=await import('./hub-billingo.mjs');

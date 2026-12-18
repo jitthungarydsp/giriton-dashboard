@@ -23,18 +23,20 @@ export function buildTemplateInvoice({courierId,month,template,snapshot,partnerI
   const invoiceItems=template.lines.map((line,index)=>{
     if (!line || typeof line.name!=='string' || !line.name.trim() || !Array.isArray(line.sources) || !line.sources.length) throw new Error('Hibás számlasablon.');
     const vat=vatByLine?.[index];
-    if (!['27%','18%','5%','0%','AAM','TAM','ÁKK'].includes(vat)) throw new Error('Minden tételhez válassz áfakulcsot.');
     let total=0;
     for (const key of line.sources) {
       if (!keys.includes(key) || used.has(key)) throw new Error('Érvénytelen vagy ismételt kiadási tétel.');
       used.add(key);
-      const raw=amounts.get(key);
+      const raw=amounts.has(key)?amounts.get(key):key==='malus'?amounts.get('manual_malus'):undefined;
       if (raw===null || raw===undefined || raw==='' || !Number.isSafeInteger(Number(raw))) throw new Error('A mentett elszámolás egyik tétele hiányzik vagy érvénytelen.');
       total+=key==='atm_effect'?Math.max(0,-Number(raw)):Math.abs(Number(raw));
     }
-    if (!Number.isSafeInteger(total) || total<=0) throw new Error('Minden számlasor összege legyen pozitív.');
+    if (!Number.isSafeInteger(total) || total<0) throw new Error('Érvénytelen számlasorösszeg.');
+    if (total===0) return null;
+    if (!['27%','18%','5%','0%','AAM','TAM','ÁKK'].includes(vat)) throw new Error('Minden számlázott tételhez válassz áfakulcsot.');
     return {name:line.name.trim(),unit_price:total,unit_price_type:priceType,quantity:1,unit:'db',vat,...(vat==='ÁKK'?{entitlement:'ATK'}:{})};
-  });
+  }).filter(Boolean);
+  if (!invoiceItems.length) throw new Error('Nincs pozitív összegű számlázandó tétel.');
   const base=buildExpenseInvoice({courierId,month,type:'expense',amount:1,priceType,vat:'27%',partnerId,blockId,fulfillmentDate,dueDate});
   if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(template.id||''))) throw new Error('Érvénytelen sablonazonosító.');
   return {...base,vendor_id:`hub-${courierId}-${month.replace('-','')}-${String(template.id).slice(0,8)}`,payment_method:paymentMethod,items:invoiceItems};

@@ -22,3 +22,7 @@ assert.equal(buildTemplateInvoice(input).items[0].entitlement,undefined);
 assert.throws(()=>buildTemplateInvoice({...input,snapshot:{items:snapshot.items.slice(0,1)}}),/hiányzik/);
 assert.throws(()=>buildTemplateInvoice({...input,vatByLine:[]}),/áfakulcsot/);
 assert.throws(()=>buildTemplateInvoice({...input,vatByLine:['27%','27%'],template:{...template,lines:[...template.lines,...template.lines]}}),/ismételt/);
+
+const damage={...input,template:{...template,lines:[{name:'Készpénzhiány',sources:['atm_effect']},{name:'Károkozás',sources:['correction_deduction','malus']}]},snapshot:{items:[{section:'finance',item_key:'atm_effect',amount_value:-3318},{section:'finance',item_key:'correction_deduction',amount_value:0},{section:'finance',item_key:'manual_malus',amount_value:0}]},vatByLine:['ÁKK','']};
+assert.deepEqual(buildTemplateInvoice(damage).items.map(x=>[x.name,x.unit_price]),[['Készpénzhiány',3318]]);
+assert.throws(()=>buildTemplateInvoice({...damage,snapshot:{items:damage.snapshot.items.slice(0,2)}}),/hiányzik/);

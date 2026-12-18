@@ -456,7 +456,7 @@ function renderDailyCourierStatuses(root,query,hubId){
       else label='Az adószám-ellenőrzés nem sikerült';
     }
     if(check?.checked_at)label+=' · ellenőrizve: '+c360Date(check.checked_at);
-    return `<span role="img" aria-label="${esc(label)}" title="${esc(label)}" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${color};margin-left:10px"></span>`;
+    return `<span data-daily-tax-lamp="${esc(row.courier_id)}" role="img" aria-label="${esc(label)}" title="${esc(label)}" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${color};margin-left:10px"></span>`;
   };
   const holdRows=dailyTasksPayload.workflowHolds?.rows;
   const holds=new Set((holdRows||[]).map(row=>String(row.courier_id)));
@@ -553,5 +553,23 @@ document.addEventListener('hub-company-invoice-uploaded', event => {
       label.textContent = 'Céges számla feltöltve';
       button.parentElement.append(label);
     }
+  }
+});
+
+document.addEventListener('hub-tax-check-updated', event=>{
+  const {courier,taxNumber,status,checkedAt}=event.detail||{};
+  if(!dailyTasksPayload||!courier)return;
+  const roster=(dailyTasksPayload.roster?.rows||[]).find(row=>String(row.courier_id)===String(courier));
+  const old=String(roster?.tax_number||'').trim();if(roster)roster.tax_number=taxNumber;
+  const rows=dailyTasksPayload.taxChecks?.rows;
+  if(!Array.isArray(rows))return;
+  const existing=rows.findIndex(row=>String(row.courier_id)===String(courier));
+  if(status&&checkedAt){const check={courier_id:courier,tax_number:taxNumber,status,checked_at:checkedAt};if(existing<0)rows.push(check);else rows[existing]=check;}
+  else if(old===taxNumber)return;
+  else if(existing>=0)rows.splice(existing,1);
+  for(const lamp of document.querySelectorAll('[data-daily-tax-lamp]')){
+    if(lamp.dataset.dailyTaxLamp!==String(courier))continue;
+    const label=status==='valid'?'Érvényes adószám':status==='invalid'?'Érvénytelen adószám':taxNumber?'Nincs friss adószám-ellenőrzés':'Nincs megadva adószám';
+    lamp.style.background=status==='valid'?'#62bb82':status==='invalid'?'#e26c6c':'#8c95a2';lamp.title=label;lamp.setAttribute('aria-label',label);
   }
 });
