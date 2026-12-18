@@ -11,18 +11,27 @@ document.addEventListener('click',event=>{
     <section data-pit-target style="border:1px dashed #8290a4;border-radius:10px;padding:14px;margin:12px 0" aria-label="Kiválasztott futár és számlasablon"><strong>${esc(p.courier.name||courier)}</strong><p data-pit-selection>Még nincs kiválasztva sablon.</p><div data-pit-parties>Vevő adatainak betöltése…</div><div data-pit-lines></div></section>
     <form data-pit-form><fieldset><legend>Számlaadatok az előnézethez</legend>
     <label>Fizetési mód<select name="payment_method"><option value="transfer">Átutalás</option><option value="cash">Készpénz</option><option value="card">Bankkártya</option><option value="other">Egyéb</option></select></label>
-    <label>Kiállítás dátuma<input type="date" name="issue_date" required></label>
+    <label>Kiállítás várható dátuma<input type="date" name="issue_date" readonly></label><p>A kiállítás dátumát a Billingo a tényleges kiállításkor állapítja meg.</p>
     <label>Teljesítés dátuma<input type="date" name="fulfillment_date" required></label>
     <label>Fizetési határidő<input type="date" name="due_date" required></label>
     <p>Alapértelmezés: teljesítés és fizetési határidő a kiállítástól számított 8 naptári nap. A dátumok módosíthatók.</p>
     <p>Az előnézet adatai tájékoztatnak; a kiválasztott PDF tartalma nem módosul. Feltöltés előtt ellenőrizd a számlát.</p></fieldset><label>Betöltött sablon a feltöltéshez<select name="template_choice" required><option value="">Válassz betöltött sablont</option></select></label><label>Számla típusa<select name="invoice_type"><option value="expense">Kiadási számla</option><option value="device">Eszközhasználati díj számla</option></select></label>
     <label>Számlafájl (PDF, legfeljebb 10 MB)<input type="file" name="invoice_file" accept="application/pdf,.pdf" required></label>
-    <details data-pit-pdf hidden><summary>Kiválasztott PDF előnézete</summary><iframe title="A feltöltendő számla előnézete" style="width:100%;height:420px;border:1px solid #d5dce7"></iframe></details><button class="c360-button" type="submit" disabled>Számla feltöltése a futárnak</button></form><p data-pit-status role="status" aria-live="polite"></p><div data-pit-files></div>`;
+    <details data-pit-pdf hidden><summary>Kiválasztott PDF előnézete</summary><iframe title="A feltöltendő számla előnézete" style="width:100%;height:420px;border:1px solid #d5dce7"></iframe></details><button class="c360-button" type="submit" disabled>Számla feltöltése a futárnak</button></form>
+    <section><h3>Számlakiállítás Billingóval</h3><p>Válassz betöltött sablont és ellenőrizd az összegeket. A mentett kiadási összegeket bruttóként használjuk.</p>
+    <label>Billingo-partner<select data-pit-partner><option value="">Partnerek betöltése…</option></select></label>
+    <label>Billingo-számlatömb<select data-pit-block><option value="">Számlatömbök betöltése…</option></select></label>
+    <div data-pit-vat></div><button class="c360-button" type="button" data-pit-issue disabled>Számla kiállítása és feltöltése</button><p data-pit-issue-status role="status" aria-live="polite"></p></section><p data-pit-status role="status" aria-live="polite"></p><div data-pit-files></div>`;
   document.body.append(dialog);dialog.showModal();
   const list=dialog.querySelector('[data-pit-list]'),target=dialog.querySelector('[data-pit-target]'),selection=dialog.querySelector('[data-pit-selection]'),lines=dialog.querySelector('[data-pit-lines]'),status=dialog.querySelector('[data-pit-status]'),form=dialog.querySelector('form'),submit=form.querySelector('button[type=submit]');
   const labels={vehicle_fee:'Autóhasználati díj',device_fee:'Eszközhasználati díj',atm_effect:'ATM hatás',malus:'Körmalusz',salary_advance:'Fizetéselőleg',reserve:'Céltartalék',insurance_fee:'Biztosítási díj',correction_deduction:'Korrekció −'};
   const items=new Map((p.financeSnapshot?.items||[]).filter(item=>item.section==='finance').map(item=>[item.item_key,item]));
   let templates=[],loaded=new Map(),closed=false,busy=false,pdfUrl=null;
+  const billingEndpoint='/api/hub/billingo-template-invoice?'+new URLSearchParams({courier,month}),issue=dialog.querySelector('[data-pit-issue]'),issueStatus=dialog.querySelector('[data-pit-issue-status]'),partner=dialog.querySelector('[data-pit-partner]'),block=dialog.querySelector('[data-pit-block]'),vat=dialog.querySelector('[data-pit-vat]');
+  let billingReady=false;
+  function renderInvoiceFields(){const item=loaded.get(form.elements.template_choice.value);vat.innerHTML=item?(item.lines||[]).map((line,i)=>`<label>${esc(line.name)} · ÁFA<select data-pit-vat-line="${i}" required><option value="">Válassz áfát</option><option>27%</option><option>18%</option><option>5%</option><option>0%</option><option>AAM</option><option>TAM</option></select></label>`).join(''):'';issue.disabled=!billingReady||!item;}
+  form.elements.template_choice.addEventListener('change',renderInvoiceFields);
+  api(billingEndpoint).then(result=>{if(closed)return;partner.innerHTML='<option value="">Válassz partnert</option>'+(result.partners||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)} · ${esc(x.taxcode||'')}</option>`).join('');block.innerHTML='<option value="">Válassz számlatömböt</option>'+(result.blocks||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name||x.prefix||x.id)}</option>`).join('');billingReady=true;renderInvoiceFields();if(!(result.partners||[]).length)issueStatus.textContent='Nincs az adószámhoz illeszkedő Billingo-partner.';}).catch(error=>{if(!closed)issueStatus.textContent=error.message||'A Billingo adatai nem tölthetők be.';});
   const dateInput=form.elements.issue_date,fulfillmentInput=form.elements.fulfillment_date,dueInput=form.elements.due_date;
   const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
   const plusEight=value=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return '';const d=new Date(value+'T12:00:00Z');if(Number.isNaN(d.getTime()))return '';d.setUTCDate(d.getUTCDate()+8);return d.toISOString().slice(0,10);};
@@ -36,7 +45,7 @@ document.addEventListener('click',event=>{
     lines.innerHTML=[...loaded.values()].map(item=>`<div><h3>${esc(item.block_name||'Számlatömb')} / ${esc(item.name)}</h3>${(item.lines||[]).map(line=>{const values=line.sources.map(amountFor),value=values.length&&values.every(v=>v!==null)?values.reduce((a,b)=>a+b,0):null;return `<p><strong>${esc(line.name)}</strong> · ${esc(line.sources.map(key=>labels[key]||key).join(' + '))} · ${value===null?'A mentett összeg nem érhető el':huf(value)}</p>`;}).join('')}</div>`).join('');
     form.elements.template_choice.innerHTML='<option value="">Válassz betöltött sablont</option>'+[...loaded.values()].map(item=>`<option value="${esc(item.id)}">${esc(item.block_name||'Számlatömb')} / ${esc(item.name)}</option>`).join('');
     form.elements.template_choice.value=template.id;
-    submit.disabled=false;status.textContent='Ellenőrizd az előnézetet, majd válaszd ki, melyik sablonhoz töltöd fel a számlát.';
+    submit.disabled=false;renderInvoiceFields();status.textContent='Ellenőrizd az előnézetet, majd válaszd ki, melyik sablonhoz töltöd fel a számlát.';
   }
   async function reloadFiles(){
     const data=await api(endpoint);if(closed)return;
@@ -51,6 +60,16 @@ document.addEventListener('click',event=>{
   dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
   dialog.addEventListener('close',()=>{closed=true;if(pdfUrl)URL.revokeObjectURL(pdfUrl);dialog.remove();},{once:true});
   form.elements.invoice_file.addEventListener('change',()=>{if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl=null;const file=form.elements.invoice_file.files[0],preview=dialog.querySelector('[data-pit-pdf]');preview.hidden=!file;if(file){pdfUrl=URL.createObjectURL(file);preview.querySelector('iframe').src=pdfUrl;preview.open=true;}});
+  issue.onclick=async()=>{
+    const selected=loaded.get(form.elements.template_choice.value),vatByLine=[...vat.querySelectorAll('select')].map(x=>x.value);
+    if(!selected||!partner.value||!block.value||vatByLine.some(x=>!x)||!form.elements.fulfillment_date.value||!form.elements.due_date.value){issueStatus.textContent='Válassz partnert, számlatömböt és minden tételhez áfát, majd add meg a dátumokat.';return;}
+    const paymentMethods={transfer:'wire_transfer',cash:'cash',card:'bankcard'};const paymentMethod=paymentMethods[form.elements.payment_method.value];
+    if(!paymentMethod){issueStatus.textContent='Válassz támogatott fizetési módot.';return;}
+    if(!confirm('A Billingóban végleges számla készül a kiválasztott futárnak. Ellenőrizted a sablont, az összegeket, a partnert és az áfát?'))return;
+    busy=true;issue.disabled=true;issueStatus.textContent='Számla kiállítása és mentése…';
+    try {const result=await api('/api/hub/billingo-template-invoice',{method:'POST',body:JSON.stringify({courier,month,templateId:selected.id,snapshotId:p.financeSnapshot?.id,partnerId:partner.value,blockId:block.value,fulfillmentDate:form.elements.fulfillment_date.value,dueDate:form.elements.due_date.value,paymentMethod,vatByLine,invoiceType:form.elements.invoice_type.value})});issueStatus.textContent=result.duplicate?'A korábban elkészült számla már a futárnál van.':'A számla elkészült és a futárhoz került. Billingo azonosító: '+result.documentId;await reloadFiles();}
+    catch(error){issueStatus.textContent=error.message||'A számla állapota nem igazolható.';}finally{busy=false;renderInvoiceFields();}
+  };
   form.onsubmit=async e=>{
     e.preventDefault();const selected=loaded.get(form.elements.template_choice.value);if(!selected||submit.disabled){status.textContent='Válassz betöltött sablont.';return;}
     const file=form.elements.invoice_file.files[0];if(!file||file.size>10*1024*1024){status.textContent='Válassz legfeljebb 10 MB-os PDF-et.';return;}

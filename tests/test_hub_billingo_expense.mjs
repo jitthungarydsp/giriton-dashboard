@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {buildExpenseInvoice,buildTemplateInvoice} from '../jitt_hub/hub-billingo-expense.mjs';
+const args={courierId:'7644',month:'2026-11',type:'device',amount:2100,priceType:'gross',vat:'27%',partnerId:10,blockId:20,fulfillmentDate:'2026-11-30',dueDate:'2026-12-08'};
+const result=buildExpenseInvoice(args);
+assert.equal(result.items[0].unit_price,2100);assert.equal(result.items[0].unit_price_type,'gross');assert.equal(result.items[0].vat,'27%');
+assert.notEqual(result.vendor_id,buildExpenseInvoice({...args,type:'expense'}).vendor_id);
+assert.throws(()=>buildExpenseInvoice({...args,amount:0}));assert.throws(()=>buildExpenseInvoice({...args,vat:'?'}));
+assert.throws(()=>buildExpenseInvoice({...args,fulfillmentDate:'2026-02-31'}));assert.throws(()=>buildExpenseInvoice({...args,dueDate:'2026-11-01'}));
+console.log('Expense invoice builder: OK');
+const template={id:'12345678-1234-4234-8234-123456789abc',lines:[{name:'Használati díj',sources:['vehicle_fee','device_fee']}]};
+const snapshot={items:[{section:'finance',item_key:'vehicle_fee',amount_value:-10000},{section:'finance',item_key:'device_fee',amount_value:-2000}]};
+const input={...args,template,snapshot,paymentMethod:'wire_transfer',vatByLine:['27%']};
+assert.equal(buildTemplateInvoice(input).items[0].unit_price,12000);
+assert.throws(()=>buildTemplateInvoice({...input,snapshot:{items:snapshot.items.slice(0,1)}}),/hiányzik/);
+assert.throws(()=>buildTemplateInvoice({...input,vatByLine:[]}),/áfakulcsot/);
+assert.throws(()=>buildTemplateInvoice({...input,vatByLine:['27%','27%'],template:{...template,lines:[...template.lines,...template.lines]}}),/ismételt/);

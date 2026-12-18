@@ -892,6 +892,6 @@
     $('#logout').onclick=async()=>{await fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});$('#password').value='';if($('#app').classList.contains('courier360-open'))closeCourier360();courier360State.payload=null;showLogin()};(async()=>{try{const session=await api('/api/me');await startHubSession(session.user)}catch{showLogin()}})();
   </script>
   <script src="/invoice-templates.js?v=2"></script>
-  <script src="/payment-invoice-template.js?v=1"></script>
+  <script src="/payment-invoice-template.js?v=2"></script>
 </body>
 </html>

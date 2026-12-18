@@ -4891,6 +4891,40 @@ async function hubFetch(request, env, executionContext) {
       }catch{return jsonResponse({error:'A forrásfrissítés most nem indítható vagy ellenőrizhető.'},502);}
     }
 
+    if(url.pathname==='/api/hub/billingo-template-invoice'){
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(String(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Nem támogatott művelet.'},405);
+      if(request.method==='POST'&&request.headers.get('origin')!==url.origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+      const data=request.method==='POST'?await request.json().catch(()=>null):Object.fromEntries(url.searchParams);
+      const courier=String(data?.courier||''),month=String(data?.month||'');
+      if(!/^\d{1,12}$/.test(courier)||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen futár vagy hónap.'},422);
+      try{
+        const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+        const [profile]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+courier,select:'courier_id,company_name,company_address,tax_number',limit:1});
+        const tax=String(profile?.tax_number||'').replace(/\D/g,'');
+        if(tax.length!==11)return jsonResponse({error:'A futár profiljában teljes adószám szükséges.'},422);
+        const {getHubCompanyKey,billingRequest}=await import('./hub-billingo.mjs');
+        const apiKey=await getHubCompanyKey(env);
+        const [blocksResult,partnersResult]=await Promise.all([billingRequest('/document-blocks',apiKey),billingRequest('/partners?query='+encodeURIComponent(tax.slice(0,8)),apiKey)]);
+        const rows=value=>Array.isArray(value)?value:Array.isArray(value?.data)?value.data:[];
+        const blocks=rows(blocksResult),partners=rows(partnersResult).filter(p=>String(p.taxcode||'').replace(/\D/g,'').slice(0,8)===tax.slice(0,8));
+        if(request.method==='GET')return jsonResponse({blocks,partners,profile});
+        const templateId=String(data.templateId||''),snapshotId=String(data.snapshotId||'');
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(templateId)||!snapshotId)return jsonResponse({error:'Sablon és mentett elszámolás szükséges.'},422);
+        const partnerId=Number(data.partnerId),blockId=Number(data.blockId);
+        if(!partners.some(p=>Number(p.id)===partnerId)||!blocks.some(b=>Number(b.id)===blockId))return jsonResponse({error:'A Billingo-partner vagy számlatömb nem megfelelő.'},422);
+        const [templates,snapshots]=await Promise.all([supabaseFetch(source,PUBLIC_SCHEMA,'hub_invoice_template',{id:'eq.'+templateId,select:'id,name,lines',limit:1}),loadLatestFinanceSnapshots(source,month+'-01',courier)]);
+        if(!templates[0]||!snapshots[0]||snapshots[0].id!==snapshotId)return jsonResponse({error:'A sablon vagy a mentett elszámolás megváltozott; frissítsd az előnézetet.'},409);
+        const {buildTemplateInvoice}=await import('./hub-billingo-expense.mjs');
+        const document=buildTemplateInvoice({courierId:courier,month,template:templates[0],snapshot:snapshots[0],partnerId,blockId,fulfillmentDate:String(data.fulfillmentDate||''),dueDate:String(data.dueDate||''),paymentMethod:String(data.paymentMethod||''),vatByLine:data.vatByLine,priceType:'gross'});
+        const {issueTemplateInvoice,createBillingoAdapters}=await import('./hub-billingo-issue.mjs');
+        const adapters=createBillingoAdapters({base:cleanEnv(env.SUPABASE_URL),service:cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY),apiKey,actor:String(access.user.username||'Hub').slice(0,100)});
+        const result=await issueTemplateInvoice({...adapters,key:{courier,month,templateId},document,context:{snapshotId,invoiceType:data.invoiceType==='device'?'device':'expense'}});
+        return jsonResponse(result.state==='archived'?result:{...result,error:result.message||'A számla állapota nem igazolható.'},result.state==='archived'?200:409);
+      }catch(error){return jsonResponse({error:String(error?.message||'A Billingo-művelet nem sikerült.').slice(0,300)},error?.status||503);}
+    }
+
     if(url.pathname==='/api/hub/invoice-templates'){
       if(!['GET','POST'].includes(request.method))return jsonResponse({error:'Nem támogatott művelet.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
