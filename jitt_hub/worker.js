@@ -3817,12 +3817,14 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
       document_month: `eq.${periodStart}`,
       status: 'in.(new,open,in_progress)', order: 'created_at.asc,id.asc', limit: 10000,
     })),
-    supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'vw_muszakpro_hub_shift_time_mismatch', {
-      select: 'courier_id,courier_name,warehouse_code,muszakpro_shift_start_time,hub_booking_shift_start_time,comparison_reason,comparison_status',
-      work_date: `eq.${date}`, comparison_status: 'neq.PONTOS',
-      order: 'muszakpro_shift_start_time.asc,warehouse_code.asc,courier_id.asc,muszakpro_source_row.asc,muszakpro_serial.asc',
-      limit: 10000,
-    }),
+    import('./shift-mismatch-cache.mjs').then(({cachedShiftMismatches})=>cachedShiftMismatches({
+      project:cleanEnv(env.SUPABASE_URL),date,load:()=>supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'vw_muszakpro_hub_shift_time_mismatch', {
+        select: 'courier_id,courier_name,warehouse_code,muszakpro_shift_start_time,hub_booking_shift_start_time,comparison_reason,comparison_status',
+        work_date: `eq.${date}`, comparison_status: 'neq.PONTOS',
+        order: 'muszakpro_shift_start_time.asc,warehouse_code.asc,courier_id.asc,muszakpro_source_row.asc,muszakpro_serial.asc',
+        limit: 10000,
+      })
+    })),
     dailyAbsences(sourceEnv, date),
     forSettlement(periodStart => supabaseFetch(sourceEnv, SETTLEMENT_SCHEMA, 'vw_admin_settlement_dashboard_fast', {
       select: 'courier_id,courier_name,period_start,warehouse,payable_huf',

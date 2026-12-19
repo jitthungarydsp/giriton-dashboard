@@ -802,6 +802,22 @@ def main() -> int:
         normalize_rows(subscriber_rows, SUBSCRIBER_COLUMNS),
         "work_date,warehouse_id,dsp_id,courier_id,subscriber_key",
     )
+    # A row's timestamps now indicate its last actual change. Record the
+    # separately scoped fetch time without rewriting every subscriber row.
+    try:
+        warehouses = sorted(set(warehouse_ids))
+        scope = f"{args.dsp_id}:{start_date.isoformat()}:{end_date.isoformat()}:{','.join(map(str, warehouses))}"
+        supabase_upsert("courier_hub_roster_sync_checkpoint", [{
+            "scope_key": scope, "dsp_id": args.dsp_id,
+            "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+            "warehouse_ids": warehouses, "started_at": fetched_at.isoformat(),
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "result": "partial" if failures or unavailable_days or args.skip_roster else "complete",
+            "subscriber_count": len(subscriber_rows), "failures": failures + unavailable_days,
+        }], "scope_key")
+    except (RuntimeError, requests.RequestException, KeyError) as exc:
+        # The sync remains compatible until the optional checkpoint migration is installed.
+        print(f"COURIER_HUB_ROSTER_CHECKPOINT_UNAVAILABLE {type(exc).__name__}", flush=True)
     bookings_written = 0
     booking_rows: list[dict[str, Any]] = []
     try:
