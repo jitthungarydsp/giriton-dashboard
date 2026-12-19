@@ -42,3 +42,20 @@ test('Payment panel loads a template, displays net and VAT, and keeps PDF upload
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 });
+test('Manual invoice upload reports missing number and submits without a template',async()=>{
+ const {chromium}=require(runtime),browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+  const page=await browser.newPage();await page.setContent('<section class="payment-view"><button data-payment-template>open</button><div data-payment-template-panel></div></section>');
+  await page.addScriptTag({content:`var uploads=[];var statusDialogPayload={courier:{id:'7725',name:'Teszt'},periodStart:'2026-11-01',financeSnapshot:{id:'x',items:[]}};function esc(v){return String(v??'').replace(/[&<>"']/g,'');}function huf(v){return String(v)+' Ft';}async function api(url,opt={}){if(url.includes('billingo-template-invoice'))return {partners:[],blocks:[],profile:{},issuances:[],historyAvailable:true};if(url.includes('invoice-templates'))return {templates:[]};if(url.includes('expense-invoices')&&opt.method==='POST'){uploads.push(Object.fromEntries(opt.body.entries()));return {ok:true};}return {files:[]};}`});
+  await page.addScriptTag({content:fs.readFileSync('jitt_hub/payment-invoice-template.js','utf8')});
+  await page.locator('[data-payment-template]').click();await page.locator('.pit-upload > summary').click();
+  await page.locator('[name=invoice_file]').setInputFiles({name:'invoice.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});
+  await page.locator('.pit-upload button[type=submit]').click();
+  assert.match(await page.locator('[data-pit-upload-status]').innerText(),/sorszámát/);
+  await page.locator('[name=invoice_number]').fill('2026-23');await page.locator('.pit-upload button[type=submit]').click();
+  await page.getByText('A számlát feltöltöttük a futárnak.').waitFor();
+  assert.equal(await page.evaluate(()=>uploads.length),1);
+  assert.equal(await page.evaluate(()=>uploads[0].invoice_number),'2026-23');
+  assert.equal(await page.evaluate(()=>uploads[0].template_id),undefined);
+ }finally{await browser.close();}
+});
