@@ -3224,11 +3224,29 @@ async function courier360Profile(request, env, user) {
   const courierId = key(new URL(request.url).searchParams.get('courier'));
   if (!/^\d{1,12}$/.test(courierId)) return jsonResponse({error: 'Érvényes futárazonosító szükséges.'}, 400);
   const [profile] = await supabaseFetch(env, PUBLIC_SCHEMA, 'courier_master', {
-    select: 'courier_id,courier_name,phone_number,email,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at,employment_type,vat_status',
+    select: 'courier_id,courier_name,phone_number,email,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at,employment_type,vat_status,work_start_date',
     courier_id: `eq.${courierId}`, limit: 1,
   });
   if (!profile) return jsonResponse({error: 'Ehhez a futárhoz nincs rögzített adatlap.'}, 404);
   return jsonResponse({profile,canUploadPortrait:canUploadCourierPortrait(user),canEditTaxStatus:['admin','superadmin'].includes(String(user.role||'').toLowerCase())});
+}
+
+async function courier360SaveWorkStart(env,user,body) {
+  const id=String(body?.courier||''),value=String(body?.workStartDate||''),expected=body?.expectedWorkStartDate??null;
+  if(!/^\d{1,12}$/.test(id)||!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value+'T00:00:00Z'))||new Date(value+'T00:00:00Z').toISOString().slice(0,10)!==value||!(expected===null||typeof expected==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(expected)))return jsonResponse({error:'Adj meg érvényes munkakezdési dátumot.'},400);
+  const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
+  const [old]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+id,select:'courier_id,work_start_date',limit:1});
+  if(!old)return jsonResponse({error:'A futár adatlapja nem található.'},404);
+  if((old.work_start_date||null)!==expected)return jsonResponse({error:'A munkakezdés időközben változott. Töltsd újra az adatlapot.'},409);
+  if(old.work_start_date===value)return jsonResponse({ok:true,workStartDate:value,auditSaved:true});
+  const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_master');target.searchParams.set('courier_id','eq.'+id);target.searchParams.set('work_start_date',old.work_start_date?'eq.'+old.work_start_date:'is.null');
+  const headers={apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-profile':PUBLIC_SCHEMA,'accept-profile':PUBLIC_SCHEMA,'content-type':'application/json',prefer:'return=representation'};
+  const now=new Date().toISOString(),saved=await fetch(target,{method:'PATCH',headers,body:JSON.stringify({work_start_date:value,updated_at:now})});
+  if(!saved.ok)return jsonResponse({error:'A munkakezdés mentése nem sikerült.'},503);
+  if(!(await saved.json()).length)return jsonResponse({error:'A munkakezdés időközben változott. Töltsd újra az adatlapot.'},409);
+  let auditSaved=false;
+  try{const audit=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_profile_change_log',{method:'POST',headers:{...headers,'content-profile':SETTLEMENT_SCHEMA,'accept-profile':SETTLEMENT_SCHEMA,prefer:'return=minimal'},body:JSON.stringify({courier_id:id,changed_fields:{work_start_date:{old:old.work_start_date||'',new:value}},changed_by:user.username,created_at:now})});auditSaved=audit.ok;}catch{}
+  return jsonResponse({ok:true,workStartDate:value,auditSaved});
 }
 
 async function courier360Portrait(request,env,user) {
@@ -5728,6 +5746,7 @@ async function hubFetch(request, env, executionContext) {
       if(request.method==='POST'){
         if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
         const body=await request.json().catch(()=>null),id=String(body?.courier||''),classification=body?.classification,month=body?.month,effective=body?.effectiveFrom;
+        if(body?.action==='work_start_date'){try{return await courier360SaveWorkStart(env,access.user,body)}catch{return jsonResponse({error:'A munkakezdés mentése most nem érhető el.'},503)}}
         if(body?.action==='billing_profile'){
           if(!/^\d{1,12}$/.test(id)||!body.fields||typeof body.fields!=='object')return jsonResponse({error:'Érvénytelen adatlap.'},400);
           const names=['company_name','company_address','tax_number','billing_email'];

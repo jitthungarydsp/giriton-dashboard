@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v336";
+const APP_VERSION = "v337";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -653,6 +653,7 @@ function showSection(section) {
   $("#nav-gate").classList.toggle("active", section === "gate");
   if (section === "gate") window.JittGate.mount($("#gate-content"), { api });
   if (section === "quality-complaints" && !["admin", "superadmin"].includes(String(state.user?.role || "").toLowerCase())) return;
+  const previousSection = state.section;
   state.section = section;
   $("#complaint-assignments-content")?.classList.toggle("hidden", section !== "complaint-assignments");
   $("#nav-complaint-assignments")?.classList.toggle("active", section === "complaint-assignments");
@@ -714,7 +715,7 @@ function showSection(section) {
   $("#nav-settlement-dashboard").classList.toggle("active", section === "settlement-dashboard");
   $("#nav-settlement-import-config").classList.toggle("active", section === "settlement-import-config");
 
-  if (section === "settlement" && !state.workflow) loadWorkflow();
+  if (section === "settlement" && (!state.workflow || previousSection !== section)) loadWorkflow();
   if (section === "complaint-assignments") window.JittComplaintAssignments?.mount($("#complaint-assignments-content"));
   if (section === "settlement-dashboard") loadSettlementDashboard();
   if (section === "settlement-import-config") renderSettlementImportConfig();
@@ -12841,13 +12842,6 @@ $("#workflow-refresh").addEventListener("click", () => {
   loadWorkflow();
 });
 
-setInterval(() => {
-  if (!state.user) return;
-  if (!["settlement", "documents"].includes(state.section)) return;
-  if (document.hidden) return;
-  withSilentLoading(() => loadWorkflow({ background: true })).catch(() => {});
-}, 2 * 60 * 1000);
-
 $("#statistics-month").addEventListener("change", (event) => {
   state.statisticsMonth = event.target.value || new Date().toISOString().slice(0, 7);
   state.statisticsDay = "";
@@ -13811,7 +13805,8 @@ $("#route-details-month")?.addEventListener("change", () => {
 });
 
 setInterval(() => {
-  if (document.hidden) return;
+  // Interactive settlement and document views must not be redrawn by a timer.
+  if (document.hidden || ["settlement", "documents", "workflow"].includes(state.section)) return;
   withSilentLoading(() => currentSectionRefresh()).catch(() => {});
 }, 5 * 60 * 1000);
 
@@ -13885,8 +13880,3 @@ async function start() {
 }
 
 if (!window.PWA_ACCOUNT_SETUP) start();
-
-document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden&&state.user&&['settlement','documents'].includes(state.section))
-    withSilentLoading(()=>loadWorkflow({background:true})).catch(()=>{});
-});

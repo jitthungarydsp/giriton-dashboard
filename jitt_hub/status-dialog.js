@@ -227,6 +227,7 @@ document.addEventListener('click',event=>{
       const fields=[['company_name','Vállalkozás neve'],['company_address','Vállalkozás címe'],['tax_number','Adószám'],['billing_email','Számlázási e-mail']];
       container.innerHTML=`<form data-invoice-dialog-profile-form data-expected="${esc(profile.billing_data_updated_at||'')}">${fields.map(([name,label])=>`<label>${label}<input name="${name}" maxlength="300" value="${esc(profile[name]||'')}" ${canEditTaxStatus?'':'disabled'}></label>`).join('')}${canEditTaxStatus?'<button class="c360-button" type="submit">Adatok mentése</button> <button class="c360-button" type="button" data-profile-tax-check>Adószám ellenőrzése Billingóval</button>':''}<p role="status"></p><p data-profile-tax-result role="status"></p></form>`;
       container.querySelector('form').dataset.savedTax=String(profile.tax_number||'').trim();
+      container.insertAdjacentHTML('beforeend',`<form data-invoice-dialog-work-start data-expected="${esc(profile.work_start_date||'')}"><h4>Munkakezdés</h4><label>Munkakezdés dátuma<input type="date" name="workStartDate" value="${esc(profile.work_start_date||'')}" ${canEditTaxStatus?'required':'disabled'}></label>${canEditTaxStatus?'<button class="c360-button" type="submit">Munkakezdés mentése</button>':''}<p role="status">A dátum a lojalitási bónusz számításához szükséges.</p></form>`);
     }).catch(error=>{container.textContent=error.message;});return;
   }
   const statusTab=event.target.closest('[data-status-tab],[data-status-open]');
@@ -316,11 +317,14 @@ document.addEventListener('submit',async event=>{
   }catch(error){if(sequence===statusDialogSequence){message.textContent=error.message;submit.disabled=false;}}
 });
 document.addEventListener('submit',async event=>{
-  const form=event.target.closest('[data-invoice-dialog-decision],[data-invoice-dialog-profile-form]');if(!form)return;
+  const form=event.target.closest('[data-invoice-dialog-decision],[data-invoice-dialog-profile-form],[data-invoice-dialog-work-start]');if(!form)return;
   event.preventDefault();const p=statusDialogPayload;if(!p||!form.reportValidity())return;
   const button=event.submitter,status=form.querySelector('[role=status]')||document.querySelector('[data-invoice-dialog-result]');if(button)button.disabled=true;
   try{
-    if(form.matches('[data-invoice-dialog-profile-form]')){
+    if(form.matches('[data-invoice-dialog-work-start]')){
+      const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'work_start_date',courier:p.courier.id,workStartDate:form.elements.workStartDate.value,expectedWorkStartDate:form.dataset.expected||null})});
+      form.dataset.expected=result.workStartDate;status.textContent=result.auditSaved?'Munkakezdés mentve. Számold újra az elszámolást.':'Munkakezdés mentve, de a változási napló nem menthető. Számold újra az elszámolást.';
+    }else if(form.matches('[data-invoice-dialog-profile-form]')){
       const fields=Object.fromEntries(['company_name','company_address','tax_number','billing_email'].map(k=>[k,form.elements[k].value]));
       const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'billing_profile',courier:p.courier.id,fields,expectedUpdatedAt:form.dataset.expected||null})});form.dataset.expected=result.updatedAt;form.dataset.savedTax=fields.tax_number.trim();form.querySelector('[data-profile-tax-result]').textContent='';document.dispatchEvent(new CustomEvent('hub-tax-check-updated',{detail:{courier:String(p.courier.id),taxNumber:fields.tax_number.trim()}}));status.textContent=result.auditSaved?'Az adatlap mentve.':'Az adatlap mentve, de a naplózás nem sikerült.';
     }else{

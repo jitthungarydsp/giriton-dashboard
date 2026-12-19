@@ -634,7 +634,7 @@ function c360Header(loading = false, profile = false) {
 }
 
 const c360ProfileGroups = [
-  ['Futár adatai', [['Futár ID', 'courier_id'], ['Futár neve', 'courier_name'], ['E-mail', 'email'], ['Telefonszám', 'phone_number'], ['Preferált raktár', 'warehouse_name']]],
+  ['Futár adatai', [['Futár ID', 'courier_id'], ['Futár neve', 'courier_name'], ['E-mail', 'email'], ['Telefonszám', 'phone_number'], ['Preferált raktár', 'warehouse_name'], ['Munkakezdés', 'work_start_date']]],
   ['Számlázási adatok', [['Vállalkozás neve', 'company_name'], ['Vállalkozás székhelye', 'company_address'], ['Adószám', 'tax_number'], ['Bankszámlaszám', 'bank_account_number'], ['Számlázási e-mail', 'billing_email']]],
 ];
 let c360ProfileSequence = 0;
@@ -769,6 +769,15 @@ async function openCourierProfile() {
       event.preventDefault();
       c360UploadPortrait(upload,courier.id,dialog);
     });
+    if(canEditTaxStatus){
+      const workForm=document.createElement('form');
+      workForm.innerHTML=`<h3>Munkakezdés javítása</h3><label>Munkakezdés dátuma <input type="date" name="workStartDate" value="${esc(profile.work_start_date||'')}" required></label> <button class="c360-button" type="submit">Munkakezdés mentése</button><p role="status">A dátum a lojalitási bónusz számításához szükséges.</p>`;
+      body.append(workForm);
+      workForm.onsubmit=async event=>{event.preventDefault();const button=workForm.querySelector('button'),status=workForm.querySelector('[role=status]');button.disabled=true;try{
+        const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'work_start_date',courier:courier.id,workStartDate:workForm.elements.workStartDate.value,expectedWorkStartDate:profile.work_start_date||null})});
+        profile.work_start_date=result.workStartDate;status.textContent=result.auditSaved?'Munkakezdés mentve. Számold újra az elszámolást.':'Munkakezdés mentve, de a változási napló nem menthető. Számold újra az elszámolást.';
+      }catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
+    }
     if(canEditTaxStatus){
       const form=document.createElement('form');
       form.innerHTML=`<h3>Számlázási adatok javítása</h3>${[['company_name','Vállalkozás neve'],['company_address','Vállalkozás címe'],['tax_number','Adószám'],['billing_email','Számlázási e-mail']].map(([name,label])=>`<label>${label}<input name="${name}" maxlength="300" value="${esc(profile[name]||'')}"></label>`).join('')}<button class="c360-button" type="submit">Számlázási adatok mentése</button><p role="status"></p>`;
