@@ -13,7 +13,8 @@ export function buildExpenseInvoice({courierId,month,type,amount,priceType,vat,p
 
 // Compute invoice lines from a saved template and saved finance snapshot, never
 // from prices supplied by the browser. Missing values are not treated as zero.
-export function buildTemplateInvoice({courierId,month,template,snapshot,partnerId,blockId,fulfillmentDate,dueDate,paymentMethod,vatByLine,priceType='net'}) {
+export function buildTemplateInvoice({courierId,month,template,snapshot,partnerId,blockId,fulfillmentDate,dueDate,paymentMethod,vatByLine}) {
+  const priceType='gross';
   if (!template || !Array.isArray(template.lines) || !template.lines.length || !Array.isArray(snapshot?.items)) throw new Error('Mentett sablon és pénzügyi elszámolás szükséges.');
   if (!['wire_transfer','cash','bankcard'].includes(paymentMethod)) throw new Error('Érvénytelen fizetési mód.');
   if (!['gross','net'].includes(priceType)) throw new Error('Az összeg típusa hiányzik.');

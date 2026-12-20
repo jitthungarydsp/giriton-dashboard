@@ -5055,7 +5055,7 @@ async function hubFetch(request, env, executionContext) {
         const [templates,snapshots]=await Promise.all([supabaseFetch(source,PUBLIC_SCHEMA,'hub_invoice_template',{id:'eq.'+templateId,select:'id,name,lines',limit:1}),loadLatestFinanceSnapshots(source,month+'-01',courier)]);
         if(!templates[0]||!snapshots[0]||snapshots[0].id!==snapshotId)return jsonResponse({error:'A sablon vagy a mentett elszámolás megváltozott; frissítsd az előnézetet.'},409);
         const {buildTemplateInvoice}=await import('./hub-billingo-expense.mjs');
-        const document=buildTemplateInvoice({courierId:courier,month,template:templates[0],snapshot:snapshots[0],partnerId,blockId,fulfillmentDate:String(data.fulfillmentDate||''),dueDate:String(data.dueDate||''),paymentMethod:String(data.paymentMethod||''),vatByLine:data.vatByLine,priceType:'net'});
+        const document=buildTemplateInvoice({courierId:courier,month,template:templates[0],snapshot:snapshots[0],partnerId,blockId,fulfillmentDate:String(data.fulfillmentDate||''),dueDate:String(data.dueDate||''),paymentMethod:String(data.paymentMethod||''),vatByLine:data.vatByLine});
         const {issueTemplateInvoice,createBillingoAdapters}=await import('./hub-billingo-issue.mjs');
         const adapters=createBillingoAdapters({base:cleanEnv(env.SUPABASE_URL),service:cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY),apiKey,actor:String(access.user.username||'Hub').slice(0,100)});
         const result=await issueTemplateInvoice({...adapters,key:{courier,month,templateId},document,context:{snapshotId,invoiceType:data.invoiceType==='device'?'device':'expense'}});

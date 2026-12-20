@@ -15,7 +15,12 @@ test('Payment panel loads a template, displays net and VAT, and keeps PDF upload
     await page.locator('[data-pit-id="a"]').click();
     await page.locator('[data-pit-vat-line="0"]').selectOption('27%');
     const preview=await page.locator('[data-pit-vat-preview="0"]').innerText();
-    assert.match(preview,/26\s*600/);assert.match(preview,/7\s*182/);assert.match(preview,/33\s*782/);
+    assert.match(preview,/Nettó:\s*20\s*945/);assert.match(preview,/ÁFA:\s*5\s*655/);assert.match(preview,/Bruttó:\s*26\s*600/);
+    for (const [rate,net,vat] of [['18%','22 542','4 058'],['5%','25 333','1 267'],['0%','26 600','0']]) {
+      await page.locator('[data-pit-vat-line="0"]').selectOption(rate);
+      const text=(await page.locator('[data-pit-vat-preview="0"]').innerText()).replace(/\s+/g,'');
+      assert.ok(text.includes('Nettó:'+net.replaceAll(' ','')),text);assert.ok(text.includes('ÁFA:'+vat.replaceAll(' ','')+'Ft'),text);assert.ok(text.includes('Bruttó:26600Ft'),text);
+    }
     await page.locator('[data-pit-vat-line="0"]').selectOption('ÁKK');
     const atkPreview=await page.locator('[data-pit-vat-preview="0"]').innerText();
     assert.match(atkPreview,/ÁFA:\s*0\s*Ft/);assert.match(atkPreview,/Bruttó:\s*26\s*600/);
