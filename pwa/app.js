@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v337";
+const APP_VERSION = "v338";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -1691,17 +1691,18 @@ function renderCourierQualityComplaintCards(payload = {}) {
   const explanations = { open: "Megkaptuk a reklamációdat, feldolgozásra vár.", forwarded: "A reklamációdat továbbítottuk a Kifli felé. Válaszra várunk.", closed: "Az ügyet lezártuk. Az alábbi válaszban találod az eredményt." };
   return `<section class="courier-complaints">${header}${payload.partnerDecisionsAvailable === false ? '<p class="notice error">A Kifli-válaszok most nem érhetők el. Az Állapot frissítése gombbal újrapróbálhatod.</p>' : ''}<div class="courier-complaint-list">${payload.qualityComplaints.map(item => {
     const decision = qualityPartnerDecision(item);
-    const status = decision ? decision.status : ["open", "forwarded", "closed"].includes(item.status) ? item.status : "unknown";
+    const manualDecision = qualityManualDecision(item);
+    const status = manualDecision ? manualDecision.status : decision ? decision.status : ["open", "forwarded", "closed"].includes(item.status) ? item.status : "unknown";
     return `<article class="courier-complaint-card">
-      <div class="courier-complaint-top"><h4>${escapeHtml(labels[item.topic] || "Reklamáció")}</h4><span class="courier-complaint-badge ${status}">${escapeHtml(qualityComplaintDisplayStatus(item))}</span></div>
+      <div class="courier-complaint-top"><h4>${escapeHtml(labels[item.topic] || "Reklamáció")}</h4><span class="courier-complaint-badge ${status}">${escapeHtml(manualDecision ? manualDecision.label : qualityComplaintDisplayStatus(item))}</span></div>
       ${(item.affected_items || []).find(row => row.category) ? `<p class="muted">Kategória: ${escapeHtml(item.affected_items.find(row => row.category).category)}</p>` : ""}
-      <p class="courier-complaint-description">${escapeHtml(decision ? 'Megérkezett a Kifli elbírálása. Az eredményt és az indoklást alább látod.' : explanations[status] || "Az ügy állapota frissítésre vár.")}</p>
+      <p class="courier-complaint-description">${escapeHtml(manualDecision ? explanations.closed : decision ? 'Megérkezett a Kifli elbírálása. Az eredményt és az indoklást alább látod.' : explanations[status] || "Az ügy állapota frissítésre vár.")}</p>
       ${renderQualityPartnerDecision(item)}
       ${item.partnerDecisionWarning ? `<p class="notice error">${escapeHtml(item.partnerDecisionWarning)}</p>` : ''}
       <div class="courier-complaint-dates"><span>Beküldve <strong>${escapeHtml(shortDateTime(item.created_at))}</strong></span>${item.forwarded_at ? `<span>Továbbítva <strong>${escapeHtml(shortDateTime(item.forwarded_at))}</strong></span>` : ""}${item.closed_at ? `<span>Lezárva <strong>${escapeHtml(shortDateTime(item.closed_at))}</strong></span>` : ""}</div>
-      ${item.admin_response && !decision ? `<div class="courier-complaint-response"><strong>Válasz a reklamációdra</strong>${item.responded_at ? `<small>${escapeHtml(shortDateTime(item.responded_at))}</small>` : ""}<p class="complaint-text">${escapeHtml(item.admin_response)}</p></div>` : ""}
+      ${item.admin_response && (!decision || manualDecision) ? `<div class="courier-complaint-response"><strong>${manualDecision ? `Ügy lezárva: ${escapeHtml(manualDecision.label)}` : 'Válasz a reklamációdra'}</strong>${item.responded_at ? `<small>${escapeHtml(shortDateTime(item.responded_at))}</small>` : ""}<p class="complaint-text">${escapeHtml(manualDecision ? manualDecision.message : item.admin_response)}</p></div>` : ""}
       <details><summary>Beküldött reklamáció és érintett műszakok</summary><p class="complaint-text">${escapeHtml(item.message)}</p>
-      ${item.admin_response && decision ? `<p class="complaint-text"><strong>Korábbi adminválasz:</strong> ${escapeHtml(item.admin_response)}</p>` : ''}
+      ${item.admin_response && decision && !manualDecision ? `<p class="complaint-text"><strong>Korábbi adminválasz:</strong> ${escapeHtml(item.admin_response)}</p>` : ''}
       ${(item.affected_items || []).map(row => `<p class="courier-complaint-item">${escapeHtml(row.date)} · ${escapeHtml(row.label)}${row.routeId ? ` · Route ID: ${escapeHtml(row.routeId)}` : ''}</p>`).join("")}
       ${(item.attachments || []).map((photo, index) => `<a class="courier-complaint-photo" href="/api/quality/complaints/${encodeURIComponent(item.id)}/photos/${encodeURIComponent(photo.sha256)}" target="_blank" rel="noopener">Csatolt kép ${index + 1}</a>`).join("")}
       ${(item.history || []).filter(event => event.message).map(event => `<p class="complaint-text">${escapeHtml(shortDateTime(event.at))} · ${escapeHtml(event.message)}</p>`).join("")}</details>
@@ -1847,6 +1848,12 @@ function renderComplaintShiftDetails(item) {
 
 function qualityComplaintStatus(value) {
   return ({ open: "Nyitott", forwarded: "Továbbított", closed: "Lezárt" })[value] || value;
+}
+
+function qualityManualDecision(item) {
+  if (item.status !== 'closed') return null;
+  const match = /^Döntés: (Elfogadott|Elutasított)\n([\s\S]*)$/.exec(item.admin_response || '');
+  return match ? {status: match[1] === 'Elfogadott' ? 'accepted' : 'rejected', label: match[1], message: match[2]} : null;
 }
 
 function qualityPartnerDecision(item) {

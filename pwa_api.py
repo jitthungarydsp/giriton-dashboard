@@ -23797,8 +23797,20 @@ async def hub_quality_complaint_action(request: Request):
             handler = queue_quality_complaint
             arguments = (complaint_id, QualityComplaintApprovalRequest(**data), user)
         elif operation in {"reply", "close"}:
+            message = data.get("message", "")
+            if not isinstance(message, str):
+                raise ValueError
+            if operation == "close":
+                if len(message.strip()) < 5:
+                    raise HTTPException(status_code=422, detail="Legalább 5 karakteres szöveges válasz szükséges.")
+                decision = data.get("decision")
+                if decision not in {"accepted", "rejected"}:
+                    raise HTTPException(status_code=422, detail="Lezáráshoz válaszd ki az elfogadott vagy elutasított eredményt.")
+                message = f"Döntés: { {'accepted': 'Elfogadott', 'rejected': 'Elutasított'}[decision]}\n{message.strip()}"
+                if len(message) > 5000:
+                    raise HTTPException(status_code=422, detail="A válasz túl hosszú.")
             handler = apply_quality_complaint_action
-            arguments = (complaint_id, QualityComplaintActionRequest(action=operation, message=data.get("message", "")), user)
+            arguments = (complaint_id, QualityComplaintActionRequest(action=operation, message=message), user)
         else:
             raise ValueError
     except (ValueError, KeyError, TypeError, AttributeError) as exc:

@@ -7,6 +7,7 @@ const rekiTopics = {lateShift:'Műszakkésés', noShow:'No-show', uncleanedTimeW
 const rekiDelivery = row => (Array.isArray(row.delivery) ? row.delivery[0] : row.delivery)?.state;
 const rekiForwarded = row => Boolean(row.forwarded_at) || row.status === 'forwarded' || rekiDelivery(row) === 'sent';
 const rekiOpen = row => !rekiForwarded(row) && ['open','new','in_review'].includes(row.status);
+const rekiDecision = row => row.status === 'closed' ? ({'Elfogadott':'accepted','Elutasított':'rejected'}[/^Döntés: (Elfogadott|Elutasított)\n/.exec(row.admin_response || '')?.[1]] || '') : '';
 const rekiRoutes = row => [...new Set((row.affected_items || []).map(item=>String(item.routeId || item.route_id || '')).filter(Boolean))];
 const rekiStates = {unrecorded:'Továbbítandó · jelzés', open:'Továbbítandó', review:'Ellenőrzendő', pending:'Küldés folyamatban', forwarded:'Továbbított', closed:'Lezárt', unknown:'Ellenőrzendő'};
 const rekiSignalTopics = {delay:'Túra közbeni késés', bag_missing:'Táskahiány', problem:'Túra közbeni probléma'};
@@ -117,7 +118,7 @@ function renderReki(){
     const dates=[...new Set((row.affected_items||[]).map(item=>item.date).filter(Boolean))];
     const info=row.possiblePriorSubmission?'Korábbi beküldés található erre a futárra, túrára és napra.':state==='review'&&rekiDelivery(row)==='uncertain'?'A beküldés eredménye nem igazolt.':state==='review'&&rekiDelivery(row)==='failed'?'A küldési napló ellenőrzést igényel.':'';
     const action=rekiBucket(row)==='action'&&!!row.message?.trim()&&!String(row.id).startsWith('excel:');
-    return `<tr><td><strong>${esc(name)}</strong><small>#${esc(id)}</small></td><td>${esc(rekiTopic(row))}</td><td>${esc(dates.join(', ')||'—')}<small>${routes.length?'Túra #'+esc(routes.join(', #')):''}</small></td><td><span class="reki-state" data-state="${esc(state)}">${esc(rekiStates[state])}</span>${info?`<small>${esc(info)}</small>`:''}</td><td><div class="reki-row-actions"><button type="button" class="c360-button" data-reki-case="${esc(row.id)}">Részletek</button>${action?`<button type="button" class="c360-button reki-form-button" data-reki-form="${esc(row.id)}">Űrlap</button>`:''}</div></td></tr>`;
+    return `<tr><td><strong>${esc(name)}</strong><small>#${esc(id)}</small></td><td>${esc(rekiTopic(row))}</td><td>${esc(dates.join(', ')||'—')}<small>${routes.length?'Túra #'+esc(routes.join(', #')):''}</small></td><td><span class="reki-state" data-state="${esc(state)}">${esc(rekiDecision(row)==='accepted'?'Elfogadott':rekiDecision(row)==='rejected'?'Elutasított':rekiStates[state])}</span>${info?`<small>${esc(info)}</small>`:''}</td><td><div class="reki-row-actions"><button type="button" class="c360-button" data-reki-case="${esc(row.id)}">Részletek</button>${action?`<button type="button" class="c360-button reki-form-button" data-reki-form="${esc(row.id)}">Űrlap</button>`:''}</div></td></tr>`;
   }).join('')}</tbody></table></div>`:'<div class="empty">Nincs találat a kiválasztott hónapban ezekkel a szűrőkkel.</div>';
   $('#reki-list').onclick=event=>{
     const button=event.target.closest('[data-reki-case],[data-reki-form]');if(!button)return;
@@ -204,13 +205,14 @@ function renderRekiCase(row, refresh){
   root.innerHTML=`<h3>${esc(rekiTopic(row))}</h3>
     <p>${esc([...dates,...rekiRoutes(row).map(route=>'Route ID '+route)].join(' · '))}</p>
     ${row.message?`<h4>${row.textSource==='hub'?'Validált Hub-eset szövege':row.textSource==='courier'||rekiStandalone(row)?'A futár szövege':'Reklamáció szövege'}</h4><p class="reki-message">${esc(row.message)}</p>`:''}
-    <p>${rekiStates[state]}</p>${row.possiblePriorSubmission?'<p class="notice">Ehhez a futárhoz, túrához és naphoz található korábbi beküldés. Ellenőrizd az egyezést, mielőtt újra továbbítanád.</p>':''}
+    <p>${esc(rekiDecision(row)==='accepted'?'Lezárt · Elfogadott':rekiDecision(row)==='rejected'?'Lezárt · Elutasított':rekiStates[state])}</p>${row.possiblePriorSubmission?'<p class="notice">Ehhez a futárhoz, túrához és naphoz található korábbi beküldés. Ellenőrizd az egyezést, mielőtt újra továbbítanád.</p>':''}
     <dl><dt>Beküldve</dt><dd>${c360Date(row.created_at)}</dd><dt>Továbbítva</dt><dd>${c360Date(row.forwarded_at)}</dd><dt>Válasz érkezett</dt><dd>${c360Date(row.responded_at)}</dd><dt>Beküldéstől továbbításig</dt><dd>${rekiDuration(row.created_at,row.forwarded_at)}</dd><dt>Továbbítástól válaszig</dt><dd>${rekiDuration(row.forwarded_at,row.responded_at)}</dd></dl>
     ${row.admin_response?`<h4>Rögzített válasz</h4><p class="reki-message">${esc(row.admin_response)}</p>`:''}
     ${String(row.id).startsWith('excel:')?`<p>Excelből továbbítva · ${esc(row.source_filename||'')}${row.source_row?' · '+esc(row.source_row)+'. sor':''}</p>`:''}
     ${canRecord?`<button type="button" class="c360-button" data-reki-action="record">Reklamáció megnyitása kezelésre</button>`:''}
     ${recorded&&['open','forwarded'].includes(state)?`<form class="reki-management">
-      <label>Válasz a futárnak<textarea name="message" minlength="5" maxlength="5000" rows="3" required></textarea></label>
+      <label>Válasz a futárnak<textarea name="message" minlength="5" maxlength="4979" rows="3" required></textarea></label>
+      <label>Lezárás eredménye<select name="decision"><option value="">Válassz eredményt a lezáráshoz</option><option value="accepted">Elfogadott</option><option value="rejected">Elutasított</option></select></label>
       <div class="daily-task-actions">
         <button class="c360-button" name="operation" value="reply">Válasz mentése</button>
         <button class="c360-button" name="operation" value="close">Válasz és lezárás</button>
@@ -268,7 +270,9 @@ function renderRekiCase(row, refresh){
     const operation=event.submitter?.value||'reply';
     const message=new FormData(event.currentTarget).get('message').trim();
     if(message.length<5){status.textContent='Legalább 5 karakteres válasz szükséges.';return;}
-    run(operation,{message},result=>showSaved(withSaved(result.item),operation==='close'?'A reklamáció lezárva.':'A válasz mentve.'));
+    const decision=event.currentTarget.elements.decision.value;
+    if(operation==='close'&&!['accepted','rejected'].includes(decision)){status.textContent='Lezáráshoz válaszd ki, hogy elfogadott vagy elutasított az ügy.';return;}
+    run(operation,{message,...(operation==='close'?{decision}:{})},result=>showSaved(withSaved(result.item),operation==='close'?'A reklamáció lezárva.':'A válasz mentve.'));
   });
   root.querySelector('[data-reki-action="draft"]')?.addEventListener('click',()=>run('draft',{},({formPayload,deliveryState,categories})=>{
     if(['queued','processing','prepared','uncertain','sent'].includes(deliveryState)){

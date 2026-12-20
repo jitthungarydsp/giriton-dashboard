@@ -1,0 +1,11 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const ctx={document:{addEventListener(){}},console};vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('jitt_hub/reki.js','utf8')+'\nglobalThis.rekiDecision=rekiDecision;',ctx);
+assert.equal(ctx.rekiDecision({status:'closed',admin_response:'Döntés: Elfogadott\nA választ elfogadtuk.'}),'accepted');
+assert.equal(ctx.rekiDecision({status:'closed',admin_response:'Döntés: Elutasított\nA választ elutasítottuk.'}),'rejected');
+assert.equal(ctx.rekiDecision({status:'forwarded',admin_response:'Döntés: Elfogadott\nVálasz'}),'');
+assert.equal(ctx.rekiDecision({status:'closed',admin_response:'Régi válasz'}),'');
+const app=fs.readFileSync('pwa/app.js','utf8');const f=app.slice(app.indexOf('function qualityManualDecision('),app.indexOf('function qualityPartnerDecision('));vm.runInContext(f,ctx);
+assert.equal(ctx.qualityManualDecision({status:'closed',admin_response:'Döntés: Elutasított\nIndoklás'}).message,'Indoklás');
+assert.equal(ctx.qualityManualDecision({status:'open',admin_response:'Döntés: Elutasított\nIndoklás'}),null);
+console.log('Hub and PWA decision rendering verified');
