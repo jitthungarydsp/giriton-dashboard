@@ -26,5 +26,11 @@ test('MűszakPro details resolve member, date and shift without attributing anot
   {action_type:'TÖRLÉS',email,work_date:'2026-12-22',shift_text:'BUD1_08:00'}
  ];
  const selected=selectMuszakproEvents(rows,[email],date);assert.equal(selected.length,2);
- const shift=buildShiftHistory({changes:selected}).shifts[0];assert.equal(shift.time,'08:00');assert.equal(shift.events.length,2);assert.equal(shift.events[0].at.value,'2026-12-19T10:14:35');assert.equal(shift.events[1].at.value,'2026-12-20T08:00:00Z');
+ const shift=buildShiftHistory({changes:selected}).shifts[0];assert.equal(shift.time,'08:00');assert.equal(shift.events.length,2);assert.equal(shift.events.find(e=>e.label==='MűszakPro: FOGLALÁS (BOX)').at.value,'2026-12-19T10:14:35');assert.equal(shift.events.find(e=>e.label==='MűszakPro: TÖRLÉS').at,null);
+});
+
+test('booking recorder and log actor are labelled without treating ingestion as event time',()=>{
+ const result=buildShiftHistory({bookings:[{warehouse:'BUD2',shift_text:'BUD2_08:30',timestamp_text:'2026.12.18. 11:10:00',admin_recorder:'Munkatárs'}],changes:[{warehouse:'BUD2',shift_text:'BUD2_08:30',action_type:'MÓDOSÍTÁS',actor_email:'admin@example.hu',details_text:'változás'}]});
+ assert.match(result.shifts[0].events.find(e=>e.source==='MűszakPro').detail,/Rögzítette: Munkatárs/);
+ const change=result.shifts[0].events.find(e=>e.source==='MűszakPro napló');assert.equal(change.at,null);assert.match(change.detail,/Indította: admin@example.hu/);
 });

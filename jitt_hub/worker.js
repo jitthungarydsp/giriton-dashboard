@@ -2560,7 +2560,7 @@ async function courier360ShiftHistory(env,courierId,date,email) {
   const dateTerms=`work_date.eq.${date},details_text.ilike.*${date}*,details_text.ilike.*BOX_BUD1_${date.replaceAll('-','')}*,details_text.ilike.*BOX_BUD2_${date.replaceAll('-','')}*`;
   const identityTerms=emails.flatMap(e=>[`email.eq.${e}`,`actor_email.eq.${e}`,`details_text.ilike.*${e}*`]).join(',');
   const [bookings,eventRows,deletions,hub,giriton,logs,failures]=await Promise.all([
-    safe('MűszakPro foglalások','muszakpro','bookings',{work_date,...bookingFilter,select:'id,work_date,warehouse,shift_text,status,timestamp_text,cancelled_at',order:'id.asc'}),
+    safe('MűszakPro foglalások','muszakpro','bookings',{work_date,...bookingFilter,select:'id,work_date,warehouse,shift_text,status,timestamp_text,admin_recorder,cancelled_at,cancelled_by',order:'id.asc'}),
     emails.length?safe('MűszakPro események','muszakpro','events',{and:`(or(${dateTerms}),or(${identityTerms}))`,select:'id,booking_code,action_type,timestamp_text,created_at,work_date,email,actor_email,shift_text,warehouse,details_text',order:'id.asc'}):(availability['MűszakPro események']=false,[]),
     safe('Törlési kérelmek',PUBLIC_SCHEMA,'external_shift_deletion_requests',{work_date,...deletionFilter,select:'id,warehouse,shift_text,shift_start,requested_at_text,deletion_status,message,processed_at',order:'id.asc'}),
     safe('Hub foglalások',PUBLIC_SCHEMA,'courier_hub_shift_bookings_raw',{work_date,courier_id:'eq.'+courierId,select:'id,warehouse_code,shift_text,slot_from,status,active,first_seen_at,last_seen_at,deleted_at',order:'id.asc'}),
