@@ -1878,7 +1878,7 @@ function monthlyLoyaltyResult(period, profile, booking, nextCompletedRoutes, rou
   if(!normal)return {amount:0,status:'Nincs jogosult kör',count:0};
   if(nextCompletedRoutes===0)return {amount:0,status:'Nincs teljesített túra a következő hónapban'};
   if(nextCompletedRoutes==null)return {amount:null,status:'Hiányzik a következő havi túraadat'};
-  if(!booking)return {amount:null,status:'Hiányzik a havi előfoglalás'};
+  if(!booking)return {amount:0,status:'Hiányzik a havi előfoglalás – 0 Ft lojalitási bónusz'};
   if(!Number.isInteger(booking.advance_bookings)||booking.advance_bookings<0)return {amount:null,status:'Hibás előfoglalás'};
   if(!profile||!/^\d{4}-\d{2}-\d{2}$/.test(profile.work_start_date||''))
     return {amount:null,status:'Hiányzik a jogviszony vagy a munkakezdés'};
