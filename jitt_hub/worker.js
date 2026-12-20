@@ -2545,6 +2545,30 @@ async function courier360HourlyRate(env, courierId, periodStart) {
   return {available:true,seconds,days,incomplete,amountHuf:Number(amount),hourlyHuf:Math.round(Number(amount)*3600/seconds),snapshotAt:snapshot.created_at};
 }
 
+async function courier360ShiftHistory(env,courierId,date,email) {
+  const {buildShiftHistory}=await import('./courier360-shift-history.mjs');
+  const source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+  const validEmail=value=>/^[a-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value);
+  const identities=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_hub_courier_identity_raw',{courier_id:'eq.'+courierId,dsp_id:'eq.8',select:'email',limit:100}).catch(()=>[]);
+  const emails=[...new Set([email,...identities.map(row=>row.email)].map(value=>key(value).toLowerCase()).filter(validEmail))];
+  const emailFilter=emails.length?`email.in.(${emails.join(',')})`:'';
+  const availability={};
+  const safe=async(name,schema,table,params)=>{try{const rows=await supabaseFetch(source,schema,table,{...params,limit:500});availability[name]=rows.length<500;return rows}catch{availability[name]=false;return []}};
+  const work_date='eq.'+date;
+  const bookingFilter=emailFilter?{or:`(courier_id.eq.${courierId},${emailFilter})`}:{courier_id:'eq.'+courierId};
+  const deletionFilter=emailFilter?{or:`(hub_courier_id.eq.${courierId},${emailFilter})`}:{hub_courier_id:'eq.'+courierId};
+  const [bookings,changes,deletions,hub,giriton,logs,failures]=await Promise.all([
+    safe('MűszakPro foglalások',PUBLIC_SCHEMA,'raw_muszakpro_bookings',{work_date,...bookingFilter,select:'id,work_date,warehouse,shift_text,status,timestamp_text,cancelled_at',order:'id.asc'}),
+    emails.length?safe('MűszakPro események','muszakpro','events',{work_date,email:`in.(${emails.join(',')})`,select:'id,action_type,timestamp_text,shift_text,warehouse,details_text',order:'id.asc'}):(availability['MűszakPro események']=false,[]),
+    safe('Törlési kérelmek',PUBLIC_SCHEMA,'external_shift_deletion_requests',{work_date,...deletionFilter,select:'id,warehouse,shift_text,shift_start,requested_at_text,deletion_status,message,processed_at',order:'id.asc'}),
+    safe('Hub foglalások',PUBLIC_SCHEMA,'courier_hub_shift_bookings_raw',{work_date,courier_id:'eq.'+courierId,select:'id,warehouse_code,shift_text,slot_from,status,active,first_seen_at,last_seen_at,deleted_at',order:'id.asc'}),
+    safe('Giriton beosztás',PUBLIC_SCHEMA,'giriton_shifts_raw',{work_date,courier_id:'eq.'+courierId,select:'warehouse,start_time,status,fetched_at',order:'start_time.asc'}),
+    safe('Foglalási napló',PUBLIC_SCHEMA,'ops_giriton_auto_booking_log',{work_date,courier_id:'eq.'+courierId,select:'id,warehouse,shift_text,shift_start,status,message,created_at,response_json',order:'created_at.asc,id.asc'}),
+    safe('Hub sikertelen foglalások',PUBLIC_SCHEMA,'hub_autobooking_failures',{work_date,courier_id:'eq.'+courierId,select:'id,warehouse,muszakpro_shift_start,hub_slot_from,reason,run_at,last_seen_at',order:'last_seen_at.asc,id.asc'}),
+  ]);
+  return buildShiftHistory({bookings,changes,deletions,hub,giriton,logs,failures,availability});
+}
+
 async function courier360Data(request, env, now = new Date(), canManageQuality = false) {
   const identity=courier360Identity(request);
   const params = new URL(request.url).searchParams;
@@ -2581,7 +2605,7 @@ async function courier360Data(request, env, now = new Date(), canManageQuality =
   const monthlyRoutes=dayOnly ? null : loadCourier360MonthlyRoutes(env,courierId,performancePeriodStart,now).catch(()=>null);
   const adjustments=dayOnly ? null : loadCourier360JittAdjustments(env,courierId,performancePeriodStart).catch(()=>null);
   const [profiles,masters,monitor,detail,map,storedStops,statistics,routeHistory,checkins,allAttendance,bookings,giritonShifts,complaints,documents,states,acceptances,metrics,closures,snapshots,advanceAdditions,dashboardRows,monthlyPerformance,performanceAdjustments,efoAssignments] = await Promise.all([
-    safe('courier_master',PUBLIC_SCHEMA,{...sameId,select:dayOnly?'courier_id,courier_name':'courier_id,courier_name,warehouse_name,company_name,bank_account_number,email,employment_type',order:'courier_id.asc',limit:1}),
+    safe('courier_master',PUBLIC_SCHEMA,{...sameId,select:dayOnly?'courier_id,courier_name,email':'courier_id,courier_name,warehouse_name,company_name,bank_account_number,email,employment_type',order:'courier_id.asc',limit:1}),
     safe('courier_hub_master',PUBLIC_SCHEMA,{...sameId,select:'courier_id,courier_name,user_number,giriton_person_id,warehouse_code,vehicle_registration_number,fetched_at',order:'fetched_at.desc',limit:4}),
     safe('courier_hub_live_monitoring_courier_snapshot_latest',PUBLIC_SCHEMA,{...sameId,select:'courier_id,route_id,status,shift_status,warehouse_code,deliveries_completed,stops_total,vehicle_plate,departed_at,courier_json,fetched_at',order:'fetched_at.desc',limit:4}),
     safe('courier_hub_live_monitoring_courier_latest',PUBLIC_SCHEMA,{...sameId,select:'courier_id,route_id,warehouse_code,response_json,fetched_at',status_code:'eq.200',order:'fetched_at.desc',limit:4}),
@@ -2618,7 +2642,10 @@ async function courier360Data(request, env, now = new Date(), canManageQuality =
   const attendance=attendanceNames.size>1?[]:matchedAttendance;
   if(attendanceNames.size>1)sources.push({table:'Giriton névazonosítás',available:false,count:null});
   const operational=courier360BuildOperational({date,now,monitor,detail,map,stops:storedStops,statistics,checkins,attendance,bookings,giritonShifts});
-  if (dayOnly) return jsonResponse({courier:{id:courierId},date,operational,sources});
+  if (dayOnly) {
+    const shiftHistory=await courier360ShiftHistory(env,courierId,date,profiles[0]?.email);
+    return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name)},date,operational,sources,shiftHistory});
+  }
   const observedRoutes=new Map();
   for (const row of routeHistory) {
     const id=key(row.route_id);

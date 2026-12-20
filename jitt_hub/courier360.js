@@ -1215,6 +1215,35 @@ function c360CloseDay() {
   c360DayOpener = null;
 }
 
+function c360HistoryTime(at) {
+  if (!at?.value) return {day:'Ismeretlen időpont',time:'—'};
+  if (at.local) return {day:at.value.slice(0,10),time:at.value.slice(11,16)};
+  const d=new Date(at.value);if(!Number.isFinite(d.getTime()))return {day:'Ismeretlen időpont',time:'—'};
+  return {day:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit'}).format(d),time:new Intl.DateTimeFormat('hu-HU',{timeZone:'Europe/Budapest',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d)};
+}
+function c360RenderShiftHistory(history) {
+  if(!history)return '<p class="c360-history-warning">A műszaktörténet jelenleg nem érhető el.</p>';
+  const missing=Object.entries(history.availability||{}).filter(([,ok])=>!ok).map(([name])=>name);
+  const shifts=history.shifts||[];
+  const states=['muszakpro','hub','giriton'],labels=['MűszakPro','Hub','Giriton'];
+  const cards=states.map((source,i)=>{
+    const values=[...new Set(shifts.map(shift=>shift.states?.[source]).filter(Boolean))];
+    const summary=values.length===1?values[0]:values.length>1?'Műszakonként eltér':'Nincs igazolt adat';
+    return `<div class="c360-history-summary-card" data-source="${source}"><span class="c360-history-summary-icon">${['▦','◇','↗'][i]}</span><div><strong>${labels[i]}</strong><small>${esc(summary)}</small></div></div>`;
+  }).join('');
+  const panels=shifts.map(shift=>{
+    let lastDay='';
+    const events=(shift.events||[]).map(event=>{
+      const {day,time}=c360HistoryTime(event.at),heading=day!==lastDay?`<li class="c360-history-date"><span>▣ &nbsp;${esc(day)}</span></li>`:'';lastDay=day;
+      const sourceLink=event.url?` <a href="${esc(event.url)}" target="_blank" rel="noopener noreferrer">Napló megnyitása ↗</a>`:'';
+      return `${heading}<li class="c360-history-event" data-kind="${esc(event.type||'neutral')}"><span class="c360-history-dot"></span><time>${esc(time)}</time><div><strong>${esc(event.label)}</strong><small>${esc(event.source)}${event.detail?' · '+esc(event.detail):''}${sourceLink}</small></div></li>`;
+    }).join('');
+    return `<article class="c360-history-card"><header><span class="c360-history-card-icon">▣</span><h3>${esc(shift.warehouse)} · ${esc(shift.time)}</h3></header><div class="c360-history-card-content"><div class="c360-history-source-states">${states.map((source,i)=>`<span><b>${labels[i]}:</b> ${esc(shift.states?.[source]||'Nincs igazolt adat')}</span>`).join('')}</div><ol>${events||'<li>Nincs időbélyeges esemény.</li>'}</ol></div></article>`;
+  }).join('');
+  const unassigned=(history.unmatched||[]).length?`<p class="c360-history-warning">${history.unmatched.length} esemény nem rendelhető biztosan kezdési időponthoz, ezért nem került műszakkártyára.</p>`:'';
+  return `<div class="c360-history-summary">${cards}</div>${missing.length?`<p class="c360-history-warning">Nem teljesek az adatok: ${esc(missing.join(', '))}. Az üres adat nem jelent törlést.</p>`:''}${unassigned}${panels||'<div class="empty">Ehhez a naphoz nincs biztosan azonosítható műszaktörténet.</div>'}<p class="c360-history-note">Az észlelés ideje nem feltétlenül a foglalás vagy törlés tényleges időpontja. A régebbi kísérleteket csak a megőrzött naplók tartalmazzák.</p>`;
+}
+
 async function c360OpenDay(button) {
   const dialog = $('#c360-day-dialog');
   const body = $('#c360-day-data');
@@ -1222,7 +1251,8 @@ async function c360OpenDay(button) {
   const {id,month} = courier360State;
   const sequence = ++c360DayRequest;
   c360DayOpener = button;
-  $('#c360-day-title').textContent = c360Date(date,false);
+  $('#c360-day-title').textContent = 'Napi műszaktörténet';
+  $('#c360-day-date').textContent = c360Date(date,false);
   const freshness = $('#c360-day-freshness');
   freshness.textContent = '';
   body.innerHTML = '<p role="status">Napi adatok betöltése…</p>';
@@ -1242,14 +1272,13 @@ async function c360OpenDay(button) {
       ...routes.map(row=>row.source_updated_at),
     ].reduce((latest,value)=>Math.max(latest,Date.parse(value)||0),0);
     freshness.textContent = 'Utolsó adatfrissítés · '+c360Date(updatedAt||null);
-    body.innerHTML = `<section><h3>Műszakok</h3>${c360ShiftList(shifts)}</section>
+    body.innerHTML = `${c360RenderShiftHistory(payload.shiftHistory)}
+      <details class="c360-history-extra"><summary>Jelenlét és napi események</summary>
       <section><h3>Jelenlét és túrák</h3>
         ${c360Pair('Jelenlét',esc(op.attendance?.activity_status || 'Nincs rögzítve'))}
         ${c360Pair('Belépés / kilépés',`${c360Time(op.attendance?.checkin_start)} / ${c360Time(op.attendance?.checkin_end)}`)}
-        ${routes.length ? c360Table(['Túra','Indulás','Visszaérkezés'],routes.map(row=>[esc(row.route_id),c360Time(row.departed_at),c360Time(row.returned_at)]))
-          : op.route?.id ? c360Pair('Túra',esc(op.route.id)) : ''}
-      </section>
-      <section><h3>Napi események</h3>${c360Timeline(op.logs)}</section>`;
+        ${routes.length ? c360Table(['Túra','Indulás','Visszaérkezés'],routes.map(row=>[esc(row.route_id),c360Time(row.departed_at),c360Time(row.returned_at)])) : op.route?.id ? c360Pair('Túra',esc(op.route.id)) : ''}
+      </section><section><h3>Napi események</h3>${c360Timeline(op.logs)}</section></details>`;
   } catch (error) {
     if (sequence === c360DayRequest && dialog.open && dialog.isConnected) body.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
   }
@@ -1334,8 +1363,8 @@ function renderCourier360(){
       <div id="c360-performance-detail"></div>
     </dialog>
     <dialog id="c360-day-dialog" class="c360-profile-dialog c360-day-dialog" aria-labelledby="c360-day-title">
-      <header><div><h2 id="c360-day-title"></h2><p>${esc(p.courier.name)} · #${esc(p.courier.id)}</p><p id="c360-day-freshness" class="c360-source"></p></div>
-        <button type="button" class="c360-button" data-c360-close-day>Bezárás</button></header>
+      <header><span class="c360-history-title-icon" aria-hidden="true">▦</span><div class="c360-history-title"><h2 id="c360-day-title"></h2><p>${esc(p.courier.name)} · #${esc(p.courier.id)} · <span id="c360-day-date"></span></p><p id="c360-day-freshness" class="c360-source"></p></div>
+        <button type="button" class="c360-button" data-c360-close-day>× &nbsp; Bezárás</button></header>
       <div id="c360-day-data" role="region" aria-label="Napi részletek" tabindex="0"></div>
     </dialog>
     <dialog id="c360-advance-dialog" class="c360-profile-dialog c360-day-dialog c360-finance-dialog" aria-labelledby="c360-advance-title">

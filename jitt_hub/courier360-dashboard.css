@@ -437,6 +437,7 @@
 
 .c360-day-dialog header p { color:var(--muted);font-size:12px;margin-top:4px }
 #c360-day-dialog[open] {
+  z-index:40;
   display:flex;
   flex-direction:column;
   box-sizing:border-box;
@@ -1333,3 +1334,69 @@
 @media(max-width:620px) { .hub-finance-groups { grid-template-columns:1fr; } }
 
 .c360-finance-return { margin:8px 0 12px; }
+/* Naptárból nyíló napi műszaktörténet. */
+#c360-day-dialog[open] { width:min(940px,calc(100vw - 28px)); max-width:calc(100vw - 28px); padding:22px; background:#101124; color:#f1f0ff; border:1px solid #6c5aab; border-radius:14px; }
+#c360-day-dialog > header { align-items:flex-start; gap:16px; }
+#c360-day-dialog > header h2 { color:#f1f0ff; }
+#c360-day-dialog > header p { color:#bdb8db; }
+#c360-day-dialog [data-c360-close-day] { flex:none; color:#f1f0ff; border-color:#766e9e; }
+#c360-day-data { padding-right:8px; }
+.c360-history-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:18px 0; }
+.c360-history-summary-card { min-width:0; display:flex; align-items:center; gap:12px; padding:13px; border:1px solid #4f4a78; border-radius:12px; background:#1b1933; }
+.c360-history-summary-card strong,.c360-history-summary-card small { display:block; overflow-wrap:anywhere; }
+.c360-history-summary-card small { margin-top:4px; color:#bfb9de; }
+.c360-history-summary-icon,.c360-history-card-icon { display:grid; place-items:center; flex:none; width:38px; height:38px; border-radius:9px; color:#cbbaff; background:#30265b; font-size:20px; }
+.c360-history-card { margin:16px 0; border:1px solid #6951ae; border-radius:12px; overflow:hidden; background:#101124; }
+.c360-history-card > header { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid #343050; background:#1a1933; }
+#c360-day-data .c360-history-card > header h3 { margin:0; font-size:20px; color:#f4f1ff; }
+.c360-history-card-content { padding:16px 22px; }
+.c360-history-source-states { display:flex; flex-wrap:wrap; gap:8px 18px; color:#c4bfdc; font-size:12px; }
+.c360-history-card ol { margin:0; padding:0; list-style:none; }
+.c360-history-date { margin:18px 0 8px; padding:6px 10px; border-radius:7px; color:#d5d0ed; background:#26233f; font-size:12px; font-weight:700; }
+.c360-history-event { display:grid; grid-template-columns:20px 50px minmax(0,1fr); gap:8px; align-items:start; padding:8px 0; font-size:13px; }
+.c360-history-event time { color:#c9c4e3; font-weight:700; }
+.c360-history-event strong { color:#e7e5f7; }
+.c360-history-event small { display:block; margin-top:4px; color:#aaa7c4; line-height:1.45; overflow-wrap:anywhere; }
+.c360-history-event a { color:#c3aaff; }
+.c360-history-dot { width:10px; height:10px; border:2px solid #a68ae8; border-radius:50%; margin-top:3px; }
+.c360-history-event[data-kind="success"] .c360-history-dot { border-color:#72d79a; background:#72d79a; }
+.c360-history-event[data-kind="error"] .c360-history-dot { border-color:#fa7f80; background:#fa7f80; }
+.c360-history-event[data-kind="warning"] .c360-history-dot { border-color:#edbd5c; background:#edbd5c; }
+.c360-history-warning { margin:12px 0; padding:12px; color:#ffdf9a; background:#3c2a23; border:1px solid #805d38; border-radius:8px; }
+.c360-history-note,.c360-history-extra { color:#b3b0cd; font-size:12px; line-height:1.5; }
+.c360-history-extra { margin:18px 0; }
+.c360-history-extra summary { cursor:pointer; font-weight:700; }
+@media(max-width:600px) { #c360-day-dialog[open] { padding:14px; } .c360-history-summary { grid-template-columns:1fr; gap:7px; } .c360-history-summary-card { padding:9px; } .c360-history-event { grid-template-columns:14px 42px minmax(0,1fr); gap:6px; } .c360-history-card-content { padding:12px; } }
+/* A műszaktörténet megjelenése a napi nézetben. */
+#c360-day-dialog > header { display:flex; align-items:flex-start; border-bottom:0; }
+.c360-history-title { flex:1; min-width:0; }
+#c360-day-dialog > header h2 { font-size:28px; line-height:1.15; margin:0 0 5px; }
+#c360-day-dialog > header p { margin:0; font-size:16px; }
+#c360-day-dialog > header .c360-source { margin-top:4px; font-size:11px; }
+.c360-history-title-icon { display:grid; place-items:center; flex:none; width:52px; height:52px; border-radius:12px; background:#34255d; color:#b897ff; font-size:28px; }
+.c360-history-summary-card[data-source="muszakpro"] { border-color:#c45e66; background:#301f2a; }
+.c360-history-summary-card[data-source="muszakpro"] .c360-history-summary-icon { color:#ff8583; background:#593038; }
+.c360-history-summary-card[data-source="muszakpro"] small { color:#ff8e86; }
+.c360-history-summary-card[data-source="hub"] { border-color:#42b77b; background:#102a29; }
+.c360-history-summary-card[data-source="hub"] .c360-history-summary-icon { color:#69ee9b; background:#164c37; }
+.c360-history-summary-card[data-source="hub"] small { color:#78eda2; }
+.c360-history-summary-card[data-source="giriton"] { border-color:#c58c2f; background:#30271e; }
+.c360-history-summary-card[data-source="giriton"] .c360-history-summary-icon { color:#ffc84d; background:#62441c; }
+.c360-history-summary-card[data-source="giriton"] small { color:#ffce58; }
+.c360-history-summary-card small { font-size:13px; font-weight:700; }
+.c360-history-card { border-color:#8c62dc; }
+.c360-history-card > header { padding:10px 16px; }
+#c360-day-data .c360-history-card > header h3 { font-size:24px; }
+.c360-history-date { display:flex; align-items:center; gap:10px; padding:0; background:none; }
+.c360-history-date span { display:inline-block; padding:6px 10px; background:#292741; border-radius:8px; }
+.c360-history-date::after { content:""; flex:1; height:1px; background:#625c87; }
+.c360-history-event { position:relative; align-items:start; padding:4px 0; }
+.c360-history-event::before { content:""; position:absolute; left:4px; top:-5px; bottom:-5px; width:2px; background:#625c87; }
+.c360-history-dot { position:relative; z-index:1; box-shadow:0 0 0 2px #101124; margin-top:7px; }
+.c360-history-event time { padding-top:5px; font-size:14px; }
+.c360-history-event strong { display:inline-block; padding:5px 10px; border-radius:8px; background:#292741; }
+.c360-history-event[data-kind="success"] strong { color:#a0f4bb; background:#123a2d; }
+.c360-history-event[data-kind="error"] strong { color:#ff9a94; background:#45242f; }
+.c360-history-event[data-kind="warning"] strong { color:#ffdc76; background:#44351d; }
+.c360-history-event small { margin:3px 0 4px 10px; }
+@media(max-width:600px) { #c360-day-dialog > header h2 { font-size:21px; } .c360-history-title-icon { width:40px; height:40px; font-size:23px; } #c360-day-dialog > header p { font-size:13px; } }
