@@ -1400,3 +1400,10 @@
 .c360-history-event[data-kind="warning"] strong { color:#ffdc76; background:#44351d; }
 .c360-history-event small { margin:3px 0 4px 10px; }
 @media(max-width:600px) { #c360-day-dialog > header h2 { font-size:21px; } .c360-history-title-icon { width:40px; height:40px; font-size:23px; } #c360-day-dialog > header p { font-size:13px; } }
+.c360-history-date { cursor:pointer; list-style:none; }
+.c360-history-date::-webkit-details-marker { display:none; }
+.c360-history-date > span { display:inline-flex; align-items:center; }
+.c360-history-date > span .c360-history-chevron { padding:0; margin-left:9px; background:none; }
+.c360-history-chevron::after { content:'▸'; display:inline-block; }
+.c360-history-day[open] .c360-history-chevron::after { transform:rotate(90deg); }
+.c360-history-date:focus-visible { outline:2px solid #cbbaff; outline-offset:3px; }

@@ -1232,15 +1232,17 @@ function c360RenderShiftHistory(history) {
     return `<div class="c360-history-summary-card" data-source="${source}"><span class="c360-history-summary-icon">${['▦','◇','↗'][i]}</span><div><strong>${labels[i]}</strong><small>${esc(summary)}</small></div></div>`;
   }).join('');
   const panels=shifts.map(shift=>{
-    let lastDay='';
-    const events=(shift.events||[]).map(event=>{
-      const {day,time}=c360HistoryTime(event.at),heading=day!==lastDay?`<li class="c360-history-date"><span>▣ &nbsp;${esc(day)}</span></li>`:'';lastDay=day;
+    const days=new Map();
+    for (const event of (shift.events||[])) {
+      const {day,time}=c360HistoryTime(event.at);
+      if (!days.has(day)) days.set(day,[]);
       const sourceLink=event.url?` <a href="${esc(event.url)}" target="_blank" rel="noopener noreferrer">Napló megnyitása ↗</a>`:'';
-      return `${heading}<li class="c360-history-event" data-kind="${esc(event.type||'neutral')}"><span class="c360-history-dot"></span><time>${esc(time)}</time><div><strong>${esc(event.label)}</strong><small>${esc(event.source)}${event.detail?' · '+esc(event.detail):''}${sourceLink}</small></div></li>`;
-    }).join('');
-    return `<article class="c360-history-card"><header><span class="c360-history-card-icon">▣</span><h3>${esc(shift.warehouse)} · ${esc(shift.time)}</h3></header><div class="c360-history-card-content"><div class="c360-history-source-states">${states.map((source,i)=>`<span><b>${labels[i]}:</b> ${esc(shift.states?.[source]||'Nincs igazolt adat')}</span>`).join('')}</div><ol>${events||'<li>Nincs időbélyeges esemény.</li>'}</ol></div></article>`;
+      days.get(day).push(`<li class="c360-history-event" data-kind="${esc(event.type||'neutral')}"><span class="c360-history-dot"></span><time>${esc(time)}</time><div><strong>${esc(event.label)}</strong><small>${esc(event.source)}${event.detail?' · '+esc(event.detail):''}${sourceLink}</small></div></li>`);
+    }
+    const events=[...days].map(([day,items])=>`<details class="c360-history-day" open><summary class="c360-history-date"><span>▣ &nbsp;${esc(day)} <span class="c360-history-chevron" aria-hidden="true"></span></span></summary><ol>${items.join('')}</ol></details>`).join('');
+    return `<article class="c360-history-card"><header><span class="c360-history-card-icon">▣</span><h3>${esc(shift.warehouse)} · ${esc(shift.time)}</h3></header><div class="c360-history-card-content"><div class="c360-history-source-states">${states.map((source,i)=>`<span><b>${labels[i]}:</b> ${esc(shift.states?.[source]||'Nincs igazolt adat')}</span>`).join('')}</div>${events||'<p>Nincs időbélyeges esemény.</p>'}</div></article>`;
   }).join('');
-  const unassigned=(history.unmatched||[]).length?`<p class="c360-history-warning">${history.unmatched.length} esemény nem rendelhető biztosan kezdési időponthoz, ezért nem került műszakkártyára.</p>`:'';
+  const unassigned=(history.unmatched||[]).length?`<details class="c360-history-warning"><summary>${history.unmatched.length} esemény nem rendelhető biztosan műszakhoz – részletek</summary><ol>${history.unmatched.map(event=>{const {day,time}=c360HistoryTime(event.at);return `<li><strong>${esc(day)} · ${esc(time)} · ${esc(event.label)}</strong><br>${esc(event.source)}${event.detail?' · '+esc(event.detail):''}</li>`}).join('')}</ol></details>`:'';
   return `<div class="c360-history-summary">${cards}</div>${missing.length?`<p class="c360-history-warning">Nem teljesek az adatok: ${esc(missing.join(', '))}. Az üres adat nem jelent törlést.</p>`:''}${unassigned}${panels||'<div class="empty">Ehhez a naphoz nincs biztosan azonosítható műszaktörténet.</div>'}<p class="c360-history-note">Az észlelés ideje nem feltétlenül a foglalás vagy törlés tényleges időpontja. A régebbi kísérleteket csak a megőrzött naplók tartalmazzák.</p>`;
 }
 
