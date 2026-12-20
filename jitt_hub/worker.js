@@ -5449,6 +5449,34 @@ async function hubFetch(request, env, executionContext) {
       catch (error) { return jsonResponse({error:error.status === 400 ? error.message : 'A tételbontás nem tölthető be.'},error.status === 400 ? 400 : 500); }
     }
 
+    if(url.pathname==='/api/hub-vehicle-day'){
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      const source={...env,SUPABASE_READ_KEY:cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)||env.SUPABASE_READ_KEY};
+      if(request.method==='GET'){
+        const date=url.searchParams.get('date')||'';
+        if(!/^20\d{2}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date)return jsonResponse({error:'Érvénytelen nap.'},400);
+        try{const {hubVehicleDay}=await import('./hub-vehicle-day.mjs');return jsonResponse(await hubVehicleDay(date,source,supabaseFetch));}
+        catch(error){console.warn('Hub vehicle day failed',error?.message);return jsonResponse({error:'A Hub-autóbeosztás nem tölthető be. Ellenőrizd az adatbázis-migrációt és az adatforrásokat.'},503);}
+      }
+      if(request.method==='POST'){
+        if(!cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY))return jsonResponse({error:'Az autóbeosztás mentése nincs beállítva.'},503);
+        let body;try{body=await request.json()}catch{return jsonResponse({error:'Érvénytelen kérés.'},400)}
+        const booking=key(body.bookingId),plate=key(body.plate).toUpperCase().replace(/[\s-]/g,'');
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(booking)||!/^(?:[A-Z]{3,4}[0-9]{3}|[A-Z]{2}[0-9]{5})$/.test(plate))return jsonResponse({error:'Válassz érvényes Hub-műszakot és autót.'},400);
+        const service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+        try{const result=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/rpc/hub_assign_shift_vehicle',{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify({p_booking_id:booking,p_plate:plate,p_actor:key(access.user.username||access.user.email||'Hub')})});
+          const payload=await result.text();if(!result.ok){
+            if(payload.includes('VEHICLE_ALREADY_ASSIGNED'))return jsonResponse({error:'Az autó ebben az időszakban már másik műszakhoz van rendelve.'},409);
+            if(payload.includes('SHIFT_NOT_ACTIVE'))return jsonResponse({error:'A Hub-műszak már nem aktív. Frissítsd az oldalt.'},409);
+            if(payload.includes('SHIFT_TIME_MISSING'))return jsonResponse({error:'A Hub-műszak pontos időpontja hiányzik.'},409);
+            if(payload.includes('VEHICLE_NOT_AVAILABLE'))return jsonResponse({error:'Az autó nem aktív vagy nem ehhez a raktárhoz tartozik.'},409);
+            return jsonResponse({error:'Az autó mentése nem sikerült. Ellenőrizd az adatbázis-migrációt.'},503);
+          }return jsonResponse(JSON.parse(payload));
+        }catch{return jsonResponse({error:'Az autóbeosztás mentése nem érhető el.'},503)}
+      }
+      return jsonResponse({error:'Nem támogatott kérés.'},405);
+    }
+
     if(url.pathname==='/api/vehicle-calendar'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);
