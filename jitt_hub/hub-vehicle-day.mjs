@@ -1,28 +1,48 @@
 const text=v=>String(v??'').trim();
 const normalize=v=>text(v).toUpperCase().replace(/[^A-Z0-9]/g,'');
-export function buildHubVehicleDay(shifts,assignments,fleet,routes,people){
+const email=v=>text(v).toLowerCase();
+const time=value=>{const m=text(value).match(/(?:^|[^\d])(\d{1,2}):(\d{2})(?:\D|$)/);return m&&+m[1]<24&&+m[2]<60?m[1].padStart(2,'0')+':'+m[2]:''};
+function boxShifts(box){
+ const value=box.source_data?.shifts_json;
+ try { const list=typeof value==='string'?JSON.parse(value):value;return Array.isArray(list)?list.map(time).filter(Boolean):[]; } catch{return []}
+}
+export function buildHubVehicleDay(shifts,assignments,fleet,routes,people,boxes=[],identities=[],sourceStatus=true){
  const names=new Map(people.map(p=>[text(p.courier_id),p.courier_name]));
  const assigned=new Map(assignments.map(a=>[text(a.booking_id),a]));
+ const emailOwners=new Map(),idEmails=new Map();
+ for(const row of [...people,...identities,...shifts]){
+  const id=text(row.courier_id),address=email(row.email);if(!id||!address)continue;
+  if(!emailOwners.has(address))emailOwners.set(address,new Set());emailOwners.get(address).add(id);
+  if(!idEmails.has(id))idEmails.set(id,new Set());idEmails.get(id).add(address);
+ }
  const available=fleet.filter(f=>f.is_current&&f.status==='AKTIV'&&f.plate_key).map(f=>({plate:normalize(f.plate_key),label:text(f.display_plate)||normalize(f.plate_key),warehouse:text(f.warehouse)}));
  const rows=shifts.filter(s=>s.active===true&&text(s.courier_id)).map(s=>{
-  const id=text(s.id),courierId=text(s.courier_id),warehouse=text(s.warehouse_code),plan=assigned.get(id);
+  const id=text(s.id),courierId=text(s.courier_id),warehouse=text(s.warehouse_code),plan=assigned.get(id),start=time(s.slot_from);
+  const possible=boxes.filter(b=>text(b.work_date)===text(s.work_date)&&text(b.warehouse)===warehouse&&text(b.box_status).toUpperCase()==='FOGLALT'&&email(b.booked_email)&&idEmails.get(courierId)?.has(email(b.booked_email))&&boxShifts(b).includes(start));
+  const trusted=possible.filter(b=>emailOwners.get(email(b.booked_email))?.size===1);
+  const plates=[...new Set(trusted.map(b=>normalize(b.plate_key)).filter(Boolean))];
+  const ambiguous=possible.length!==trusted.length||plates.length>1||trusted.some(b=>!normalize(b.plate_key));
+  const imported=sourceStatus&&!ambiguous&&plates.length===1?plates[0]:'';
+  const manual=normalize(plan?.plate_key),plate=manual||imported;
   const actual=[...new Set(routes.filter(r=>text(r.courier_id)===courierId&&text(r.warehouse_code)===warehouse).map(r=>normalize(r.vehicle_plate)).filter(Boolean))];
-  return {id,courierId,name:names.get(courierId)||'#'+courierId,warehouse,from:text(s.slot_from).slice(0,5),to:text(s.slot_to).slice(0,5),plate:normalize(plan?.plate_key),actual};
+  return {id,courierId,name:names.get(courierId)||text(s.courier_name)||'#'+courierId,warehouse,from:start,to:text(s.slot_to).slice(0,5),plate,plateSource:manual?'hub':imported?'sheet':'',sheetPlate:imported,sheetAmbiguous:possible.length>0&&(ambiguous||!sourceStatus),sheetConflict:!!(manual&&imported&&manual!==imported),identityUnknown:!idEmails.get(courierId)?.size||!sourceStatus,actual};
  }).sort((a,b)=>a.from.localeCompare(b.from)||a.name.localeCompare(b.name,'hu'));
- return {rows,fleet:available,assignments};
+ const sheetSyncedAt=boxes.map(b=>text(b.last_seen_at)).filter(Boolean).sort().at(-1)||null;
+ return {rows,fleet:available,assignments,sheetAvailable:sourceStatus,sheetSyncedAt};
 }
 export async function hubVehicleDay(date,env,read){
  const limit=5000,common={work_date:'eq.'+date,limit};
  const source=(table,params)=>read(env,'public',table,params);
- const [shifts,assignments,fleet,routes]=await Promise.all([
-  source('courier_hub_shift_bookings_raw',{...common,dsp_id:'eq.8',active:'eq.true',select:'id,courier_id,warehouse_code,slot_from,slot_to,active',order:'slot_from.asc,id.asc'}),
+ const [shifts,assignments,fleet,routes,boxes,people,identityResult]=await Promise.all([
+  source('courier_hub_shift_bookings_raw',{...common,dsp_id:'eq.8',active:'eq.true',select:'id,work_date,courier_id,courier_name,email,warehouse_code,slot_from,slot_to,active',order:'slot_from.asc,id.asc'}),
   source('hub_shift_vehicle_assignments',{...common,select:'booking_id,work_date,courier_id,warehouse_code,slot_from,slot_to,plate_key',order:'booking_id.asc'}),
   source('vehicle_fleet_registry',{is_current:'eq.true',status:'eq.AKTIV',select:'plate_key,display_plate,warehouse,status,is_current',order:'car_id.asc',limit}),
-  source('courier_hub_route_statistics',{...common,dsp_id:'eq.8',select:'courier_id,warehouse_code,vehicle_plate',order:'route_id.asc'})
+  source('courier_hub_route_statistics',{...common,dsp_id:'eq.8',select:'courier_id,warehouse_code,vehicle_plate',order:'route_id.asc'}),
+  source('vehicle_box_schedule',{...common,is_current:'eq.true',select:'work_date,warehouse,box_id,plate_key,booked_email,box_status,source_data,last_seen_at',order:'warehouse.asc,box_id.asc'}),
+  source('courier_master',{select:'courier_id,courier_name,email',order:'courier_id.asc',limit}),
+  source('courier_hub_courier_identity_raw',{dsp_id:'eq.8',select:'courier_id,email',order:'courier_id.asc',limit}).then(rows=>({rows,ok:true}),()=>({rows:[],ok:false})),
  ]);
- if([shifts,assignments,fleet,routes].some(a=>a.length>=limit))throw Error('SOURCE_LIMIT');
- const ids=[...new Set(shifts.map(s=>text(s.courier_id)).filter(id=>/^\d+$/.test(id)))];
- const people=ids.length?await source('courier_master',{courier_id:`in.(${ids.join(',')})`,select:'courier_id,courier_name',order:'courier_id.asc',limit}):[];
- if(people.length>=limit)throw Error('SOURCE_LIMIT');
- return buildHubVehicleDay(shifts,assignments,fleet,routes,people);
+ if([shifts,assignments,fleet,routes,boxes,people].some(a=>a.length>=limit))throw Error('SOURCE_LIMIT');
+ const sourceStatus=identityResult.ok&&identityResult.rows.length<limit;
+ return buildHubVehicleDay(shifts,assignments,fleet,routes,people,boxes,identityResult.rows,sourceStatus);
 }

@@ -117,3 +117,13 @@
 #car360-hub-detail { border:1px solid #51466f; background:#151529; border-radius:12px; padding:18px; }#car360-hub-detail h3 { margin:0 0 14px; }#car360-hub-detail h2 { font-size:22px; }#car360-hub-detail p { color:#aaa7c6; font-size:13px; }#car360-hub-assign { margin:14px 0; padding:12px; border:1px solid #8e64d3; border-radius:10px; }#car360-hub-assign button { width:100%; background:#6533aa; }
 .car360-hub-detail-card { display:flex; justify-content:space-between; gap:8px; background:#22203b; border:1px solid #403a61; border-radius:8px; padding:12px; margin:8px 0; }.car360-hub-detail-card span { color:#c7c3df; }.car360-hub-badge { border-radius:7px; padding:6px 9px; background:#42341c; color:#ffdc76; }.car360-hub-badge[data-state="match"] { background:#153d2d; color:#a0f4bb; }.car360-hub-badge[data-state="missing"] { background:#492531; color:#ff9a94; }.car360-hub-badge[data-state="different"] { background:#3a285b; color:#dbbfff; }
 @media(max-width:900px){.car360-hub-layout { grid-template-columns:1fr; }.car360-hub-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }}
+/* A 360 Car teljes vászna igazodik a sötét autóbeosztási felülethez. */
+#app.car360-active > .content { background:#0b0c1b; color:#f1f0ff; }
+#app.car360-active .top h1 { color:#f4f2ff; }
+#app.car360-active .top .crumb,
+#app.car360-active .top .subtitle,
+#app.car360-active .top .sync { color:#aba7c7; }
+#app.car360-active .top .picker { background:#191a30; border-color:#4b4568; box-shadow:none; }
+#app.car360-active .top .picker label { color:#bdb9d3; }
+#app.car360-active .top .picker select { color:#f1f0ff; color-scheme:dark; }
+#app.car360-active .car360-hub-page input[type="date"] { color-scheme:dark; }

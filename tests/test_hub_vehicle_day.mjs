@@ -9,3 +9,19 @@ test('source loading never uses MűszakPro and filters Hub bookings by day',asyn
  const seen=[];await hubVehicleDay('2026-12-21',{},async(_env,schema,table,params)=>{seen.push({schema,table,params});return []});
  const hub=seen.find(x=>x.table==='courier_hub_shift_bookings_raw');assert.equal(hub.params.work_date,'eq.2026-12-21');assert.equal(hub.params.active,'eq.true');assert.ok(seen.every(x=>x.schema==='public'&&!x.table.includes('muszakpro')));
 });
+
+test('matches a booked box by unique courier email, warehouse, date and each listed Hub start',()=>{
+ const shifts=['05:45','11:15','15:45','17:00'].map((t,i)=>({id:String(i),work_date:'2026-11-02',courier_id:7725,warehouse_code:'BUD1',slot_from:t,active:true}));
+ const boxes=[{work_date:'2026-11-02',warehouse:'BUD1',box_status:'FOGLALT',booked_email:'futar@example.hu',plate_key:'ABC123',source_data:{shifts_json:'["BUD1_5:45","BUD1_11:15","BUD1_15:45"]'}}];
+ const people=[{courier_id:7725,email:'futar@example.hu',courier_name:'Futár'}];const result=buildHubVehicleDay(shifts,[],[],[],people,boxes);
+ assert.deepEqual(result.rows.map(r=>r.plate),['ABC123','ABC123','ABC123','']);assert.equal(result.rows[0].plateSource,'sheet');
+ const other=buildHubVehicleDay([{...shifts[0],work_date:'2026-11-03'}],[],[],[],people,boxes);assert.equal(other.rows[0].plate,'');
+});
+test('ambiguous identities or conflicting boxes are flagged and never silently attributed',()=>{
+ const shifts=[{id:'a',work_date:'2026-11-02',courier_id:1,warehouse_code:'BUD1',slot_from:'08:00',active:true}];
+ const box={work_date:'2026-11-02',warehouse:'BUD1',box_status:'FOGLALT',booked_email:'shared@example.hu',plate_key:'ABC123',source_data:{shifts_json:'["BUD1_8:00"]'}};
+ const shared=buildHubVehicleDay(shifts,[],[],[],[{courier_id:1,email:'shared@example.hu'},{courier_id:2,email:'shared@example.hu'}],[box]);assert.equal(shared.rows[0].plate,'');assert.equal(shared.rows[0].sheetAmbiguous,true);
+ const unique=[{courier_id:1,email:'shared@example.hu'}];const multiple=buildHubVehicleDay(shifts,[],[],[],unique,[box,{...box,plate_key:'DEF456'}]);assert.equal(multiple.rows[0].plate,'');assert.equal(multiple.rows[0].sheetAmbiguous,true);
+ const manual=buildHubVehicleDay(shifts,[{booking_id:'a',plate_key:'DEF456'}],[],[],unique,[box]);assert.equal(manual.rows[0].plate,'DEF456');assert.equal(manual.rows[0].sheetPlate,'ABC123');assert.equal(manual.rows[0].sheetConflict,true);
+ const unavailable=buildHubVehicleDay(shifts,[],[],[],unique,[box],[],false);assert.equal(unavailable.rows[0].plate,'');assert.equal(unavailable.sheetAvailable,false);
+});
