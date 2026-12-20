@@ -11,7 +11,9 @@ assert.equal(evalRule().amount,2000);
 assert.equal(evalRule(profile,{advance_bookings:25},1).amount,1000);
 assert.equal(evalRule(profile,{advance_bookings:24},1).amount,0);
 assert.equal(evalRule(profile,{advance_bookings:0}).amount,0);
-assert.equal(evalRule(profile,null).amount,null);
+assert.equal(evalRule(profile,null).amount,0);
+assert.match(evalRule(profile,null).status,/Hiányzik a havi előfoglalás/);
+assert.equal(evalRule(profile,{advance_bookings:-1}).amount,null);
 assert.equal(evalRule({...profile,work_start_date:null}).amount,null);
 assert.equal(evalRule(profile,{advance_bookings:45},null).amount,null);
 assert.equal(evalRule(profile,{advance_bookings:45},0).amount,0);
@@ -38,5 +40,12 @@ assert.equal(snapshots[0].items.find(x=>x.item_key==='income').amount_value,2000
   assert.equal(bookingQuery.period_start,'eq.2026-11-01');
   assert.equal(actual[0].loyaltyBonusHuf,2000);
   assert.equal(actual[0].finalAmountHuf,12000);
+  const fetchWithBookings=c.supabaseFetch;
+  c.supabaseFetch=async(env,schema,table,params)=>table==='hub_loyalty_booking_import'?[]:fetchWithBookings(env,schema,table,params);
+  for(const total of [10000,null]){
+    const [row]=await c.monthlyHubLoyalty({},'2026-11-01','2026-12-01',routes.map(r=>({...r,courierId:'1'})),[{courierId:'1',finalAmountHuf:total}],null);
+    assert.equal(row.loyaltyBonusHuf,0);
+    assert.equal(row.finalAmountHuf,total);
+  }
   console.log('Lojalitási jogosultság, következő hónap és snapshot tesztek sikeresek.');
 })().catch(err=>{console.error(err);process.exitCode=1;});
