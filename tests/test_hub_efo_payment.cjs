@@ -1,0 +1,10 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const c={URL,Request,Response,fetch,TextEncoder,TextDecoder,Intl,Date,atob,console};vm.createContext(c);
+vm.runInContext(fs.readFileSync('jitt_hub/worker.js','utf8').replace('export default','const worker ='),c);
+const base={courierId:'1234',periodStart:'2026-11-01',profile:{courier_name:'Teszt',bank_account_number:'123',employment_type:'efo'},snapshot:{id:'x',items:[{section:'finance',item_key:'payable',amount_value:1000}]},workflowStates:{settlement:{status:'done'},tig:{status:'done'}},documents:[]};
+let p=c.courier360Payment(base);assert.equal(p.efo,true);assert.equal(p.canClose,true);
+p=c.courier360Payment({...base,workflowStates:{settlement:{status:'done'}}});assert.equal(p.canClose,false);
+p=c.courier360Payment({...base,profile:{...base.profile,employment_type:'egyeni_vallalkozo'}});assert.equal(p.canClose,false);
+p=c.courier360Payment({...base,profile:{...base.profile,employment_type:'egyeni_vallalkozo'},efoAssignments:[{valid_from:'2026-10-01',valid_to:'2026-11-01'}]});assert.equal(p.canClose,true);
+p=c.courier360Payment({...base,profile:{...base.profile,employment_type:'egyeni_vallalkozo'},efoAssignments:[{valid_from:'2026-10-01',valid_to:'2026-10-31'}]});assert.equal(p.canClose,false);
+console.log('EFO and non-EFO payment gates verified');

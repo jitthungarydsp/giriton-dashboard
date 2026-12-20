@@ -12,6 +12,19 @@ class PaymentNoticeTest(unittest.TestCase):
  def test_missing_data_or_wrong_sum(self):
   for change in ({'company_invoice_numbers':[]},{'payable_huf':3},{'invoice_number':''}):
    with self.assertRaises(ValueError):mod.payment_notice({**self.data(),**change})
+ def test_efo_notice_without_invoices(self):
+  data={**self.data(), 'efo_invoice_exempt':True, 'invoice_number':'', 'company_invoice_numbers':[]}
+  _,body=mod.payment_notice(data)
+  self.assertIn('EFO esetén nem szükséges',body)
+  self.assertIn('Céges kiadási számlák sorszámai: Nincs',body)
+  row={'id':'1','courier_id':'1','courier_name':'Test','template_key':'invoice_paid','actor':'admin','variables':data}
+  claims=iter([[row],[]]); updates=[]
+  def rest(method,table,**kw):
+   if method=='POST':return next(claims)
+   updates.append(kw['payload']);return []
+  sender=Mock(return_value={});mod.deliver_pending(rest,sender,lambda _: {'is_active':True},sender_address=lambda:'system@jitt.hu')
+  self.assertEqual(updates[0]['state'],'sent')
+  sender.assert_called_once()
  def test_wrong_sender_never_sends(self):
   row={'id':'1','courier_id':'1','courier_name':'Test','template_key':'invoice_paid','actor':'admin','variables':self.data()};claims=iter([[row],[]]);updates=[]
   def rest(method,table,**kw):
