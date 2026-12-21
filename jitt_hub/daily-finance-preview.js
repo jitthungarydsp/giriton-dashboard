@@ -2,15 +2,15 @@ let dailyPublishDialog;
 function financeWorkbenchState(target){
   return target.financeWorkbench||(target.matches('[data-c360-hub-excel-finance]')?courier360State.payload?.hubExcelFinance:null);
 }
-function dailyWorkbenchMarkup(result,includeTotal=true,grouped=false){
+function dailyWorkbenchMarkup(result,includeTotal=true,grouped=false,efo=false){
   const {month,courier}=result;
-  return result.row?`<header class="daily-inline-finance-head"><div>${grouped?'<h3>Havi összegek</h3>':''}<p class="crumb">${esc(month)} · ${esc(result.row.source)} · ${result.hasChanges?'Munkapéldány – még nincs publikálva':result.state==='snapshot'?'Mentett snapshot':result.state==='prepared'?'Előkészített snapshot – nem publikált':'Számítási előnézet'}</p><h3>${esc(result.row.courierName||courier)} · havi elszámolás</h3>${result.reference?`<p class="c360-source">Elszámolás azonosítója · ${esc(result.reference)}</p>`:''}</div><div class="daily-workbench-actions"><button type="button" class="c360-button" data-workbench-action="recalculate">Újraszámítás</button>${result.hasChanges?'<button type="button" class="c360-button" data-workbench-action="discard">Elvetés</button>':''}<button type="button" class="c360-button daily-publish-button" data-daily-publish="${esc(courier)}" data-courier-name="${esc(result.row.courierName||courier)}">Mentés és Publikálás</button></div></header>${result.row.expenseOnly?`<p class="c360-source">Csak kiadást tartalmazó elszámolás: a havi Excelben nincs túra vagy elszámolási sor; a rögzített előlegtartozás szerepel benne.</p>`:""}<p role="status" data-workbench-status></p>${renderHubExcelFinanceCards(result.row,month,{esc,huf},includeTotal,true,grouped)}`:'<p>Ehhez a hónaphoz nincs elszámolási adat ennél a futárnál.</p>';
+  return result.row?`<header class="daily-inline-finance-head"><div>${grouped?'<h3>Havi összegek</h3>':''}<p class="crumb">${esc(month)} · ${esc(result.row.source)} · ${result.hasChanges?'Munkapéldány – még nincs publikálva':result.state==='snapshot'?'Mentett snapshot':result.state==='prepared'?'Előkészített snapshot – nem publikált':'Számítási előnézet'}</p><h3>${esc(result.row.courierName||courier)} · havi elszámolás</h3>${result.reference?`<p class="c360-source">Elszámolás azonosítója · ${esc(result.reference)}</p>`:''}</div><div class="daily-workbench-actions"><button type="button" class="c360-button" data-workbench-action="recalculate">Újraszámítás</button>${result.hasChanges?'<button type="button" class="c360-button" data-workbench-action="discard">Elvetés</button>':''}<button type="button" class="c360-button daily-publish-button" data-daily-publish="${esc(courier)}" data-courier-name="${esc(result.row.courierName||courier)}">Mentés és Publikálás</button></div></header>${result.row.expenseOnly?`<p class="c360-source">Csak kiadást tartalmazó elszámolás: a havi Excelben nincs túra vagy elszámolási sor; a rögzített előlegtartozás szerepel benne.</p>`:""}<p role="status" data-workbench-status></p>${renderHubExcelFinanceCards(result.row,month,{esc,huf,efo},includeTotal,true,grouped)}`:'<p>Ehhez a hónaphoz nincs elszámolási adat ennél a futárnál.</p>';
 }
 function renderDailyWorkbench(target,result){
   target.financeWorkbench=result;
   if(target.matches('[data-c360-hub-excel-finance]')){c360ApplyWorkbench(result);return;}
   target.innerHTML=dailyWorkbenchMarkup(result,false,true);
-  if(result.month==='2026-11')dailyLoadInvoiceLabel(target,result);
+  dailyLoadInvoiceLabel(target,result);
 }
 async function dailyLoadInvoiceLabel(target,result){
   const button=target.querySelector('[data-finance-group="income"] [data-c360-finance-step="invoice_submit"]');
@@ -18,6 +18,13 @@ async function dailyLoadInvoiceLabel(target,result){
   try{
     const p=await api('/api/courier360?'+new URLSearchParams({courier:result.courier,month:result.month,date:result.month+'-01'}));
     if(!target.isConnected||target.financeWorkbench!==result||String(p.courier?.id)!==String(result.courier)||p.periodStart!==result.month+'-01')return;
+    if(p.payment?.efo){
+      button.dataset.c360FinanceStep='invoice_payment';
+      button.textContent='EFO · Kifizetés';
+      target.querySelector('[data-c360-finance-step="invoice_check"]')?.remove();
+      return;
+    }
+    if(result.month!=='2026-11')return;
     const doc=p.payment?.transfer?.document;
     if(!doc)return;
     button.textContent=doc.file_name||doc.title||'Feltöltött számla';

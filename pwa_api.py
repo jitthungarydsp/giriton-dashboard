@@ -19426,7 +19426,12 @@ def build_workflow(
             "canComplain": available and hub_phase not in {None, "hidden", "settlement_only"} and not accepted and not preview_read_only,
             "accepted": accepted, "expenseInvoices": expenses, "expenseError": expense_error,
             "invoiceState": invoice_state, "invoiceNote": check_note,
-            "paymentReady": accepted and any(doc.get("type", "expense") == "expense" for doc in expenses) and (invoice_skip or invoice_approved),
+            "paymentReady": accepted and (
+                efo_invoice_skip or (
+                    any(doc.get("type", "expense") == "expense" for doc in expenses)
+                    and (invoice_skip or invoice_approved)
+                )
+            ),
         }
     company_expenses, company_expense_error = [], ""
     if not process_id and not november_courier_settlement(month, process_id) and (

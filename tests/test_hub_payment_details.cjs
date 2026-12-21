@@ -1,5 +1,5 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
-const c={URL,Request,Response,fetch,TextEncoder,TextDecoder,Intl,Date,atob,console};vm.createContext(c);
+const c={URL,URLSearchParams,Request,Response,fetch,TextEncoder,TextDecoder,Intl,Date,atob,console};vm.createContext(c);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../jitt_hub/worker.js'),'utf8').replace('export default','const worker ='),c);
 const snapshotId='00000000-0000-0000-0000-000000000001';
 const invoice=(id,title,note,uploaded_at='2026-11-18T10:00:00Z')=>({id,title,note,document_type:'invoice',uploaded_at,uploaded_by:'Futár'});
@@ -9,6 +9,19 @@ const base={courierId:'1234',periodStart:'2026-10-01',profile:{courier_name:'Tes
  documents:[invoice('transfer','Számla TESZT-24','bruttó összesen: 1 277 772 Ft'),invoice('cash','KP számla TESZT-KP-08','Fizetési mód: kp; bruttó összesen: 34 656 Ft')],
  workflowStates:{invoice_check:{status:'done',updated_at:'2026-11-18T11:00:00Z',updated_by:'Admin'}},sources:[]};
 (async()=>{
+ const accepted={settlement:{status:'done'},tig:{status:'done'},invoice_check:{status:'open'}};
+ const monthly={...base,periodStart:'2026-11-01',documents:[],workflowStates:accepted};
+ const efo={...monthly,profile:{...base.profile,employment_type:'EFO'}};
+ assert.equal(c.courier360Payment(efo).canClose,true);
+ assert.equal(c.courier360Payment({...monthly,efoAssignments:[{valid_to:null}]}).canClose,true);
+ assert.equal(c.courier360Payment({...monthly,efoAssignments:[{valid_to:'2026-10-31'}]}).canClose,false);
+ assert.equal(c.courier360Payment(monthly).canClose,false);
+ for(const step of ['settlement','tig']){
+   const blocked=c.courier360Payment({...efo,workflowStates:{...accepted,[step]:{status:'open'}}});
+   assert.equal(blocked.canClose,false);
+   assert.equal(blocked.blockingReasons.some(reason=>reason.includes('számla')),false);
+ }
+ assert.equal(c.courier360Payment({...efo,profile:{...efo.profile,bank_account_number:''}}).canClose,false);
  let p=c.courier360Payment(base);
  assert.equal(p.transfer.result,'match');assert.equal(p.cash.result,'match');assert.equal(p.amountHuf,1277772,'Cash must not be added to the bank transfer');assert.equal(p.canClose,true);
  assert.equal(p.paymentNote,'1234-TESZT-24');assert.equal(p.events.filter(e=>e.kind==='current_state').length,1);
@@ -40,9 +53,10 @@ const base={courierId:'1234',periodStart:'2026-10-01',profile:{courier_name:'Tes
  let calls=0;c.fetch=async(url,options)=>{calls++;assert.match(url,/rpc\/pwa_close_monthly_payment$/);const value=JSON.parse(options.body);assert.equal(value.p_actor,'hub-email:Admin');assert.equal(value.p_snapshot_id,snapshotId);assert.equal(value.p_invoice_number,'TESZT-24');return new Response(JSON.stringify({ok:true}));};
  const payment=c.courier360Payment(base);
  const createdAt='2026-11-18T09:00:00Z';
- c.courier360Data=async()=>new Response(JSON.stringify({payment,financeSnapshot:{createdAt}}));
+ c.courier360Data=async()=>new Response(JSON.stringify({payment,financeSnapshot:{createdAt,items:[{section:'finance',item_key:'income',amount_value:1277772},{section:'finance',item_key:'deductions',amount_value:0}]}}));
  let pending=[{id:'adjustment'}];
  c.supabaseFetch=async(_env,schema,table,params)=>{
+  if(table==='peopleforce_card_statuses'){assert.equal(schema,'public');return [];}
   assert.equal(schema,'settlement');if(table==='hub_finance_draft')return [];assert.equal(table,'courier_settlement_adjustment');
   assert.equal(params.updated_at,'gt.'+createdAt);return pending;
  };
@@ -54,11 +68,27 @@ const base={courierId:'1234',periodStart:'2026-10-01',profile:{courier_name:'Tes
  assert.equal((await c.courier360ClosePayment(request(),{},{})).status,409);
  assert.equal(calls,0,'A correction newer than the snapshot blocks closure');
  pending=[];
+ c.hubExpenseInvoices=async()=>Response.json({files:[{name:'expense.pdf',invoiceNumber:'TEST'}]});
+ const closeRpc=c.fetch;
+ c.fetch=async(url,options)=>{
+   if(String(url).includes('hub_payment_notice_stage'))return new Response(null,{status:201});
+   return closeRpc(url,options);
+ };
  let response=await c.courier360ClosePayment(request(),{SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'test-only'}, {username:'Admin'});
  assert.equal(response.status,200);assert.equal(calls,1);
  c.courier360Data=async()=>new Response(JSON.stringify({payment:{...payment,closed:true}}));
  response=await c.courier360ClosePayment(request(),{},{});assert.equal((await response.json()).alreadyClosed,true);assert.equal(calls,1);
  c.courier360Data=async()=>new Response(JSON.stringify({payment:{...payment,canClose:false,blockingReasons:['Hiányzó adat']}}));
  assert.equal((await c.courier360ClosePayment(request(),{},{})).status,409);assert.equal(calls,1);
+ const exempt=c.courier360Payment(efo);
+ c.courier360Data=async()=>Response.json({payment:exempt,financeSnapshot:{createdAt,items:[{section:'finance',item_key:'income',amount_value:1277772},{section:'finance',item_key:'deductions',amount_value:0}]}});
+ c.hubExpenseInvoices=async()=>Response.json({files:[]});
+ const writes=[];
+ c.fetch=async(url,options)=>{writes.push(JSON.parse(options.body));return Response.json({ok:true});};
+ response=await c.courier360ClosePayment(request({...body,month:'2026-11'}),{SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'test-only'},{username:'Admin'});
+ assert.equal(response.status,200);
+ assert.equal(writes[0].payload.efo_invoice_exempt,true);
+ assert.deepEqual(writes[0].payload.company_invoice_numbers,[]);
+ assert.ok(!writes[1].p_invoice_number);
  console.log('Payment detail: latest monthly invoices, cash separation, missing vs zero, saved closure, fresh approval, origin/auth, stale snapshot and atomic RPC verified (mocked writes only)');
 })().catch(e=>{console.error(e);process.exitCode=1});
