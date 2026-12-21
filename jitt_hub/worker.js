@@ -2952,12 +2952,12 @@ function courier360Payment({courierId,periodStart,profile={},snapshot,paymentSou
   if(!bankAccount)blocking.push('Hiányzik a kedvezményezett bankszámlaszáma.');
   if(!recipientName)blocking.push('Hiányzik a kedvezményezett neve.');
   const legacyAutoCheck=periodStart==='2026-11-01'&&key(check.status_note).toLowerCase().includes('automatikus ellenőrzése sikeres');
-  if(!efoReady&&(check.status!=='done'||legacyAutoCheck)&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('A számla még nincs jóváhagyva.');
-  if(!efoReady&&check.status==='open')blocking.push('A számlaellenőrzés nyitott.');
-  if((periodStart==='2026-11-01'?[transfer]:[transfer,cash]).some(item=>item.document&&(!item.check||item.check.status!=='done'))&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('Az aktuális számlák jóváhagyása még nincs rögzítve.');
+  if(!efo&&(check.status!=='done'||legacyAutoCheck)&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('A számla még nincs jóváhagyva.');
+  if(!efo&&check.status==='open')blocking.push('A számlaellenőrzés nyitott.');
+  if(!efo&&(periodStart==='2026-11-01'?[transfer]:[transfer,cash]).some(item=>item.document&&(!item.check||item.check.status!=='done'))&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('Az aktuális számlák jóváhagyása még nincs rögzítve.');
   if(!invoiceNumber&&!efo)blocking.push('Hiányzik az átutalásos számla sorszáma.');
   if(!efo&&periodStart!=='2026-11-01'&&cash.result==='missing'&&cash.expectedHuf>0&&workflowStates.manual_invoice_skip?.status!=='done')blocking.push('Hiányzik a szükséges KP-s számla.');
-  if(transfer.result==='mismatch'||(periodStart!=='2026-11-01'&&cash.result==='mismatch'))blocking.push('A rögzített számlaösszeg eltér a teljesítésigazolástól.');
+  if(!efo&&(transfer.result==='mismatch'||(periodStart!=='2026-11-01'&&cash.result==='mismatch')))blocking.push('A rögzített számlaösszeg eltér a teljesítésigazolástól.');
   const events=[];
   const add=(at,label,detail,actor,kind='event')=>{if(at)events.push({at,label,detail:detail||'',actor:actor||'',kind})};
   const labels={settlement:'Elszámolás',tig:'Teljesítésigazolás',invoice_submit:'Számlafeltöltés',invoice_check:'Számlaellenőrzés',invoice_payment:'Kifizetés'};

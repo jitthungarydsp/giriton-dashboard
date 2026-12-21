@@ -1,4 +1,4 @@
-function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, separateDetails=false, grouped=false) {
+function renderHubExcelFinanceCards(row, month, {esc, huf, efo=false}, includeTotal=true, separateDetails=false, grouped=false) {
   if (!['Excel','API','DevTest'].includes(row?.source)) return '';
   const amount = value => value == null ? 'Ellenőrizendő' : huf(value);
   const negative = value => value == null ? null : Number(value)===0?0:-Math.abs(Number(value));
@@ -103,10 +103,12 @@ function renderHubExcelFinanceCards(row, month, {esc, huf}, includeTotal=true, s
       const amounts = entries.map(([, , value]) => value)
         .filter(value => value != null && value !== '' && Number.isFinite(Number(value)));
       const subtotal = amounts.length ? amounts.reduce((sum, value) => sum + Number(value), 0) : null;
-      const upload = kind === 'income'
+      const upload = efo && kind === 'income'
+        ? '<button type="button" class="c360-button" data-c360-finance-step="invoice_payment">EFO · Kifizetés</button>'
+        : kind === 'income'
         ? '<button type="button" class="c360-button" data-c360-finance-step="invoice_submit">Számla feltöltése</button>'
         : '<button type="button" class="c360-button" data-c360-expense-invoices="expense" aria-haspopup="dialog">Kiadási számla feltöltése</button><button type="button" class="c360-button" data-c360-expense-invoices="device" aria-haspopup="dialog">Eszközhasználati számla feltöltése</button>';
-      const review = kind === 'income' && month === '2026-11'
+      const review = !efo && kind === 'income' && month === '2026-11'
         ? '<button type="button" class="c360-button" data-c360-finance-step="invoice_check">Számla jóváhagyása</button>' : '';
       return {
         body: `<section class="hub-finance-group" data-finance-group="${kind}">

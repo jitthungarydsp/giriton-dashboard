@@ -111,11 +111,12 @@ function renderNovemberSettlement(workflow) {
   const invoiceHeld = novemberInvoiceBlocked(workflow);
   const ready = config.available && config.accepted;
   const paid = workflow.states?.invoice_payment?.status === "done";
-  const payment = paid || config.paymentReady;
+  const efo = Boolean(workflow.efoInvoiceSkip);
+  const payment = paid || config.paymentReady || (efo && ready);
   const skip = workflow.efoInvoiceSkip || workflow.manualInvoiceSkip;
   const steps = [
     ["Teljesítés-összesítő", ready, !ready && config.available],
-    ["Számlakezelés", ready && payment, !invoiceHeld && ready && !payment],
+    ...efo ? [] : [["Számlakezelés", ready && payment, !invoiceHeld && ready && !payment]],
     ["Kifizetés", paid, !invoiceHeld && ready && payment && !paid],
   ];
   $("#workflow-steps").innerHTML = steps.map(([title, done, active], index) => {
@@ -141,9 +142,9 @@ function renderNovemberSettlement(workflow) {
     ${blocked ? "<p class='notice'>Az elfogadáshoz várd meg a reklamáció megválaszolását, vagy vond vissza.</p>" : ""}
   ` : `<p class="notice">${escapeHtml(workflow.financialBreakdown?.message || "A novemberi elszámolás még nincs publikálva.")}</p>`}`;
 
-  $("#november-invoices").hidden = !ready && !preview;
+  $("#november-invoices").hidden = efo || (!ready && !preview);
   $("#november-payment").hidden = (!ready || !payment) && !preview;
-  $("#november-payment").innerHTML = `<h3>Kifizetés</h3><p role="status">${paid ? "A kifizetés lezárult." : invoiceHeld ? "A folyamatot az adminisztrátor átmenetileg zárolta." : "Kifizetésre vár."}</p>`;
+  $("#november-payment").innerHTML = `<h3>Kifizetés</h3><p role="status">${paid ? "A kifizetés lezárult." : invoiceHeld ? "A folyamatot az adminisztrátor átmenetileg zárolta." : efo ? "EFO – számla nélkül kifizetésre vár." : "Kifizetésre vár."}</p>`;
 
   const guide = $("#november-invoice-guide");
   const tig = workflow.tigBreakdown;

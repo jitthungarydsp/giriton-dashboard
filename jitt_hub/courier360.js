@@ -442,7 +442,7 @@ function c360HubExcelFinance(p){
   if(!p.hubExcelFinanceLoaded)return c360Missing('A Hub Excel elszámolás betöltése…');
   const data=p.hubExcelFinance;
   if(!data?.row)return c360Missing('Ehhez a hónaphoz nincs feltöltött Hub Excel elszámolás ennél a futárnál.');
-  return dailyWorkbenchMarkup(data,false,true);
+  return dailyWorkbenchMarkup(data,false,true,p.payment?.efo);
 }
 function c360ApplyWorkbench(result){
   const p=courier360State.payload;
@@ -476,22 +476,23 @@ function c360NovemberStatusDialog(p){
   const doc=p.payment?.transfer?.document;
   const summary=done('settlement')&&done('tig');
   const check=states.invoice_check||{};
-  const invoice=done('invoice_check')?'Jóváhagyva':done('invoice_submit')?'Ellenőrzésre vár':summary?'Feltöltésre vár':'Zárolva';
-  const payment=done('invoice_payment')||p.payment?.closed?'Kifizetve':done('invoice_check')?'Kifizetési feltételek ellenőrzése':'Zárolva';
-  const mayReview=!!doc&&done('invoice_submit')&&!done('invoice_check')&&!done('invoice_payment')&&!p.payment?.closed&&!!p.financeSnapshot?.id&&!p.hubExcelFinance?.hasChanges;
+  const efo=p.payment?.efo;
+  const invoice=efo?'EFO – nem szükséges':done('invoice_check')?'Jóváhagyva':done('invoice_submit')?'Ellenőrzésre vár':summary?'Feltöltésre vár':'Zárolva';
+  const payment=done('invoice_payment')||p.payment?.closed?'Kifizetve':efo&&summary?'Kifizetésre vár':!efo&&done('invoice_check')?'Kifizetési feltételek ellenőrzése':'Zárolva';
+  const mayReview=!efo&&!!doc&&done('invoice_submit')&&!done('invoice_check')&&!done('invoice_payment')&&!p.payment?.closed&&!!p.financeSnapshot?.id&&!p.hubExcelFinance?.hasChanges;
   return `<p>${esc(p.periodStart.slice(0,7))} · #${esc(p.courier.id)}</p>
     <p><strong>1. Teljesítés-összesítő:</strong> ${summary?'Elfogadva':'Elfogadásra vár'}</p>
     <p><strong>2. Számlakezelés:</strong> ${invoice}</p>
     <p><strong>3. Kifizetés:</strong> ${payment}</p>
-    ${summary&&!done('invoice_payment')&&!p.payment?.closed&&p.financeSnapshot?.id?`<form data-c360-november-reset><label>Visszaállítás indoka<textarea name="note" required maxlength="1000"></textarea></label><p>A teljesítés-összesítőt újra el kell fogadni. A számla jóváhagyását újra ellenőrizni kell; a dokumentumok és reklamációk megmaradnak.</p><p role="status" data-reset-result></p><button class="c360-button" type="submit">Vissza az összesítő elfogadásához</button></form>`:''}
-    ${doc?`<h3>Bevételi számla</h3>${paymentDocumentLink(p,doc)}<p style="white-space:pre-wrap">${esc(check.status_note||'Admin ellenőrzésre vár.')}</p><button type="button" class="c360-button" data-c360-invoice-recheck ${!mayReview?'disabled':''}>Számla újraellenőrzése</button> <button type="button" class="c360-button" data-c360-profile>Futár adatlapja</button><p role="status" data-invoice-recheck-result></p>`:''}
+    ${summary&&!done('invoice_payment')&&!p.payment?.closed&&p.financeSnapshot?.id?`<form data-c360-november-reset><label>Visszaállítás indoka<textarea name="note" required maxlength="1000"></textarea></label><p>A teljesítés-összesítőt újra el kell fogadni. ${efo?'':'A számla jóváhagyását újra ellenőrizni kell. '} a dokumentumok és reklamációk megmaradnak.</p><p role="status" data-reset-result></p><button class="c360-button" type="submit">Vissza az összesítő elfogadásához</button></form>`:''}
+    ${!efo&&doc?`<h3>Bevételi számla</h3>${paymentDocumentLink(p,doc)}<p style="white-space:pre-wrap">${esc(check.status_note||'Admin ellenőrzésre vár.')}</p><button type="button" class="c360-button" data-c360-invoice-recheck ${!mayReview?'disabled':''}>Számla újraellenőrzése</button> <button type="button" class="c360-button" data-c360-profile>Futár adatlapja</button><p role="status" data-invoice-recheck-result></p>`:''}
     ${mayReview?`<form data-c360-november-review><label>Döntés indoka<textarea name="note" required maxlength="1000"></textarea></label>
       <p role="status" data-review-result></p><button class="c360-button" type="submit" name="decision" value="approve_invoice">Számla elfogadása</button>
       <button class="c360-button" type="submit" name="decision" value="reject_invoice">Visszaküldés számlafeltöltésre</button></form>`:''}`;
 }
 function c360Finance(p){
   const f=p.finance,snapshot=p.financeSnapshot,details=p.financeDetails;
-  const steps=['settlement','tig','invoice_submit','invoice_check','invoice_payment'];
+  const steps=p.payment?.efo?['settlement','tig','invoice_payment']:['settlement','tig','invoice_submit','invoice_check','invoice_payment'];
   const paid=p.closure?.status==='done'||p.workflowStates?.invoice_payment?.status==='done';
   const current=paid?null:steps.find(key=>p.workflowStates?.[key]?.status!=='done');
   const currentNote=current?p.workflowStates?.[current]?.status_note:'';
@@ -499,7 +500,7 @@ function c360Finance(p){
   const active=c360ActiveFinanceStep(p);
   return `<div class="c360-finance-summary">
     <article class="panel c360-finance-total"><span>Kifizetendő</span><strong>${p.hubExcelFinance?.row?(p.hubExcelFinance.row.finalAmountHuf==null?'Ellenőrizendő':huf(p.hubExcelFinance.row.finalAmountHuf)):'—'}</strong><small>${p.hubExcelFinance?.row?`Hub ${esc(p.hubExcelFinance.row.source)} ${p.hubExcelFinance.hasChanges?'munkapéldány':'elszámolás'}`:p.hubExcelFinanceLoaded?'Nincs feltöltött Hub Excel elszámolás':'Hub Excel betöltése…'}</small></article>
-    <button type="button" class="panel c360-settlement-status" data-c360-settlement-status aria-haspopup="dialog"><span>Elszámolás állapota</span><strong>${esc(f?.status||'Nincs rögzítve')}</strong><small>${snapshot?c360Date(snapshot.createdAt):''}</small></button>
+    <button type="button" class="panel c360-settlement-status" data-c360-settlement-status aria-haspopup="dialog"><span>Elszámolás állapota</span><strong>${esc(p.payment?.efo&&current==='invoice_payment'?'Kifizetésre vár':f?.status||'Nincs rögzítve')}</strong><small>${snapshot?c360Date(snapshot.createdAt):''}</small></button>
     <button type="button" class="panel c360-advance-card" data-c360-advance aria-haspopup="dialog"><span>${advance&&(advance.activeCount||advance.pendingCount||advance.unlinkedCount||advance.remainingHuf>0)?'<i class="c360-advance-light" aria-label="Van nyitott előleg" role="img"></i> ':''}Nyitott fizetési előleg</span><strong>${advance?huf(advance.remainingHuf):esc(unavailable)}</strong>${advance?`<small>Fennmaradó törlesztés · ${advance.pendingCount} elbírálásra váró igény${advance.pendingCount?' · '+huf(advance.pendingHuf):''}${advance.unlinkedCount?' · ütemezés nélküli előleg is van':''}</small>`:''}</button>
     <article class="panel"><span>ÁFA-státusz</span><strong>${esc(details?.vatStatus||unavailable)}</strong></article>
   </div>
@@ -1350,7 +1351,7 @@ function renderCourier360(){
     <dialog id="c360-status-dialog" class="c360-profile-dialog" aria-labelledby="c360-status-title">
       <header><h2 id="c360-status-title">Elszámolási státusz · ${esc(p.courier.name)}</h2><form method="dialog"><button class="c360-button">Bezárás</button></form></header>
       ${p.periodStart==='2026-11-01'?c360NovemberStatusDialog(p):`<form data-c360-status-form><p>${esc(courier360State.month)} · #${esc(p.courier.id)}</p>
-        <label>Új állapot <select name="target">${[['settlement_wait','Elszámolás elfogadására vár'],['tig_wait','Teljesítés-összesítő elkészítésére vár'],['tig_accept','Teljesítés-összesítő áttekintésre vár'],['invoice_upload','Számlafeltöltésre vár'],['invoice_check','Számlaellenőrzésre vár'],['payment_wait','Kifizetésre vár']].map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>
+        <label>Új állapot <select name="target">${[['settlement_wait','Elszámolás elfogadására vár'],['tig_wait','Teljesítés-összesítő elkészítésére vár'],['tig_accept','Teljesítés-összesítő áttekintésre vár'],['invoice_upload','Számlafeltöltésre vár'],['invoice_check','Számlaellenőrzésre vár'],['payment_wait','Kifizetésre vár']].filter(([key])=>!p.payment?.efo||!['invoice_upload','invoice_check'].includes(key)).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>
         <label>Módosítás indoka <textarea name="note" required maxlength="2000"></textarea></label>
         <p>A státuszváltás az adott havi folyamatot állítja át, és lezárja annak nyitott elszámolási reklamációit. A havi PWA-láthatóságot nem módosítja.</p>
         <p role="status" data-c360-status-result></p><button class="c360-button" type="submit">Státusz mentése</button>
