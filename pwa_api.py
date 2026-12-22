@@ -28107,6 +28107,7 @@ def create_salary_advance_request(
         params={
             "select": "id,status",
             "courier_id": f"eq.{courier_id}",
+            "status": "not.in.(closed,rejected)",
             "limit": "1",
         },
         schema="settlement",
@@ -28114,7 +28115,7 @@ def create_salary_advance_request(
     if existing_rows:
         raise HTTPException(
             status_code=409,
-            detail="Már van fizetés előleg igényed. Új igény nem indítható.",
+            detail="Már van folyamatban lévő fizetésielőleg-igényed. Új igényt a lezárása után indíthatsz.",
         )
     amounts = salary_advance_installment_amounts(requested_amount, months)
     rows = supabase_rest(
