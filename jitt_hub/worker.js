@@ -1426,12 +1426,14 @@ async function hubFinanceWorkbench(request,env,user){
   if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month||'')||!/^\d+$/.test(courier))return jsonResponse({error:'Érvénytelen hónap vagy futár.'},400);
   const sourceEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY};
   const readDraft=async()=> (await supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'hub_finance_draft_preview',{period_start:'eq.'+month+'-01',courier_id:'eq.'+courier,select:'*',limit:1}))[0];
-  const readBase=async()=>{
+  // One calculation per request: publication needs the same verified base twice.
+  let basePromise;
+  const readBase=()=>basePromise??=(async()=>{
     const previewUrl=new URL('/api/pwa-finance-preview',request.url);previewUrl.search=new URLSearchParams({month,courier});
     const response=await hubFetch(new Request(previewUrl,{headers:request.headers}),env);
     const value=await response.json();if(!response.ok||!value.row)throw Error(value.error||'Nincs szerkeszthető elszámolás.');
     return {row:value.row.manualBaseRow||value.row,source:value.source,excelFileName:value.excelFileName,excelSessionId:value.excelSessionId};
-  };
+  })();
   let draft=await readDraft();
   if(body){
     let base=null,source=draft?.source_mode||'excel',rows=null;
