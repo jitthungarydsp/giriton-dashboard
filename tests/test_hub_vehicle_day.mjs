@@ -5,7 +5,7 @@ test('only active Hub shifts are shown, with saved and daily actual vehicles',()
  const result=buildHubVehicleDay([{id:'a',courier_id:7725,warehouse_code:'BUD1',slot_from:'08:00:00',slot_to:'16:00:00',active:true},{id:'b',courier_id:1,active:false}], [{booking_id:'a',plate_key:'ABC123'}], [{plate_key:'ABC123',display_plate:'ABC-123',warehouse:'BUD1',status:'AKTIV',is_current:true}], [{courier_id:7725,warehouse_code:'BUD1',vehicle_plate:'ABC-123'}], [{courier_id:7725,courier_name:'Nagy István'}]);
  assert.equal(result.rows.length,1);assert.equal(result.rows[0].name,'Nagy István');assert.equal(result.rows[0].plate,'ABC123');assert.deepEqual(result.rows[0].actual,['ABC123']);
 });
-test('source loading never uses MűszakPro and filters Hub bookings by day',async()=>{
+test('source loading retains Hub bookings as the shift source',async()=>{
  const seen=[];await hubVehicleDay('2026-12-21',{},async(_env,schema,table,params)=>{seen.push({schema,table,params});return []});
  const hub=seen.find(x=>x.table==='courier_hub_shift_bookings_raw');assert.equal(hub.params.work_date,'eq.2026-12-21');assert.equal(hub.params.active,'eq.true');assert.ok(seen.every(x=>x.schema==='public'&&!x.table.includes('muszakpro')));
 });
@@ -24,4 +24,16 @@ test('ambiguous identities or conflicting boxes are flagged and never silently a
  const unique=[{courier_id:1,email:'shared@example.hu'}];const multiple=buildHubVehicleDay(shifts,[],[],[],unique,[box,{...box,plate_key:'DEF456'}]);assert.equal(multiple.rows[0].plate,'');assert.equal(multiple.rows[0].sheetAmbiguous,true);
  const manual=buildHubVehicleDay(shifts,[{booking_id:'a',plate_key:'DEF456'}],[],[],unique,[box]);assert.equal(manual.rows[0].plate,'DEF456');assert.equal(manual.rows[0].sheetPlate,'ABC123');assert.equal(manual.rows[0].sheetConflict,true);
  const unavailable=buildHubVehicleDay(shifts,[],[],[],unique,[box],[],false);assert.equal(unavailable.rows[0].plate,'');assert.equal(unavailable.sheetAvailable,false);
+});
+
+
+test('current MűszakPro snapshot replaces old import, including removals and changed plates',async()=>{
+ const headers=['work_date','warehouse','box_id','display_plate','booked_email','box_status','shifts_json'];
+ const shift={id:'a',work_date:'2026-12-21',courier_id:7725,warehouse_code:'BUD1',slot_from:'08:00',active:true};
+ const imported={work_date:'2026-12-21',warehouse:'BUD1',box_status:'FOGLALT',booked_email:'a@example.hu',plate_key:'OLD123',source_data:{shifts_json:'["BUD1_08:00"]'}};
+ let snapshot={headers_json:headers,rows_json:[['2026-12-21','BUD1','1','NEW-123','a@example.hu','FOGLALT','["BUD1_08:00"]']],last_synced_to_supa_at:'2026-12-20T12:00:00Z'};
+ const read=async(_env,_schema,table)=>({courier_hub_shift_bookings_raw:[shift],vehicle_box_schedule:[imported],courier_master:[{courier_id:7725,email:'a@example.hu'}],mp_sheet_snapshots:[snapshot]}[table]||[]);
+ let result=await hubVehicleDay('2026-12-21',{},read);assert.equal(result.rows[0].plate,'NEW123');assert.equal(result.boxSource,'muszakpro');assert.equal(result.sheetSyncedAt,snapshot.last_synced_to_supa_at);
+ snapshot={...snapshot,rows_json:[]};result=await hubVehicleDay('2026-12-21',{},read);assert.equal(result.rows[0].plate,'');
+ snapshot={headers_json:['invalid'],rows_json:[]};result=await hubVehicleDay('2026-12-21',{},read);assert.equal(result.rows[0].plate,'OLD123');assert.equal(result.boxSource,'import');
 });

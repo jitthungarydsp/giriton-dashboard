@@ -30,10 +30,22 @@ export function buildHubVehicleDay(shifts,assignments,fleet,routes,people,boxes=
  const sheetSyncedAt=boxes.map(b=>text(b.last_seen_at)).filter(Boolean).sort().at(-1)||null;
  return {rows,fleet:available,assignments,sheetAvailable:sourceStatus,sheetSyncedAt};
 }
+// MűszakPro synchronizes whole worksheets as header + row matrices.
+export function parseFleetSnapshot(snapshot, required){
+ if(!snapshot||!Array.isArray(snapshot.headers_json)||!Array.isArray(snapshot.rows_json))throw Error('INVALID_FLEET_SNAPSHOT');
+ const headers=snapshot.headers_json.map(text);
+ if(new Set(headers.filter(Boolean)).size!==headers.filter(Boolean).length||required.some(k=>!headers.includes(k)))throw Error('INVALID_FLEET_SNAPSHOT_HEADERS');
+ return snapshot.rows_json.filter(Array.isArray).map(cells=>Object.fromEntries(headers.map((h,i)=>[h,cells[i]??'']).filter(([h])=>h)));
+}
+function snapshotBoxes(snapshot,date){
+ return parseFleetSnapshot(snapshot,['work_date','warehouse','box_id','display_plate','booked_email','box_status','shifts_json'])
+  .filter(row=>text(row.work_date).slice(0,10)===date)
+  .map(row=>({...row,plate_key:normalize(text(row.display_plate).split('(')[0]),source_data:row,last_seen_at:snapshot.last_synced_to_supa_at}));
+}
 export async function hubVehicleDay(date,env,read){
  const limit=5000,common={work_date:'eq.'+date,limit};
  const source=(table,params)=>read(env,'public',table,params);
- const [shifts,assignments,fleet,routes,boxes,people,identityResult]=await Promise.all([
+ const [shifts,assignments,fleet,routes,importedBoxes,people,identityResult,snapshotResult]=await Promise.all([
   source('courier_hub_shift_bookings_raw',{...common,dsp_id:'eq.8',active:'eq.true',select:'id,work_date,courier_id,courier_name,email,warehouse_code,slot_from,slot_to,active',order:'slot_from.asc,id.asc'}),
   source('hub_shift_vehicle_assignments',{...common,select:'booking_id,work_date,courier_id,warehouse_code,slot_from,slot_to,plate_key',order:'booking_id.asc'}),
   source('vehicle_fleet_registry',{is_current:'eq.true',status:'eq.AKTIV',select:'plate_key,display_plate,warehouse,status,is_current',order:'car_id.asc',limit}),
@@ -41,8 +53,16 @@ export async function hubVehicleDay(date,env,read){
   source('vehicle_box_schedule',{...common,is_current:'eq.true',select:'work_date,warehouse,box_id,plate_key,booked_email,box_status,source_data,last_seen_at',order:'warehouse.asc,box_id.asc'}),
   source('courier_master',{select:'courier_id,courier_name,email',order:'courier_id.asc',limit}),
   source('courier_hub_courier_identity_raw',{dsp_id:'eq.8',select:'courier_id,email',order:'courier_id.asc',limit}).then(rows=>({rows,ok:true}),()=>({rows:[],ok:false})),
+  source('mp_sheet_snapshots',{sheet_name:'eq.BOX_NAPI',select:'sheet_name,headers_json,rows_json,last_synced_to_supa_at',limit:2}).then(rows=>({rows,ok:true}),()=>({rows:[],ok:false})),
  ]);
- if([shifts,assignments,fleet,routes,boxes,people].some(a=>a.length>=limit))throw Error('SOURCE_LIMIT');
+ if([shifts,assignments,fleet,routes,importedBoxes,people].some(a=>a.length>=limit))throw Error('SOURCE_LIMIT');
  const sourceStatus=identityResult.ok&&identityResult.rows.length<limit;
- return buildHubVehicleDay(shifts,assignments,fleet,routes,people,boxes,identityResult.rows,sourceStatus);
+ let boxes=importedBoxes,boxSource='import';
+ try {
+  if(snapshotResult.ok&&snapshotResult.rows.length===1){boxes=snapshotBoxes(snapshotResult.rows[0],date);boxSource='muszakpro';}
+ } catch {boxSource='import';}
+ const result=buildHubVehicleDay(shifts,assignments,fleet,routes,people,boxes,identityResult.rows,sourceStatus);
+ result.boxSource=boxSource;
+ if(boxSource==='muszakpro')result.sheetSyncedAt=text(snapshotResult.rows[0].last_synced_to_supa_at)||null;
+ return result;
 }

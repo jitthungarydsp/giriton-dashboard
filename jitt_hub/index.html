@@ -563,7 +563,7 @@
   <script src="/schedule-day-draft.js?v=standby-cards"></script>
   <script src="/schedule-booking.js?v=slot-availability"></script>
   <script src="/database-search.js?v=tax-check-3"></script>
-  <script src="/vehicle-calendar.js?v=hub-car-day-2" defer></script>
+  <script src="/vehicle-calendar.js?v=hub-car-day-3" defer></script>
   <script src="/jobs.js?v=5" defer></script>
   <script>
     const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],nf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:2}),mf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:0});let data=null,chosen=null;const huf=v=>`${mf.format(Math.round(Number(v||0)))} Ft`,short=v=>{const n=Math.abs(Number(v||0));return n>=1e6?`${(n/1e6).toLocaleString('hu-HU',{maximumFractionDigits:2})} M Ft`:huf(n)},hours=v=>`${nf.format(Number(v||0))} óra`,days=v=>`${nf.format(Number(v||0)/24)} nap`,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c])),monthLabel=c=>new Date(`${c}-01T12:00:00`).toLocaleDateString('hu-HU',{year:'numeric',month:'long'}),metrics=()=>data?.processMetrics||null,stage=k=>metrics()?.[k]||{},mv=k=>Number(metrics()?.[k]||0),tot=()=>data?.totals||{};
