@@ -121,7 +121,7 @@ const state = {
   settlementImportDraggedColumnId: "",
   settlementImportDraggedSheetId: "",
 };
-const APP_VERSION = "v338";
+const APP_VERSION = "v339";
 const QUALITY_COMPLAINT_START_MONTH = "2026-11";
 const $ = (selector) => document.querySelector(selector);
 
@@ -6517,6 +6517,29 @@ function showOnlyWorkflowPanel(panelId) {
   });
 }
 
+function renderAdvanceInvoiceGuide(workflow) {
+  const guide = $("#advance-invoice-guide");
+  const content = $("#advance-invoice-guide-content");
+  if (!guide || !content) return;
+  const advance = workflow?.salaryAdvanceInvoiceGuide;
+  if (!advance || advance.processId !== workflow.process || !/^\d{4}-\d{2}-\d{2}$/.test(advance.startDate || "") || !(Number(advance.requestedAmountHuf) > 0)) {
+    guide.hidden = true;
+    content.innerHTML = "";
+    guide.open = false;
+    return;
+  }
+  const month = formatMonthLabel(advance.startDate.slice(0, 7));
+  const item = `Szállítási díj – előleg számla - ${month}`;
+  const note = `${advance.courierId} – előleg számla - ${month}`;
+  content.innerHTML = `<p>A számlát az alábbi adatokkal állítsd ki, majd töltsd fel ide.</p>
+    <p><strong>Vevő:</strong> Just in Time Transport Hungary Kft.<br>1201 Budapest, Atléta utca 44.<br>Adószám: 32649460-2-43</p>
+    <p><strong>Igényelt hónap:</strong> ${escapeHtml(month)}<br><strong>Igényelt előleg összege:</strong> ${escapeHtml(formatHuf(advance.requestedAmountHuf))}</p>
+    <p><strong>Termék vagy szolgáltatás megnevezése:</strong><br>${escapeHtml(item)}</p>
+    <p>A termék megjegyzésében is szerepelhet: <strong>${escapeHtml(note)}</strong>. Ha ott nem adható meg, írd a számla lábrészében található megjegyzésbe. A hónap és az „előleg számla” megjelölés a kiállított számlán szerepeljen.</p>
+    <p>Az áfát a rád vonatkozó szabályok szerint válaszd ki. A mintaszámla áfabeállítása nem minden futárra érvényes.</p>`;
+  guide.hidden = false;
+}
+
 function renderWorkflow() {
   if (state.workflow?.novemberSettlement) {
     renderNovemberSettlement(state.workflow);
@@ -6525,6 +6548,7 @@ function renderWorkflow() {
     return;
   }
   resetNovemberSettlement();
+  renderAdvanceInvoiceGuide(state.workflow);
   applyInvoiceValidationOverride();
   renderWorkflowSteps();
   renderAdminWorkflowActions();

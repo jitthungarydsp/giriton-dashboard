@@ -19029,6 +19029,33 @@ def november_expense_invoices(courier_id: str, month: date) -> list[dict]:
             if re.fullmatch(r"[0-9a-f-]{36}--[A-Za-z0-9_.-]{1,110}\.pdf", str(row.get("name") or ""))]
 
 
+def salary_advance_invoice_guide(user: dict[str, Any], month: date, process_id: str) -> dict[str, Any] | None:
+    """Return invoice instructions only for the courier's matching advance workflow."""
+    if not process_id:
+        return None
+    courier_id, _ = courier_identity(user)
+    rows = optional_supabase_rows(
+        "courier_salary_advance_request", schema="settlement", timeout=15,
+        params={
+            "select": "courier_id,start_date,requested_amount_huf,process_id,status",
+            "courier_id": f"eq.{courier_id}", "process_id": f"eq.{process_id}",
+            "start_date": f"eq.{month.isoformat()}",
+            "status": "in.(approved,paid,closed)", "limit": "2",
+        },
+    )
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    try:
+        amount = int(row.get("requested_amount_huf") or 0)
+        start = date.fromisoformat(str(row.get("start_date") or "")[:10])
+    except (ValueError, TypeError):
+        return None
+    if amount <= 0 or start != month or str(row.get("process_id") or "") != process_id:
+        return None
+    return {"courierId": courier_id, "processId": process_id, "startDate": start.isoformat(), "requestedAmountHuf": amount}
+
+
 def build_workflow(
     user: dict[str, Any],
     month: date,
@@ -19456,6 +19483,7 @@ def build_workflow(
                 step['locked'] = True
     return {
         "novemberSettlement": november_flow,
+        "salaryAdvanceInvoiceGuide": salary_advance_invoice_guide(user, month, process_id),
         "companyExpenseInvoices": company_expenses,
         "companyExpenseError": company_expense_error,
         "workflowHeld": individual_hold,
