@@ -198,3 +198,6 @@
 .c360-advance-overview span,.c360-advance-overview strong { display:block; }
 .c360-advance-overview strong { font-size:20px; margin-top:5px; }
 @media(max-width:600px){.c360-advance-overview{grid-template-columns:1fr}}
+/* Jóváhagyott előleg a futárlistában és a kezelőablakban. */
+.daily-task-row.daily-advance-approved { border:2px solid #62bb82; border-radius:9px; padding:12px; margin:4px 0; }
+#daily-advance-dialog .panel.c360-advance-approved { border:2px solid #62bb82; }

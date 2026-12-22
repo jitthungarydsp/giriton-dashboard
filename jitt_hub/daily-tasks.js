@@ -6,7 +6,7 @@ const dailyTaskGroups = {
   shifts: {title: 'Hub–MűszakPro eltérések', empty: 'A mai MűszakPro-foglalásoknál nincs jelzett eltérés.', note: 'Az összevetés a mai MűszakPro-foglalásokból indul ki.'},
   absences: {title: 'Nem jelentek meg', empty: 'A jelenléti adatokban nincs rögzített hiányzás.'},
   payments: {title: 'Kifizetésre várnak', empty: 'Nincs kifizetésre váró elszámolás.'},
-  advances: {title: 'Fizetési előlegek', empty: 'Nincs rögzített fizetésielőleg-igény vagy törlesztési terv.', note:'Az összes előleg, a kezdő hónaptól és állapottól függetlenül.'},
+  advances: {title: 'Fizetési előlegek', empty: 'Nincs megjeleníthető fizetésielőleg-igény.', note:'A kifizetett és lezárt igények a futár részletes előlegadataiban láthatók.'},
 };
 const dailyRosterColumns = [
   ['name', 'Futár'], ['workflows', 'Elszámolás'], ['settlement', 'Elszámolási reklamáció'],
@@ -137,7 +137,7 @@ function dailyTaskRow(row, index, group = dailyTaskGroup) {
   if (group === 'advances') {
     const next = row.nextPeriod ? ` · Következő nyitott részlet ${esc(monthLabel(row.nextPeriod.slice(0, 7)))}` : '';
     const remaining = row.remaining != null ? `<p>Hátralévő törlesztés ${huf(row.remaining)}${next}</p>` : '';
-    return `<li class="daily-task-row"><div>${identity}<p>${esc(advanceStatuses[row.status]||row.status||'Ismeretlen állapot')} · Kezdés ${c360Date(row.start_date, false)}</p>${remaining}</div>
+    return `<li class="daily-task-row${row.status==='approved'?' daily-advance-approved':''}"><div>${identity}<p>${esc(advanceStatuses[row.status]||row.status||'Ismeretlen állapot')} · Kezdés ${c360Date(row.start_date, false)}</p>${remaining}</div>
       <div class="daily-task-actions"><strong>${huf(row.requested_amount_huf)}</strong>${actionButton('Előleg kezelése', true)}</div></li>`;
   }
 
@@ -207,13 +207,17 @@ function renderDailyRoster(root, query, hubId) {
   }).join('') || '<tr><td colspan="5">Nincs találat.</td></tr>'}</tbody></table></div>`;
 }
 
+function dailyVisibleRows(group,rows) {
+  return (rows||[]).map((row,index)=>({row,index})).filter(({row})=>group!=='advances'||!['paid','closed','done'].includes(row.status));
+}
+
 function renderDailyTasks() {
   $$('[data-daily-group]').forEach(button => {
     const group = button.dataset.dailyGroup;
     const rows = dailyTasksPayload?.[group]?.rows;
     button.setAttribute('aria-pressed', String(group === dailyTaskGroup));
     const count = button.querySelector('.daily-task-count');
-    if (count) count.textContent = rows ? nf.format(rows.length) : '—';
+    if (count) count.textContent = rows ? nf.format(dailyVisibleRows(group,rows).length) : '—';
   });
   const group = dailyTaskGroups[dailyTaskGroup];
   $('#daily-status-filters').hidden=dailyTaskGroup!=='statuses';
@@ -237,11 +241,12 @@ function renderDailyTasks() {
     list.replaceChildren();
     return;
   }
-  const rows = (section.rows || []).map((row, index) => {
+  const visible=dailyVisibleRows(dailyTaskGroup,section.rows);
+  const rows = visible.map(({row,index}) => {
     const matches=hubId?String(row.courier_id)===hubId:rekiText(`${row.courier_name ?? ''} ${row.courier_id ?? ''}`).includes(query);
     return matches?dailyTaskRow(row,index):'';
   }).join('');
-  const message = section.error || (section.rows?.length ? 'Nincs találat a keresésre.' : section.empty || group.empty);
+  const message = section.error || (visible.length ? 'Nincs találat a keresésre.' : section.empty || group.empty);
   list.innerHTML = rows || `<li class="empty">${esc(message)}</li>`;
   if(dailyTaskGroup==='shifts')renderScheduleBookingAttempts();
 }

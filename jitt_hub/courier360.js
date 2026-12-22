@@ -689,7 +689,7 @@ async function c360OpenAdvance(courierOverride=null) {
     body.innerHTML=`<div class="c360-advance-overview"><div><span>Aktuális havi nyitott részlet · ${esc(currentMonth)}</span><strong>${huf(current)}</strong></div><div><span>Összes hátralévő részlet</span><strong>${huf(remaining)}</strong></div></div>`+createForm+`<h3>Előlegigények</h3>`+(requests.map(row=>{
       const editable=canManage&&row.status!=='rejected';
       const active=editable&&['requested','approved'].includes(row.status);
-      return `<section class="panel c360-advance-request"><h3>${huf(row.requested_amount_huf)} · ${esc(c360AdvanceLabels[row.status]||row.status)}</h3>
+      return `<section class="panel c360-advance-request${row.status==='approved'?' c360-advance-approved':''}"><h3>${huf(row.requested_amount_huf)} · ${esc(c360AdvanceLabels[row.status]||row.status)}</h3>
         <p>${esc(row.start_date)} · ${esc(row.installment_months)} hónap · havi ${huf(row.monthly_amount_huf)}</p><p>Folyamat: ${esc(row.process_id||'—')} · Igényelte: ${esc(row.requested_by||'—')}${row.requested_at?' · '+esc(c360Date(row.requested_at)):''}</p>
         ${row.note?`<p class="c360-message">${esc(row.note)}</p>`:''}
         ${editable?`<form data-advance-form data-id="${esc(row.id)}" data-expected="${esc(row.updated_at)}">

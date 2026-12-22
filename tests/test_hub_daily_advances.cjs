@@ -12,3 +12,16 @@ test('new advance request requires admin and stores a requested record for the s
  const forbidden=await c.courier360SalaryAdvance(request.clone(),{SUPABASE_SERVICE_ROLE_KEY:'key',SUPABASE_URL:'https://db.example'},{role:'courier',username:'x'});assert.equal(forbidden.status,403);assert.equal(saved,null);
  const success=await c.courier360SalaryAdvance(request,{SUPABASE_SERVICE_ROLE_KEY:'key',SUPABASE_URL:'https://db.example'},{role:'admin',username:'admin'});assert.equal(success.status,200);assert.equal(saved.courier_id,'7644');assert.equal(saved.status,'requested');assert.equal(saved.monthly_amount_huf,30000);assert.equal(saved.start_date,'2026-12-01');
 });
+
+test('approved advance row alone gets the green-border marker',()=>{
+ const code=fs.readFileSync('jitt_hub/daily-tasks.js','utf8');const part=code.slice(code.indexOf('function dailyTaskRow('),code.indexOf('function renderDailyRoster('));
+ const c={dailyTaskGroup:'advances',dailyTasksPayload:{},esc:v=>String(v??''),advanceStatuses:{approved:'Jóváhagyott igény',requested:'Elbírálásra vár'},c360Date:v=>v,huf:v=>String(v)};vm.createContext(c);vm.runInContext(part,c);
+ assert.match(c.dailyTaskRow({courier_id:7644,status:'approved',start_date:'2026-12-01'},0),/daily-advance-approved/);
+ assert.doesNotMatch(c.dailyTaskRow({courier_id:7644,status:'requested',start_date:'2026-12-01'},0),/daily-advance-approved/);
+});
+
+test('paid and closed requests are excluded from the advance list without changing row indexes',()=>{
+ const code=fs.readFileSync('jitt_hub/daily-tasks.js','utf8');const part=code.slice(code.indexOf('function dailyVisibleRows('),code.indexOf('function renderDailyTasks('));const c={};vm.createContext(c);vm.runInContext(part,c);
+ const source=[{status:'closed'},{status:'approved'},{status:'paid'},{status:'rejected'},{status:'requested'},{status:'done'}];
+ const result=c.dailyVisibleRows('advances',source);assert.deepEqual(Array.from(result,x=>x.index),[1,3,4]);assert.equal(c.dailyVisibleRows('quality',source).length,6);
+});
