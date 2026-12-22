@@ -2746,7 +2746,7 @@ async function courier360SalaryAdvance(request,env,user) {
   if(request.method==='GET'){
     const source=credential?{...env,SUPABASE_READ_KEY:credential}:env;
     const courier_id='eq.'+courier;
-    const [requests,installments,plans]=await Promise.all([
+    const [requests,installments,plans,invoiceResult]=await Promise.all([
       supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_salary_advance_request',{courier_id,
         select:'id,status,requested_amount_huf,installment_months,monthly_amount_huf,start_date,note,requested_by,requested_at,approved_by,approved_at,paid_by,paid_at,plan_id,process_id,updated_at',
         order:'requested_at.desc,id.asc',limit:200}),
@@ -2754,9 +2754,11 @@ async function courier360SalaryAdvance(request,env,user) {
         select:'plan_id,period_start,amount_huf,installment_no,installment_count,status',
         order:'period_start.asc,id.asc',limit:2000}),
       supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_salary_advance_plan',{courier_id,select:'id,status,requested_amount_huf,installment_months,monthly_amount_huf,start_date,note,created_at',order:'start_date.desc,id.asc',limit:200}),
+      supabaseFetch(source,PUBLIC_SCHEMA,'peopleforce_documents',{courier_id,select:'id,document_type,document_month,file_name,title,note,uploaded_at',order:'uploaded_at.desc,id.desc',limit:2000}).then(rows=>({rows,available:rows.length<2000}),()=>({rows:[],available:false})),
     ]);
     if(requests.length>=200||plans.length>=200||installments.length>=2000)throw new Error('Incomplete salary advance history');
-    return jsonResponse({requests,installments,plans,canManage,
+    const invoices=invoiceResult.available?invoiceResult.rows.filter(d=>{const type=key(d.document_type);return type==='invoice'||/^process:[a-z0-9_-]+:invoice$/i.test(type)}).map(d=>({id:d.id,name:key(d.file_name)||key(d.title)||'Számla',month:d.document_month,processId:paymentDocumentProcess(d),uploadedAt:d.uploaded_at})).filter(d=>d.processId):[];
+    return jsonResponse({requests,installments,plans,invoices,invoiceDocumentsAvailable:invoiceResult.available,canManage,
       ...(!credential&&isAdmin?{managementNotice:'Az előlegek megtekinthetők. Az éles Hub írási hozzáférésének beállítása még hiányzik.'}:{})});
   }
   if(!isAdmin||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Az előleg módosításához adminjog szükséges.'},403);
@@ -3275,6 +3277,24 @@ async function courier360Profile(request, env, user) {
   });
   if (!profile) return jsonResponse({error: 'Ehhez a futárhoz nincs rögzített adatlap.'}, 404);
   return jsonResponse({profile,canUploadPortrait:canUploadCourierPortrait(user),canEditTaxStatus:['admin','superadmin'].includes(String(user.role||'').toLowerCase())});
+}
+
+async function courier360UpdateProfileBank(env,user,body) {
+  const id=key(body?.courier),account=normalizePaymentBankAccount(body?.bankAccount),expected=body?.expectedBankAccount;
+  if(!/^\d{1,12}$/.test(id)||!(expected===null||typeof expected==='string')||!account)return jsonResponse({error:'Adj meg 16, 24 vagy 32 számjegyből álló bankszámlaszámot.'},422);
+  const service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);if(!service)return jsonResponse({error:'A profil írási hozzáférése nincs beállítva.'},503);
+  const source={...env,SUPABASE_READ_KEY:service};
+  const [old]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+id,select:'courier_id,bank_account_number,billing_data_updated_at',limit:1});
+  if(!old)return jsonResponse({error:'A futár adatlapja nem található.'},404);
+  if((old.bank_account_number??null)!==expected)return jsonResponse({error:'A bankszámlaszám időközben változott. Töltsd újra az adatlapot.'},409);
+  if(old.bank_account_number===account)return jsonResponse({ok:true,bankAccount:account,updatedAt:old.billing_data_updated_at||null,auditSaved:true});
+  const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_master');target.searchParams.set('courier_id','eq.'+id);target.searchParams.set('bank_account_number',old.bank_account_number==null?'is.null':'eq.'+old.bank_account_number);
+  const headers={apikey:service,authorization:'Bearer '+service,'content-profile':PUBLIC_SCHEMA,'accept-profile':PUBLIC_SCHEMA,'content-type':'application/json',prefer:'return=representation'};
+  const now=new Date().toISOString(),saved=await fetch(target,{method:'PATCH',headers,body:JSON.stringify({bank_account_number:account,billing_data_source:'jitt_hub_admin',billing_data_updated_at:now,updated_at:now})});
+  if(!saved.ok)return jsonResponse({error:'A bankszámlaszám mentése nem sikerült.'},503);
+  const rows=await saved.json().catch(()=>null);if(!Array.isArray(rows)||rows.length!==1)return jsonResponse({error:'A bankszámlaszám időközben változott. Töltsd újra az adatlapot.'},409);
+  let auditSaved=false;try{const audit=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_profile_change_log',{method:'POST',headers:{...headers,'content-profile':SETTLEMENT_SCHEMA,'accept-profile':SETTLEMENT_SCHEMA,prefer:'return=minimal'},body:JSON.stringify({courier_id:id,changed_fields:{bank_account_number:{old:old.bank_account_number||'',new:account}},changed_by:key(user.username),created_at:now})});auditSaved=audit.ok}catch{}
+  return jsonResponse({ok:true,bankAccount:account,updatedAt:now,auditSaved});
 }
 
 async function courier360SaveWorkStart(env,user,body) {
@@ -5797,6 +5817,7 @@ async function hubFetch(request, env, executionContext) {
       if(request.method==='POST'){
         if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
         const body=await request.json().catch(()=>null),id=String(body?.courier||''),classification=body?.classification,month=body?.month,effective=body?.effectiveFrom;
+        if(body?.action==='bank_account'){try{return await courier360UpdateProfileBank(env,access.user,body)}catch{return jsonResponse({error:'A bankszámlaszám mentése most nem érhető el.'},503)}}
         if(body?.action==='work_start_date'){try{return await courier360SaveWorkStart(env,access.user,body)}catch{return jsonResponse({error:'A munkakezdés mentése most nem érhető el.'},503)}}
         if(body?.action==='billing_profile'){
           if(!/^\d{1,12}$/.test(id)||!body.fields||typeof body.fields!=='object')return jsonResponse({error:'Érvénytelen adatlap.'},400);

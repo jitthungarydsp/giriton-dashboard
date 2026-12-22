@@ -1,0 +1,9 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+test('profile bank changes compare the old value and record audit',async()=>{
+ const code=fs.readFileSync('jitt_hub/worker.js','utf8');const normal=code.slice(code.indexOf('function normalizePaymentBankAccount('),code.indexOf('async function courier360SaveBankAccount('));const part=code.slice(code.indexOf('async function courier360UpdateProfileBank('),code.indexOf('async function courier360SaveWorkStart('));
+ let calls=[];const c={URL,Date,PUBLIC_SCHEMA:'public',SETTLEMENT_SCHEMA:'settlement',key:v=>String(v??'').trim(),cleanEnv:v=>String(v??''),jsonResponse:(body,status=200)=>({body,status}),supabaseFetch:async()=>[{courier_id:7644,bank_account_number:'11111111-22222222',billing_data_updated_at:'old'}],fetch:async(url,opt)=>{calls.push({url:String(url),...opt});return String(url).includes('change_log')?{ok:true}:{ok:true,json:async()=>[{courier_id:7644}]}}};vm.createContext(c);vm.runInContext(normal+part,c);
+ const env={SUPABASE_URL:'https://db.example',SUPABASE_SERVICE_ROLE_KEY:'secret'},user={username:'admin'},base={courier:'7644',bankAccount:'3333333344444444'};
+ const stale=await c.courier360UpdateProfileBank(env,user,{...base,expectedBankAccount:'old'});assert.equal(stale.status,409);assert.equal(calls.length,0);
+ const saved=await c.courier360UpdateProfileBank(env,user,{...base,expectedBankAccount:'11111111-22222222'});assert.equal(saved.status,200);assert.equal(saved.body.bankAccount,'33333333-44444444');assert.equal(saved.body.auditSaved,true);assert.equal(calls.length,2);assert.equal(new URL(calls[0].url).searchParams.get('bank_account_number'),'eq.11111111-22222222');assert.equal(JSON.parse(calls[1].body).changed_by,'admin');
+ const bad=await c.courier360UpdateProfileBank(env,user,{...base,bankAccount:'bad',expectedBankAccount:'11111111-22222222'});assert.equal(bad.status,422);
+});
