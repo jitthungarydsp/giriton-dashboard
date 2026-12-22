@@ -763,6 +763,12 @@ async function openCourierProfile() {
       `<div><dt>${label}</dt><dd data-c360-profile-field="${esc(field)}">${esc(profile[field] || 'Nincs megadva')}</dd></div>`).join('')}</dl></section>`).join('') +
       (profile.billing_data_updated_at ? `<p class="c360-source">Számlázási adatok frissítve · ${c360Date(profile.billing_data_updated_at)}</p>` : '');
     if(canEditTaxStatus){
+      const roleForm=document.createElement('form');
+      roleForm.innerHTML=`<h3>Beosztás</h3><label>Beosztás <select name="jobRole"><option value="courier">Futár</option><option value="coordinator">Koordinátor</option></select></label> <button class="c360-button" type="submit">Beosztás mentése</button><p role="status">A beosztás nem módosítja az adózást vagy a PWA-jogosultságokat.</p>`;
+      roleForm.elements.jobRole.value=profile.hub_job_role||'courier';body.append(roleForm);
+      roleForm.onsubmit=async event=>{event.preventDefault();const button=roleForm.querySelector('button'),status=roleForm.querySelector('[role=status]');button.disabled=true;try{const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'job_role',courier:courier.id,role:roleForm.elements.jobRole.value,expectedRole:profile.hub_job_role||'courier'})});profile.hub_job_role=result.role;status.textContent=result.auditSaved?'Beosztás mentve.':'Beosztás mentve, a változás naplózása nem sikerült.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
+    }
+    if(canEditTaxStatus){
       const current=profile.employment_type==='efo'?'efo':/alanyi/i.test(profile.vat_status||'')?'alanyi':/áfa-alany/i.test(profile.vat_status||'')?'afas':'';
       const form=document.createElement('form');
       const month=courier360State.payload.periodStart.slice(0,7);

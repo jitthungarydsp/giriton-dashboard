@@ -1438,6 +1438,15 @@ async function hubFinanceWorkbench(request,env,user){
     if((['add','split_existing','remove_existing'].includes(body.action)&&!draft)||body.action==='recalculate'){const result=await readBase();base=result.row;source=result.source;}
     if(body.action==='publish'){
       if(!draft)throw Error('Nincs mentendő munkapéldány.');
+      {
+        const updated=await readBase();
+        if(updated.row?.hubJobRole==='coordinator'&&(draft.base_row?.hubJobRole!=='coordinator'||draft.preview_row?.finalAmountHuf==null)){
+          if(body.revision!==draft.revision)throw Error('A munkapéldány megváltozott. Töltsd újra.');
+          if(updated.source!==draft.source_mode)throw Error('Az adatforrás megváltozott. Vesd el a munkapéldányt, majd töltsd újra.');
+          await hubFinanceRpc(env,'hub_edit_finance_draft',{p_period:month+'-01',p_courier:courier,p_action:'recalculate',p_actor:user.username,p_revision:body.revision,p_base:updated.row,p_source:updated.source,p_item:null,p_rows:null,p_phase:'hidden'});
+          draft=await readDraft();if(!draft)throw Error('A munkapéldány nem tölthető be.');body.revision=draft.revision;
+        }
+      }
       if(draft.preview_row?.finalAmountHuf==null){
         const row=draft.preview_row||{}, missing=[];
         if(row.netBaseFeeHuf==null)missing.push('elszámolási alapdíj');
@@ -1881,6 +1890,7 @@ async function hubFinanceEligibleCouriers(env,month,source){
 }
 
 function monthlyLoyaltyResult(period, profile, booking, nextCompletedRoutes, routes, rules, hasManual) {
+  if(profile?.hub_job_role==='coordinator')return {amount:0,status:'Koordinátor – lojalitás nem alkalmazandó'};
   if(hasManual)return {amount:0,status:'Kézi lojalitási tétel'};
   const completed=routes.filter(route=>route.completed);
   if(completed.some(route=>!['City','Régió','Expressz'].includes(route.pricingRouteType)))
@@ -1918,7 +1928,7 @@ function monthlyLoyaltyResult(period, profile, booking, nextCompletedRoutes, rou
 async function monthlyHubLoyalty(env,first,next,routes,rows,courier) {
   const filter=courier?{courier_id:'eq.'+courier}:{};
   const [profiles,bookings,nextRoutes,rules,manual]=await Promise.all([
-    supabaseFetch(env,PUBLIC_SCHEMA,'courier_master',{...filter,select:'courier_id,work_start_date,work_end_date,active',order:'courier_id',limit:3000}),
+    supabaseFetch(env,PUBLIC_SCHEMA,'courier_master',{...filter,select:'courier_id,work_start_date,work_end_date,active,hub_job_role',order:'courier_id',limit:3000}),
     supabaseFetch(env,SETTLEMENT_SCHEMA,'hub_loyalty_booking_import',{...filter,period_start:'eq.'+first,select:'courier_id,advance_bookings',order:'courier_id',limit:3000}),
     hubFinanceRpc(env,'hub_loyalty_next_routes',{p_period:first,p_courier:courier||null}),
     supabaseFetch(env,SETTLEMENT_SCHEMA,'cfg_jitt_loyalty_bonus_rules',{is_active:'eq.true',deleted_at:'is.null',valid_from:'lt.'+next,or:`(valid_to.is.null,valid_to.gte.${first})`,order:'priority,id',limit:3000}),
@@ -2150,7 +2160,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
   const excelMode=sourceMode==='excel';
   const filter=courier?{courier_id:'eq.'+courier}:{};
   const read=(table,params)=>supabaseFetch(env,SETTLEMENT_SCHEMA,table,{order:'id.asc',limit:30000,...(['courier_settlement_adjustment','courier_salary_advance_plan','courier_salary_advance_request'].includes(table)?filter:{}),...params});
-  const [snapshots,adjustments,plans,requests,ratings,installments,ratingRules,openInstallments,nextRoutes]=await Promise.all([
+  const [snapshots,adjustments,plans,requests,ratings,installments,ratingRules,openInstallments,nextRoutes,jobRoles]=await Promise.all([
     loadLatestFinanceSnapshots(env,first,courier),
     read('courier_settlement_adjustment',{select:excelMode?
       'id,courier_id,adjustment_type,amount_huf,effective_date,valid_from,valid_to,source_key,note,created_at,updated_at':
@@ -2169,7 +2179,10 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       valid_from:'lt.'+next,or:`(valid_to.is.null,valid_to.gte.${first})`,order:'priority.asc,id.asc'}),
     first==='2026-11-01'?read('courier_salary_advance_installment',{select:'plan_id,amount_huf',status:'eq.open'}):[],
     first==='2026-11-01'?hubFinanceRpc(env,'hub_loyalty_next_routes',{p_period:first,p_courier:courier||null}):[],
+    supabaseFetch(env,PUBLIC_SCHEMA,'courier_master',{...filter,hub_job_role:'eq.coordinator',select:'courier_id,courier_name,hub_job_role',order:'courier_id',limit:30000}),
   ]);
+  if(jobRoles.length>=30000)throw Error('A koordinátori besorolások listája nem teljes.');
+  const coordinatorIds=new Set(jobRoles.filter(row=>row.hub_job_role==='coordinator').map(row=>key(row.courier_id)));
   const couriers=new Map();
   const person=(id,name)=>{
     const keyId=key(id);
@@ -2183,6 +2196,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
     if(!row.courierName&&name)row.courierName=key(name);
     return row;
   };
+  if(courier&&coordinatorIds.has(key(courier))){const coordinator=jobRoles.find(row=>key(row.courier_id)===key(courier));person(courier,coordinator?.courier_name);}
   for(const route of routes){
     const row=person(route.courierId,route.courierName);
     row.total++;
@@ -2323,12 +2337,11 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       if(!excelMode&&item.key==='atm_effect'&&!hasUploadedAtm)row.atmEffectHuf=-Math.abs(item.amount||0);
       if(!excelMode&&item.key==='address_bonus_kifli'&&!hasUploadedBonus)row.extraBonusHuf=item.amount||0;
     }
-    // Herr Zsanna's November 2026 coordinator settlement has no courier routes.
-    // Only non-applicable route-derived fields are defaulted; existing monetary entries remain intact.
-    if(excelMode && first==='2026-11-01' && row.courierId==='7958' && row.total===0 && row.completed===0){
-      for(const field of ['baseFeeHuf','vehicleUsageFeeHuf','netBaseFeeHuf','delayBonusHuf','complianceBonusHuf','tipHuf','atmEffectHuf','extraBonusHuf','deviceFeeHuf']){
-        if(row[field]==null)row[field]=0;
-      }
+    if(coordinatorIds.has(row.courierId)&&row.total===0){
+      // A coordinator with no recorded routes does not need courier-only inputs.
+      for(const field of ['baseFeeHuf','vehicleUsageFeeHuf','netBaseFeeHuf','delayBonusHuf','complianceBonusHuf','tipHuf','atmEffectHuf','extraBonusHuf','deviceFeeHuf'])if(row[field]==null)row[field]=0;
+      row.unpricedCompleted=0;row.missingDelayBonus=0;row.missingComplianceBonus=0;
+      row.hubJobRole='coordinator';
     }
     const incomplete=(excelMode&&(row.atmEffectHuf==null||row.extraBonusHuf==null||row.deviceFeeHuf==null))||row.unpricedCompleted>0||row.missingDelayBonus>0||row.missingComplianceBonus>0||row.netBaseFeeHuf==null;
     row.finalAmountHuf=incomplete?null:row.netBaseFeeHuf+(row.delayBonusHuf||0)+(row.complianceBonusHuf||0)+
@@ -3290,7 +3303,7 @@ async function courier360Profile(request, env, user) {
   const courierId = key(new URL(request.url).searchParams.get('courier'));
   if (!/^\d{1,12}$/.test(courierId)) return jsonResponse({error: 'Érvényes futárazonosító szükséges.'}, 400);
   const [profile] = await supabaseFetch(env, PUBLIC_SCHEMA, 'courier_master', {
-    select: 'courier_id,courier_name,phone_number,email,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at,employment_type,vat_status,work_start_date',
+    select: 'courier_id,courier_name,phone_number,email,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at,employment_type,vat_status,work_start_date,hub_job_role',
     courier_id: `eq.${courierId}`, limit: 1,
   });
   if (!profile) return jsonResponse({error: 'Ehhez a futárhoz nincs rögzített adatlap.'}, 404);
@@ -5835,6 +5848,21 @@ async function hubFetch(request, env, executionContext) {
       if(request.method==='POST'){
         if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
         const body=await request.json().catch(()=>null),id=String(body?.courier||''),classification=body?.classification,month=body?.month,effective=body?.effectiveFrom;
+        if(body?.action==='job_role'){
+          if(!/^\d{1,12}$/.test(id)||!['courier','coordinator'].includes(body.role))return jsonResponse({error:'Érvénytelen beosztás.'},400);
+          const service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);if(!service)return jsonResponse({error:'A profil írási hozzáférése nincs beállítva.'},503);
+          const source={...env,SUPABASE_READ_KEY:service};
+          const [old]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+id,select:'courier_id,hub_job_role',limit:1});
+          if(!old)return jsonResponse({error:'A futár adatlapja nem található.'},404);
+          if(old.hub_job_role!==body.expectedRole)return jsonResponse({error:'A beosztás időközben változott. Töltsd újra az adatlapot.'},409);
+          const target=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_master');target.searchParams.set('courier_id','eq.'+id);target.searchParams.set('hub_job_role','eq.'+old.hub_job_role);
+          const headers={apikey:service,authorization:'Bearer '+service,'content-profile':PUBLIC_SCHEMA,'accept-profile':PUBLIC_SCHEMA,'content-type':'application/json',prefer:'return=representation'};
+          const result=await fetch(target,{method:'PATCH',headers,body:JSON.stringify({hub_job_role:body.role})});
+          if(!result.ok)return jsonResponse({error:'A beosztás mentése nem sikerült. Ellenőrizd az adatbázis-migrációt.'},503);
+          if(!(await result.json()).length)return jsonResponse({error:'A beosztás időközben változott. Töltsd újra az adatlapot.'},409);
+          let auditSaved=true;if(old.hub_job_role!==body.role){try{const audit=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_profile_change_log',{method:'POST',headers:{...headers,'content-profile':SETTLEMENT_SCHEMA,'accept-profile':SETTLEMENT_SCHEMA,prefer:'return=minimal'},body:JSON.stringify({courier_id:id,changed_fields:{hub_job_role:{old:old.hub_job_role,new:body.role}},changed_by:access.user.username})});auditSaved=audit.ok;}catch{auditSaved=false;}}
+          return jsonResponse({ok:true,role:body.role,auditSaved});
+        }
         if(body?.action==='bank_account'){try{return await courier360UpdateProfileBank(env,access.user,body)}catch{return jsonResponse({error:'A bankszámlaszám mentése most nem érhető el.'},503)}}
         if(body?.action==='work_start_date'){try{return await courier360SaveWorkStart(env,access.user,body)}catch{return jsonResponse({error:'A munkakezdés mentése most nem érhető el.'},503)}}
         if(body?.action==='billing_profile'){
