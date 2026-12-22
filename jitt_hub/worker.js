@@ -2746,21 +2746,33 @@ async function courier360SalaryAdvance(request,env,user) {
   if(request.method==='GET'){
     const source=credential?{...env,SUPABASE_READ_KEY:credential}:env;
     const courier_id='eq.'+courier;
-    const [requests,installments]=await Promise.all([
+    const [requests,installments,plans]=await Promise.all([
       supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_salary_advance_request',{courier_id,
-        select:'id,status,requested_amount_huf,installment_months,monthly_amount_huf,start_date,note,requested_at,approved_at,paid_at,plan_id,process_id,updated_at',
+        select:'id,status,requested_amount_huf,installment_months,monthly_amount_huf,start_date,note,requested_by,requested_at,approved_by,approved_at,paid_by,paid_at,plan_id,process_id,updated_at',
         order:'requested_at.desc,id.asc',limit:200}),
       supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_salary_advance_installment',{courier_id,
         select:'plan_id,period_start,amount_huf,installment_no,installment_count,status',
         order:'period_start.asc,id.asc',limit:2000}),
+      supabaseFetch(source,SETTLEMENT_SCHEMA,'courier_salary_advance_plan',{courier_id,select:'id,status,requested_amount_huf,installment_months,monthly_amount_huf,start_date,note,created_at',order:'start_date.desc,id.asc',limit:200}),
     ]);
-    return jsonResponse({requests,installments,canManage,
+    if(requests.length>=200||plans.length>=200||installments.length>=2000)throw new Error('Incomplete salary advance history');
+    return jsonResponse({requests,installments,plans,canManage,
       ...(!credential&&isAdmin?{managementNotice:'Az előlegek megtekinthetők. Az éles Hub írási hozzáférésének beállítása még hiányzik.'}:{})});
   }
   if(!isAdmin||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Az előleg módosításához adminjog szükséges.'},403);
   if(!credential)return jsonResponse({error:'Az éles Hub írási hozzáférésének beállítása még hiányzik.'},503);
   if(!request.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'JSON kérés szükséges.'},415);
   const b=await request.json().catch(()=>null);
+  if(b?.action==='create'){
+    if(!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(b.id)||!Number.isInteger(b.amount)||b.amount<1||b.amount>10000000||!Number.isInteger(b.months)||b.months<1||b.months>60||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(b.start)||typeof b.note!=='string'||b.note.length>1000)return jsonResponse({error:'Ellenőrizd az új előleg adatait.'},422);
+    const source={...env,SUPABASE_READ_KEY:credential};
+    const [person]=await supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{courier_id:'eq.'+courier,select:'courier_id,courier_name',limit:1});
+    if(!person||!key(person.courier_name))return jsonResponse({error:'A futár nem található a futártörzsben.'},404);
+    const response=await fetch(cleanEnv(env.SUPABASE_URL)+'/rest/v1/courier_salary_advance_request',{method:'POST',headers:{apikey:credential,authorization:'Bearer '+credential,'content-type':'application/json','content-profile':SETTLEMENT_SCHEMA,prefer:'return=minimal'},body:JSON.stringify({id:b.id,courier_id:courier,courier_name:key(person.courier_name),requested_amount_huf:b.amount,installment_months:b.months,monthly_amount_huf:Math.floor(b.amount/b.months),start_date:b.start+'-01',status:'requested',note:b.note.trim(),requested_by:key(user.username)}),signal:AbortSignal.timeout(12000)});
+    if(response.ok)return jsonResponse({ok:true});
+    if(response.status===409)return jsonResponse({error:'Ez az igény már rögzítve lehet. Frissítsd a listát.'},409);
+    return jsonResponse({error:'Az új előlegigény mentése nem sikerült.'},502);
+  }
   if(!b||!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(b.id)||
     typeof b.expected!=='string'||!Number.isFinite(Date.parse(b.expected))||
     !['approve','reject','close','schedule'].includes(b.action)||typeof b.note!=='string'||b.note.length>1000||
@@ -3449,41 +3461,18 @@ async function monthlyRecordedAbsences(env, month) {
     identityPartial: !directory || directory.length >= directoryLimit});
 }
 
-async function dailySalaryAdvances(env, periodStart) {
-  const end = new Date(`${periodStart}T00:00:00Z`);
-  end.setUTCMonth(end.getUTCMonth()+1);
-  const periodEnd = end.toISOString().slice(0,10);
-  const [plans, installments, requests] = await Promise.all([
-    supabaseFetch(env, SETTLEMENT_SCHEMA, 'courier_salary_advance_plan', {
-      select: 'id,courier_id,courier_name,requested_amount_huf,start_date',
-      status: 'eq.open', order: 'start_date.asc,id.asc', limit: 10000,
-    }),
-    supabaseFetch(env, SETTLEMENT_SCHEMA, 'courier_salary_advance_installment', {
-      select: 'plan_id,period_start,amount_huf',
-      status: 'eq.open', order: 'period_start.asc,id.asc', limit: 10000,
-    }),
-    supabaseFetch(env, SETTLEMENT_SCHEMA, 'courier_salary_advance_request', {
-      select: 'id,courier_id,courier_name,requested_amount_huf,start_date,status',
-      status: 'in.(requested,approved,paid)', plan_id: 'is.null',
-      and: `(start_date.gte.${periodStart},start_date.lt.${periodEnd})`,
-      order: 'start_date.asc,id.asc', limit: 10000,
-    }),
+async function dailySalaryAdvances(env) {
+  const limit=10000;
+  const [plans,installments,requests]=await Promise.all([
+    supabaseFetch(env,SETTLEMENT_SCHEMA,'courier_salary_advance_plan',{select:'id,courier_id,courier_name,requested_amount_huf,start_date,status',order:'start_date.desc,id.asc',limit}),
+    supabaseFetch(env,SETTLEMENT_SCHEMA,'courier_salary_advance_installment',{select:'plan_id,period_start,amount_huf,status',order:'period_start.asc,id.asc',limit}),
+    supabaseFetch(env,SETTLEMENT_SCHEMA,'courier_salary_advance_request',{select:'id,courier_id,courier_name,requested_amount_huf,start_date,status,plan_id,requested_at',order:'requested_at.desc,id.asc',limit}),
   ]);
-  const balances = new Map();
-  for (const row of installments) {
-    if (!balances.has(row.plan_id)) balances.set(row.plan_id, {remaining: 0, nextPeriod: row.period_start, hasPeriod: false});
-    const balance = balances.get(row.plan_id);
-    balance.remaining += money(row.amount_huf);
-    balance.hasPeriod ||= row.period_start === periodStart;
-  }
-  return [
-    ...plans.flatMap(row => {
-      const balance = balances.get(row.id);
-      if (balance ? !balance.hasPeriod : row.start_date?.slice(0,7) !== periodStart.slice(0,7)) return [];
-      return [{...row, status: 'plan', periodStart, remaining: balance?.remaining, nextPeriod: balance?.nextPeriod}];
-    }),
-    ...requests,
-  ];
+  if([plans,installments,requests].some(rows=>rows.length>=limit))throw Error('Incomplete salary advance list');
+  const balances=new Map();
+  for(const row of installments){if(row.status!=='open')continue;if(!balances.has(row.plan_id))balances.set(row.plan_id,{remaining:0,nextPeriod:row.period_start});balances.get(row.plan_id).remaining+=money(row.amount_huf);}
+  const linked=new Set(requests.map(row=>key(row.plan_id)).filter(Boolean));
+  return [...requests.map(row=>({...row,...(balances.get(row.plan_id)||{})})),...plans.filter(row=>!linked.has(key(row.id))).map(row=>({...row,status:row.status==='open'?'plan':row.status,standalonePlan:true,...(balances.get(row.id)||{})}))];
 }
 
 async function latestHubExcelMonth(env){
@@ -3884,7 +3873,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
       period_start: `eq.${periodStart}`,
       order: 'period_start.asc,courier_id.asc', limit: 10000,
     })),
-    forSettlement(periodStart => dailySalaryAdvances(sourceEnv,periodStart)),
+    dailySalaryAdvances(sourceEnv),
     supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'courier_hub_shift_blocks_raw', {
       select: 'warehouse_code,slot_from,free_slots,status,subscribe_locked',
       work_date: `eq.${date}`, dsp_id: 'eq.8', order: 'id.asc', limit: 1000,

@@ -6,14 +6,14 @@ const dailyTaskGroups = {
   shifts: {title: 'Hub–MűszakPro eltérések', empty: 'A mai MűszakPro-foglalásoknál nincs jelzett eltérés.', note: 'Az összevetés a mai MűszakPro-foglalásokból indul ki.'},
   absences: {title: 'Nem jelentek meg', empty: 'A jelenléti adatokban nincs rögzített hiányzás.'},
   payments: {title: 'Kifizetésre várnak', empty: 'Nincs kifizetésre váró elszámolás.'},
-  advances: {title: 'Fizetési előlegek', empty: 'Nincs nyitott előlegigény vagy aktív előleg.'},
+  advances: {title: 'Fizetési előlegek', empty: 'Nincs rögzített fizetésielőleg-igény vagy törlesztési terv.', note:'Az összes előleg, a kezdő hónaptól és állapottól függetlenül.'},
 };
 const dailyRosterColumns = [
   ['name', 'Futár'], ['workflows', 'Elszámolás'], ['settlement', 'Elszámolási reklamáció'],
   ['quality', 'Futárreklamáció'], ['advances', 'Fizetési előleg'],
 ];
 const dailyTaskStatuses = {new: 'Új', open: 'Nyitott', in_review: 'Vizsgálat alatt', in_progress: 'Folyamatban'};
-const advanceStatuses = {plan: 'Aktív törlesztési terv', requested: 'Előlegigény elbírálásra vár', approved: 'Jóváhagyott igény', paid: 'Folyósítva'};
+const advanceStatuses = {plan:'Aktív törlesztési terv',requested:'Előlegigény elbírálásra vár',approved:'Jóváhagyott igény',paid:'Folyósítva',closed:'Kifizetve és lezárva',rejected:'Elutasítva',done:'Lezárt törlesztési terv',cancelled:'Törölt törlesztési terv'};
 let dailyTasksPayload = null;
 let dailyTaskGroup = 'roster';
 let dailyTasksSequence = 0;
@@ -137,8 +137,8 @@ function dailyTaskRow(row, index, group = dailyTaskGroup) {
   if (group === 'advances') {
     const next = row.nextPeriod ? ` · Következő nyitott részlet ${esc(monthLabel(row.nextPeriod.slice(0, 7)))}` : '';
     const remaining = row.remaining != null ? `<p>Hátralévő törlesztés ${huf(row.remaining)}${next}</p>` : '';
-    return `<li class="daily-task-row"><div>${identity}<p>${esc(advanceStatuses[row.status])} · Kezdés ${c360Date(row.start_date, false)}</p>${remaining}</div>
-      <div class="daily-task-actions"><strong>${huf(row.requested_amount_huf)}</strong>${actionButton('Futár megnyitása')}</div></li>`;
+    return `<li class="daily-task-row"><div>${identity}<p>${esc(advanceStatuses[row.status]||row.status||'Ismeretlen állapot')} · Kezdés ${c360Date(row.start_date, false)}</p>${remaining}</div>
+      <div class="daily-task-actions"><strong>${huf(row.requested_amount_huf)}</strong>${actionButton('Előleg kezelése', true)}</div></li>`;
   }
 
   const isQuality = group === 'quality';
@@ -174,7 +174,7 @@ function renderDailyRoster(root, query, hubId) {
   for (const [group] of columns) {
     (dailyTasksPayload[group]?.rows || []).forEach((row, index) => {
       const courier = addCourier(row);
-      if (courier) (courier.groups[group] ||= []).push({row,index});
+      if (courier && (group!=='advances'||['plan','requested','approved','paid'].includes(row.status)||Number(row.remaining)>0)) (courier.groups[group] ||= []).push({row,index});
     });
   }
   const available = group => Array.isArray(dailyTasksPayload[group]?.rows);
@@ -220,6 +220,7 @@ function renderDailyTasks() {
   $('#daily-task-search').placeholder=dailyTaskGroup==='statuses'?'Futárnév vagy Courier ID':'Futárnév vagy Courier ID';
   $('#daily-task-cart-open').hidden = dailyTaskGroup !== 'shifts';
   $('#daily-task-heading').textContent = group.title;
+  $('#daily-advance-new').hidden=dailyTaskGroup!=='advances';
   const list = $('#daily-task-rows');
   const roster = $('#daily-task-roster');
   roster.hidden = !['roster','statuses'].includes(dailyTaskGroup);
@@ -267,6 +268,8 @@ document.addEventListener('DOMContentLoaded', () => {
     changeMonth();
   };
   $('#daily-task-search').oninput = renderDailyTasks;
+  $('#daily-advance-new').onclick=()=>{const dialog=$('#daily-advance-choose'),select=$('#daily-advance-choose-form select');const people=[...(dailyTasksPayload?.roster?.rows||[])].filter(row=>/^\d{1,12}$/.test(String(row.courier_id||''))).sort((a,b)=>String(a.courier_name||'').localeCompare(String(b.courier_name||''),'hu'));select.innerHTML='<option value="">Válassz futárt</option>'+people.map(row=>`<option value="${esc(row.courier_id)}">${esc(row.courier_name||'Futár')} #${esc(row.courier_id)}</option>`).join('');dialog.showModal();};
+  $('#daily-advance-choose-form').onsubmit=event=>{event.preventDefault();const select=event.currentTarget.elements.courier;if(!select.value)return;const person=(dailyTasksPayload?.roster?.rows||[]).find(row=>String(row.courier_id)===select.value);$('#daily-advance-choose').close();c360OpenAdvance({id:select.value,name:person?.courier_name});};
   $$('[data-daily-group]').forEach(button => {
     button.onclick = () => {
       dailyTaskGroup = button.dataset.dailyGroup;
@@ -306,6 +309,8 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (group === 'workflows') {
       closeWorkPanel(panel);
       openCourier360(row.courier_id,{month:row.period_start.slice(0,7),tab:'finance',backLabel:'Vissza a napi feladatokhoz'});
+    } else if (group === 'advances') {
+      c360OpenAdvance({id:String(row.courier_id),name:row.courier_name,startMonth:(row.start_date||'').slice(0,7)});
     } else if (group === 'payments') {
       openStatusDialog(row.courier_id, 'Kifizetésre vár', null, row.period_start.slice(0, 7));
     } else {

@@ -184,3 +184,17 @@
 .daily-roster-table tr.daily-company-invoice-uploaded > :first-child { border-left: 2px solid #62bb82; }
 .daily-roster-table tr.daily-company-invoice-uploaded > :last-child { border-right: 2px solid #62bb82; }
 .daily-company-invoice-label { display: block; margin-top: .35rem; color: #62bb82; font-size: .75rem; font-weight: 700; }
+#daily-advance-choose, #daily-advance-dialog { width:min(940px,calc(100vw - 28px)); max-width:calc(100vw - 28px); max-height:calc(100vh - 28px); overflow:auto; background:#101124; color:#f1f0ff; border:1px solid #6c5aab; }
+#daily-advance-choose > header, #daily-advance-dialog > header { border-color:#37334f; }
+#daily-advance-choose .c360-button, #daily-advance-dialog .c360-button { color:#f1f0ff; background:#25203e; border-color:#655493; }
+#daily-advance-choose-form { display:grid; gap:14px; padding-top:18px; }
+#daily-advance-choose-form label { display:grid; gap:8px; }
+#daily-advance-choose-form select, #daily-advance-dialog :is(input,textarea) { background:#1b1933; color:#f1f0ff; border:1px solid #51466f; border-radius:7px; padding:9px; font:inherit; }
+#daily-advance-dialog .panel { background:#1a1930; color:#f1f0ff; border-color:#51466f; }
+#daily-advance-dialog .panel p { color:#bdb8db; }
+#daily-advance-dialog [data-advance-body] > h3 { margin-top:20px; }
+.c360-advance-overview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:15px; }
+.c360-advance-overview > div { border:1px solid var(--line); border-radius:9px; padding:13px; }
+.c360-advance-overview span,.c360-advance-overview strong { display:block; }
+.c360-advance-overview strong { font-size:20px; margin-top:5px; }
+@media(max-width:600px){.c360-advance-overview{grid-template-columns:1fr}}

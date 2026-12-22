@@ -673,21 +673,24 @@ async function c360UploadPortrait(form, courierId, dialog) {
 const c360AdvanceLabels={requested:'Elbírálásra vár',approved:'Jóváhagyva',closed:'Kifizetve és lezárva',
   paid:'Kifizetve',rejected:'Elutasítva',open:'Nyitott',done:'Levonva',cancelled:'Törölve'};
 
-async function c360OpenAdvance() {
-  const p=courier360State.payload,dialog=$('#c360-advance-dialog');
-  if(!p||!dialog||dialog.open)return;
+async function c360OpenAdvance(courierOverride=null) {
+  const p=courierOverride?null:courier360State.payload,courier=courierOverride||p?.courier,dialog=courierOverride?$('#daily-advance-dialog'):$('#c360-advance-dialog');
+  if(!courier||!dialog||dialog.open)return;
+  dialog.querySelector('h2').textContent='Fizetési előleg · '+(courier.name||'Futár #'+courier.id);
   const body=dialog.querySelector('[data-advance-body]');
   const status=dialog.querySelector('[data-advance-status]');
-  const path='/api/courier360-salary-advance?courier='+encodeURIComponent(p.courier.id);
+  const path='/api/courier360-salary-advance?courier='+encodeURIComponent(courier.id);
   const render=async()=>{
-    const {requests,installments,canManage,managementNotice}=await api(path);
+    const {requests,installments,plans=[],canManage,managementNotice}=await api(path);
     if(!dialog.open||!dialog.isConnected)return;
     if(managementNotice)status.textContent=managementNotice;
-    body.innerHTML=requests.map(row=>{
+    const createForm=canManage?`<section class="panel c360-advance-request"><h3>Új fizetésielőleg-igény</h3><form data-advance-create><div class="c360-advance-fields"><label>Igényelt összeg (Ft)<input name="amount" type="number" min="1" max="10000000" step="1" required></label><label>Hónapok száma<input name="months" type="number" min="1" max="60" value="1" required></label><label>Kezdő hónap<input name="start" type="month" value="${esc(courier.startMonth||c360Today().slice(0,7))}" required></label></div><label>Megjegyzés<textarea name="note" maxlength="1000"></textarea></label><button class="c360-button" type="submit">Előlegigény rögzítése</button><p>Az igény rögzítése nem indít kifizetést. Jóváhagyás után indul a folyamat.</p></form></section>`:'';
+    const currentMonth=c360Today().slice(0,7),current=installments.filter(row=>row.status==='open'&&row.period_start?.slice(0,7)===currentMonth).reduce((sum,row)=>sum+Number(row.amount_huf||0),0),remaining=installments.filter(row=>row.status==='open').reduce((sum,row)=>sum+Number(row.amount_huf||0),0);
+    body.innerHTML=`<div class="c360-advance-overview"><div><span>Aktuális havi nyitott részlet · ${esc(currentMonth)}</span><strong>${huf(current)}</strong></div><div><span>Összes hátralévő részlet</span><strong>${huf(remaining)}</strong></div></div>`+createForm+`<h3>Előlegigények</h3>`+(requests.map(row=>{
       const editable=canManage&&row.status!=='rejected';
       const active=editable&&['requested','approved'].includes(row.status);
       return `<section class="panel c360-advance-request"><h3>${huf(row.requested_amount_huf)} · ${esc(c360AdvanceLabels[row.status]||row.status)}</h3>
-        <p>${esc(row.start_date)} · ${esc(row.installment_months)} hónap · havi ${huf(row.monthly_amount_huf)}</p>
+        <p>${esc(row.start_date)} · ${esc(row.installment_months)} hónap · havi ${huf(row.monthly_amount_huf)}</p><p>Folyamat: ${esc(row.process_id||'—')} · Igényelte: ${esc(row.requested_by||'—')}${row.requested_at?' · '+esc(c360Date(row.requested_at)):''}</p>
         ${row.note?`<p class="c360-message">${esc(row.note)}</p>`:''}
         ${editable?`<form data-advance-form data-id="${esc(row.id)}" data-expected="${esc(row.updated_at)}">
           <div class="c360-advance-fields"><label>Összeg (Ft)<input name="amount" type="number" min="1" max="10000000" step="1" value="${esc(row.requested_amount_huf)}" required></label>
@@ -699,7 +702,10 @@ async function c360OpenAdvance() {
           ${row.status==='approved'?'<button class="c360-button" value="close" formnovalidate>Kifizetve / lezárás</button>':''}
           ${active?'<button class="c360-button" value="reject" formnovalidate>Elutasítás</button>':''}</div>
         </form>`:''}</section>`;
-    }).join('') || c360Missing('Ehhez a futárhoz nincs fizetési előlegigény.');
+    }).join('') || c360Missing('Ehhez a futárhoz nincs fizetési előlegigény.'));
+    const linked=new Set(requests.map(row=>row.plan_id).filter(Boolean));
+    const standalone=plans.filter(plan=>!linked.has(plan.id));
+    if(standalone.length)body.insertAdjacentHTML('beforeend',`<section class="panel c360-advance-request"><h3>Korábbi önálló törlesztési tervek</h3>${standalone.map(row=>`<p>${esc(row.start_date)} · ${huf(row.requested_amount_huf)} · ${esc(c360AdvanceLabels[row.status]||row.status)} · ${esc(row.installment_months)} hónap</p>`).join('')}</section>`);
     if(installments.length)body.insertAdjacentHTML('beforeend',`<section class="panel c360-advance-request"><h3>Levonási részletek</h3>${
       c360Table(['Hónap','Részlet','Összeg','Státusz'],installments.map(row=>[esc(row.period_start?.slice(0,7)),
         esc(row.installment_no)+' / '+esc(row.installment_count),huf(row.amount_huf),esc(c360AdvanceLabels[row.status]||row.status)]))
@@ -710,8 +716,9 @@ async function c360OpenAdvance() {
   dialog.showModal();
   dialog.onsubmit=async event=>{
     const form=event.target;
-    if(!form.matches('[data-advance-form]'))return;
+    if(!form.matches('[data-advance-form], [data-advance-create]'))return;
     event.preventDefault();
+    if(form.matches('[data-advance-create]')){if(!form.reportValidity()||body.inert)return;const fields=new FormData(form);const id=form.dataset.requestId||(form.dataset.requestId=crypto.randomUUID());body.inert=true;status.textContent='Új igény mentése…';try{await api(path,{method:'POST',body:JSON.stringify({id,action:'create',amount:Number(fields.get('amount')),months:Number(fields.get('months')),start:fields.get('start'),note:String(fields.get('note')||'')})});status.textContent='Az előlegigény rögzítve.';await render();if(courierOverride&&typeof loadDailyTasks==='function')loadDailyTasks();}catch(error){status.textContent=error.message;}finally{body.inert=false;}return;}
     const action=event.submitter?.value;
     if(!action||body.inert)return;
     if(action==='close'&&!confirm('Megerősíted, hogy az előleg már ki lett fizetve, és lezárható?'))return;
@@ -722,10 +729,8 @@ async function c360OpenAdvance() {
       await api(path,{method:'POST',body:JSON.stringify({id:form.dataset.id,expected:form.dataset.expected,action,
         note:fields.get('note'),amount:Number(fields.get('amount')),months:Number(fields.get('months')),start:fields.get('start')})});
       status.textContent='Mentve.';
-      delete p.financeDetails;
-      c360LoadFinanceDetails(p);
-  c360LoadHubExcelFinance(p);
-  c360LoadFinanceWorkflow(p);
+      if(p){delete p.financeDetails;c360LoadFinanceDetails(p);c360LoadHubExcelFinance(p);c360LoadFinanceWorkflow(p);}
+      else if(typeof loadDailyTasks==='function')loadDailyTasks();
       await render();
     }catch(error){status.textContent=error.message;}
     finally{body.inert=false;}
