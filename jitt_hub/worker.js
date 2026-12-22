@@ -1438,7 +1438,18 @@ async function hubFinanceWorkbench(request,env,user){
     if((['add','split_existing','remove_existing'].includes(body.action)&&!draft)||body.action==='recalculate'){const result=await readBase();base=result.row;source=result.source;}
     if(body.action==='publish'){
       if(!draft)throw Error('Nincs mentendő munkapéldány.');
-      if(draft.preview_row?.finalAmountHuf==null)throw Error('Az elszámolás nem teljes: '+(draft.preview_row?.loyaltyStatus||'hiányzik a végösszeghez szükséges adat')+'. Ellenőrizd a lojalitási adatokat, majd számold újra.');
+      if(draft.preview_row?.finalAmountHuf==null){
+        const row=draft.preview_row||{}, missing=[];
+        if(row.netBaseFeeHuf==null)missing.push('elszámolási alapdíj');
+        if(row.atmEffectHuf==null)missing.push('ATM-hatás');
+        if(row.extraBonusHuf==null)missing.push('cím alapú bónusz');
+        if(row.deviceFeeHuf==null)missing.push('eszközhasználati díj');
+        if(Number(row.unpricedCompleted)>0)missing.push('túraárazás');
+        if(Number(row.missingDelayBonus)>0)missing.push('késési bónusz');
+        if(Number(row.missingComplianceBonus)>0)missing.push('túramegfelelési bónusz');
+        if(row.loyaltyBonusHuf==null&&row.loyaltyStatus)missing.push('lojalitás: '+row.loyaltyStatus);
+        throw Error('Az elszámolás végösszege nem számítható. Hiányzik vagy nem alkalmazható: '+(missing.join(', ')||'a számításhoz szükséges adat')+'. Koordinátornál ellenőrizd a rögzített elszámolást.');
+      }
       const context=await readBase();
       if(context.source!==draft.source_mode)throw Error('Az adatforrás megváltozott. Vesd el a munkapéldányt, majd töltsd újra.');
       rows=hubFinanceSnapshotRows({...context,rows:[draft.preview_row]});
