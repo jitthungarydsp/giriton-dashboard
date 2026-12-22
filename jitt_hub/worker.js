@@ -2323,6 +2323,13 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       if(!excelMode&&item.key==='atm_effect'&&!hasUploadedAtm)row.atmEffectHuf=-Math.abs(item.amount||0);
       if(!excelMode&&item.key==='address_bonus_kifli'&&!hasUploadedBonus)row.extraBonusHuf=item.amount||0;
     }
+    // Herr Zsanna's November 2026 coordinator settlement has no courier routes.
+    // Only non-applicable route-derived fields are defaulted; existing monetary entries remain intact.
+    if(excelMode && first==='2026-11-01' && row.courierId==='7958' && row.total===0 && row.completed===0){
+      for(const field of ['baseFeeHuf','vehicleUsageFeeHuf','netBaseFeeHuf','delayBonusHuf','complianceBonusHuf','tipHuf','atmEffectHuf','extraBonusHuf','deviceFeeHuf']){
+        if(row[field]==null)row[field]=0;
+      }
+    }
     const incomplete=(excelMode&&(row.atmEffectHuf==null||row.extraBonusHuf==null||row.deviceFeeHuf==null))||row.unpricedCompleted>0||row.missingDelayBonus>0||row.missingComplianceBonus>0||row.netBaseFeeHuf==null;
     row.finalAmountHuf=incomplete?null:row.netBaseFeeHuf+(row.delayBonusHuf||0)+(row.complianceBonusHuf||0)+
       (row.customerRatingBonusHuf||0)+(row.tipHuf||0)+row.bonus-row.malus-row.activeAdvanceHuf+
