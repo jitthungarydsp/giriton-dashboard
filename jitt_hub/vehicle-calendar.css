@@ -127,3 +127,28 @@
 #app.car360-active .top .picker label { color:#bdb9d3; }
 #app.car360-active .top .picker select { color:#f1f0ff; color-scheme:dark; }
 #app.car360-active .car360-hub-page input[type="date"] { color-scheme:dark; }
+
+/* 360 Car: napi áttekintés */
+.car360-hub-page { padding:28px; background:#0b0e20; border-color:#22243c; }
+.car360-hub-page > header { justify-content:flex-start; align-items:center; }
+.car360-title-icon { display:grid; place-items:center; width:52px; height:52px; border-radius:12px; background:#2d255e; color:#b59aff; font-size:26px; flex:none; }
+.car360-hub-page header p { margin:4px 0 0; }
+.car360-hub-page h2 { font-size:28px; }
+.car360-hub-filters { display:grid; grid-template-columns:1fr 1.5fr 1.5fr auto; margin:24px 0 12px; gap:14px; }
+.car360-hub-filters label { min-width:0; color:#f0edff; font-weight:650; }
+.car360-hub-page input,.car360-hub-page select { background:#15192f; border-color:#424866; min-height:45px; }
+.car360-hub-filters > button { min-height:45px; background:#7545db; border-color:#9c79fc; padding:0 20px; font-weight:700; }
+#car360-hub-status { color:#aaa7c6; font-size:13px; }
+.car360-hub-summary > div { display:flex; align-items:center; gap:15px; min-height:84px; background:#1b193a; padding:16px; }
+.car360-hub-summary > div:nth-child(2) { background:#112d29; border-color:#286953; }.car360-hub-summary > div:nth-child(3) { background:#30291f; border-color:#6d5824; }.car360-hub-summary > div:nth-child(4) { background:#311e2b; border-color:#6f3844; }
+.car360-hub-summary i { display:grid; place-items:center; width:50px; height:50px; flex:none; border-radius:10px; background:#342b68; color:#c2aaff; font-size:24px; font-style:normal; }
+.car360-hub-summary > div:nth-child(2) i { background:#1e5741;color:#92edb1; }.car360-hub-summary > div:nth-child(3) i { background:#644c18;color:#ffce55; }.car360-hub-summary > div:nth-child(4) i { background:#673040;color:#ff9e9c; }
+.car360-hub-summary span { color:#f1eeff; font-weight:600; }.car360-hub-summary strong { margin-top:3px; font-size:30px; }
+.car360-hub-layout { grid-template-columns:minmax(0,1fr) minmax(290px,350px); align-items:start; }
+.car360-hub-table-wrap { overflow:hidden; background:#11152a; }.car360-table-title { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 16px; border-bottom:1px solid #35334c; }.car360-table-title h3 { margin:0; color:#f5f2ff; font-size:17px; }.car360-table-title h3 span { color:#a5a4bd; font-weight:400; }.car360-table-title label { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:12px; }.car360-table-title select { width:auto; min-height:34px; padding:5px 9px; }
+.car360-table-scroll { overflow-x:auto; }.car360-hub-table-wrap th { background:#14172a; color:#eeeafc; font-size:13px; }.car360-hub-table-wrap th,.car360-hub-table-wrap td { padding:12px 14px; }.car360-hub-table-wrap tr[aria-selected="true"] { background:#3a306d; outline:1px solid #a68aff; outline-offset:-2px; }.car360-hub-table-wrap tr:focus-visible { outline:2px solid #c5b3ff; outline-offset:-2px; }
+.car360-hub-badge { display:inline-block; font-size:12px; font-weight:700; white-space:nowrap; }.car360-hub-badge[data-state="different"] { background:#5a431a; color:#ffdf82; }
+.car360-pagination { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; color:#bbb8d2; }.car360-pagination > div { display:flex; align-items:center; gap:8px; }.car360-pagination button,.car360-pagination #car360-page-number { display:inline-grid; place-items:center; width:34px; height:34px; border-radius:7px; }.car360-pagination #car360-page-number { background:#7545db; color:white; }.car360-pagination button:disabled { opacity:.4; cursor:default; }
+#car360-hub-detail { background:#12162c; padding:16px; }#car360-hub-detail h3 { font-size:19px; }#car360-hub-detail .car360-person { display:flex; align-items:center; gap:12px; background:#242044; border:1px solid #4e427f; border-radius:9px; padding:12px; }.car360-person > span { display:grid; place-items:center; border-radius:50%; width:44px; height:44px; background:#5942a1; font-size:22px; }.car360-person p { margin:4px 0 0; }#car360-hub-assign { border:0; padding:0; }#car360-hub-assign button { margin-top:12px; min-height:42px; background:#7849db; font-weight:700; }.car360-hub-detail-card { background:transparent; border:0; border-bottom:1px solid #373750; border-radius:0; padding:12px 0; }
+@media(max-width:1050px){.car360-hub-layout {grid-template-columns:1fr;} .car360-hub-filters {grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:650px){.car360-hub-page {padding:16px;} .car360-hub-page h2 {font-size:22px;} .car360-hub-summary {grid-template-columns:1fr 1fr;} .car360-hub-summary > div {padding:10px;gap:8px;} .car360-hub-summary i {width:36px;height:36px;} .car360-hub-summary strong {font-size:24px;} .car360-table-title {align-items:flex-start;flex-direction:column;} }
