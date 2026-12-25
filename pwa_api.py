@@ -1632,6 +1632,20 @@ def user_courier_id(user: dict[str, Any]) -> str:
     return str(user.get("courierId") or user.get("courier_id") or "").strip()
 
 
+def require_active_courier_profile(user: dict[str, Any]) -> None:
+    courier_id = user_courier_id(user)
+    if not courier_id.isdigit():
+        return
+    try:
+        rows = supabase_rest("GET", "courier_master", params={
+            "select": "hub_profile_active", "courier_id": f"eq.{courier_id}", "limit": "1",
+        }, timeout=10)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="A profil állapota átmenetileg nem ellenőrizhető.") from exc
+    if rows and rows[0].get("hub_profile_active") is False:
+        raise HTTPException(status_code=403, detail="A profil inaktív, a PWA-hozzáférés le van tiltva.")
+
+
 def find_user_by_courier_id(courier_id: str) -> dict[str, Any] | None:
     clean_id = normalize_profile_courier_id(courier_id)
     for user in load_users():
@@ -1775,6 +1789,7 @@ def require_user(token: str | None) -> dict[str, Any]:
     user = read_session(token or "")
     if not user:
         raise HTTPException(status_code=401, detail="Bejelentkezés szükséges.")
+    require_active_courier_profile(user)
     return user
 
 
@@ -20292,6 +20307,12 @@ def attach_readonly_dashboard_statuses(
     month: date, dashboard: dict[str, Any], *, workflow_rows=None,
 ) -> dict[str, Any]:
     """Overlay monthly workflow labels without recalculating or writing money."""
+    inactive_rows = supabase_rest("GET", "courier_master", params={
+        "select": "courier_id", "hub_profile_active": "eq.false", "limit": "10000",
+    }) or []
+    if len(inactive_rows) >= 10000:
+        raise HTTPException(status_code=503, detail="Az inaktív profilok listája nem teljes.")
+    inactive_ids = {dashboard_courier_id_key(row.get("courier_id")) for row in inactive_rows}
     month_key = month.replace(day=1).isoformat()
     documents: dict[str, set[str]] = {}
     states: dict[str, dict[str, dict[str, Any]]] = {}
@@ -20335,6 +20356,8 @@ def attach_readonly_dashboard_statuses(
     counts: dict[str, int] = {}
     for original in dashboard.get("rows") or []:
         courier_id = dashboard_courier_id_key(original.get("courierId"))
+        if courier_id in inactive_ids:
+            continue
         document_types = documents.get(courier_id, set())
         status = _dashboard_status_from_bulk(
             has_summary=money_int(original.get("snapshotVersion")) > 0
@@ -20357,6 +20380,8 @@ def attach_readonly_dashboard_statuses(
                                                 "updatedAt": check_state.get("updated_at") or ""}})
         counts[status["label"]] = counts.get(status["label"], 0) + 1
     result["summary"]["statusCounts"] = counts
+    result["summary"]["couriers"] = len(result["rows"])
+    result["summary"]["totalPayableHuf"] = sum(money_int(row.get("totalPayableHuf")) for row in result["rows"])
     return result
 
 
@@ -21696,6 +21721,7 @@ def login(payload: LoginRequest, request: Request, response: Response):
     user = authenticate(payload.username, payload.password)
     if not user:
         raise HTTPException(status_code=401, detail="Hibás felhasználónév vagy jelszó.")
+    require_active_courier_profile(user)
     token = create_session(user)
     forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0]
     secure_cookie = request.url.scheme == "https" or forwarded_proto.strip() == "https"

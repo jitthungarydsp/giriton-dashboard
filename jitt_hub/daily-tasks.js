@@ -367,8 +367,9 @@ document.querySelector('[data-hub-pwa-bulk]')?.addEventListener('click',async ev
   if(!month||payload?.settlementMonth!==month||!Array.isArray(payload.roster?.rows)||payload.roster.error||!Array.isArray(payload.statuses?.rows)||payload.statuses.error){status.textContent='A teljes futárlista nem érhető el. Frissítsd az oldalt, és próbáld újra.';return;}
   if(!['excel','api'].includes(source)){status.textContent='A snapshot mentéséhez válassz Hub Excel vagy Hub API forrást.';return;}
   const couriers=new Map();
+  const inactiveIds=new Set(payload.roster.rows.filter(row=>row.hub_profile_active===false).map(row=>String(row.courier_id)));
   for(const row of [...payload.roster.rows,...payload.statuses.rows]){
-    const id=String(row.courier_id??'');if(/^\d+$/.test(id)&&!couriers.has(id))couriers.set(id,row.courier_name||id);
+    const id=String(row.courier_id??'');if(/^\d+$/.test(id)&&!inactiveIds.has(id)&&!couriers.has(id))couriers.set(id,row.courier_name||id);
   }
   button.disabled=true;status.textContent='Túrával rendelkező futárok ellenőrzése…';
   try{
@@ -376,7 +377,7 @@ document.querySelector('[data-hub-pwa-bulk]')?.addEventListener('click',async ev
     if(!Array.isArray(eligible.couriers))throw Error('A futárlista nem teljes.');
     const ids=new Set(eligible.couriers.map(String));
     for(const id of couriers.keys())if(!ids.has(id))couriers.delete(id);
-    for(const id of ids)if(/^\d+$/.test(id)&&!couriers.has(id))couriers.set(id,id);
+    for(const id of ids)if(/^\d+$/.test(id)&&!inactiveIds.has(id)&&!couriers.has(id))couriers.set(id,id);
   }catch(error){status.textContent=error.message;button.disabled=false;return;}
   button.disabled=false;
   if(!couriers.size){status.textContent='Nincs feldolgozható futár a listában.';return;}
@@ -476,8 +477,9 @@ function renderDailyCourierStatuses(root,query,hubId){
   if(dailyPreparedOnly&&!Array.isArray(preparedRows)){root.innerHTML='<p>A mentett snapshotok listája nem tölthető be.</p>';return;}
   const prepared=new Map();
   for(const item of preparedRows||[])if(!prepared.has(String(item.courier_id)))prepared.set(String(item.courier_id),item);
-  const couriers=new Map((dailyTasksPayload.roster?.rows||[]).map(row=>[String(row.courier_id),row]));
-  for(const row of section.rows)if(!couriers.has(String(row.courier_id)))couriers.set(String(row.courier_id),row);
+  const inactiveIds=new Set((dailyTasksPayload.roster?.rows||[]).filter(row=>row.hub_profile_active===false).map(row=>String(row.courier_id)));
+  const couriers=new Map((dailyTasksPayload.roster?.rows||[]).filter(row=>row.hub_profile_active!==false).map(row=>[String(row.courier_id),row]));
+  for(const row of section.rows)if(!inactiveIds.has(String(row.courier_id))&&!couriers.has(String(row.courier_id)))couriers.set(String(row.courier_id),row);
   const label=row=>statuses.get(String(row.courier_id))?.dashboard_status_label||'Nincs rögzített elszámolás';
   const matching=[...couriers.values()].filter(row=>(!dailyPreparedOnly||prepared.has(String(row.courier_id)))&&(hubId?String(row.courier_id)===hubId:rekiText(`${row.courier_name||''} ${row.courier_id}`).includes(query)));
   const counts=new Map([...new Set([...couriers.values()].map(label))].sort((a,b)=>a.localeCompare(b,'hu')).map(label=>[label,0]));

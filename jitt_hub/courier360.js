@@ -639,6 +639,10 @@ const c360ProfileGroups = [
   ['Számlázási adatok', [['Vállalkozás neve', 'company_name'], ['Vállalkozás székhelye', 'company_address'], ['Adószám', 'tax_number'], ['Bankszámlaszám', 'bank_account_number'], ['Számlázási e-mail', 'billing_email']]],
 ];
 let c360ProfileSequence = 0;
+function c360AppendProfileEditor(card, form, label) {
+  const details=document.createElement('details');details.className='c360-profile-editor';
+  const summary=document.createElement('summary');summary.textContent=label;details.append(summary,form);card.append(details);
+}
 
 async function c360UploadPortrait(form, courierId, dialog) {
   const status=form.querySelector('p'), button=form.querySelector('button');
@@ -746,7 +750,7 @@ async function openCourierProfile() {
   if (!courier || !dialog?.isConnected || dialog.open) return;
   const sequence = ++c360ProfileSequence;
   const body = $('#c360-profile-data');
-  $('#c360-profile-dialog-title').textContent = `${courier.name || 'Futár'} · adatlap`;
+  $('#c360-profile-dialog-title').textContent = 'Futárprofil';
   body.innerHTML = '<p role="status">Adatlap betöltése…</p>';
   dialog.addEventListener('close', () => {
     if (!dialog.open) body.replaceChildren();
@@ -757,23 +761,30 @@ async function openCourierProfile() {
     if (sequence !== c360ProfileSequence || !dialog.open || !dialog.isConnected) return;
     if (String(profile?.courier_id) !== String(courier.id)) throw new Error('A kapott adatlap másik futárhoz tartozik.');
     const initials=courier.name?.trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toLocaleUpperCase('hu')||'';
-    body.innerHTML = `<div class="c360-profile-photo">${c360Portrait(courier.id,initials)}${canUploadPortrait?
-      '<form><label>Profilkép <input type="file" name="portrait" accept="image/jpeg,image/png,image/webp" required></label><button type="submit" class="c360-button">Kép mentése</button><p role="status"></p></form>':''}</div>` +
-      c360ProfileGroups.filter(([title])=>!window.hubSuperCoordinator||title!=='Számlázási adatok').map(([title, fields]) => `<section><h3>${title}</h3><dl>${fields.map(([label, field]) =>
-      `<div><dt>${label}</dt><dd data-c360-profile-field="${esc(field)}">${esc(profile[field] || 'Nincs megadva')}</dd></div>`).join('')}</dl></section>`).join('') +
-      (profile.billing_data_updated_at ? `<p class="c360-source">Számlázási adatok frissítve · ${c360Date(profile.billing_data_updated_at)}</p>` : '');
+    const groups=c360ProfileGroups.map(([title,fields])=>`<section class="c360-profile-card" data-profile-card="${title==='Futár adatai'?'personal':'billing'}"><h3>${title==='Futár adatai'?'Személyes adatok':'Számlázási és banki adatok'}</h3><dl>${fields.map(([label,field])=>`<div><dt>${label}</dt><dd data-c360-profile-field="${esc(field)}">${esc(profile[field]||'Nincs megadva')}</dd></div>`).join('')}</dl></section>`);
+    body.innerHTML = `<div class="c360-profile-photo">${c360Portrait(courier.id,initials)}<div class="c360-profile-identity"><strong>${esc(profile.courier_name||courier.name)} · #${esc(courier.id)}</strong><div><span class="c360-profile-badge" data-profile-badge data-active="${profile.hub_profile_active!==false}">${profile.hub_profile_active===false?'Inaktív':'Aktív'}</span> <span class="c360-profile-role">${esc(profile.employment_type||profile.vat_status||'Nincs megadva')} · ${profile.hub_job_role==='coordinator'?'Koordinátor':'Futár'}</span></div></div>${canUploadPortrait?'<details class="c360-profile-photo-edit"><summary>Profilkép módosítása</summary><form><label>Profilkép <input type="file" name="portrait" accept="image/jpeg,image/png,image/webp" required></label><button type="submit" class="c360-button">Kép mentése</button><p role="status"></p></form></details>':''}</div><div class="c360-profile-grid"><div><section class="c360-profile-card" data-profile-card="access"><h3>Profil és hozzáférés</h3><p class="c360-profile-access" data-profile-access data-active="${profile.hub_profile_active!==false}">${profile.hub_profile_active===false?'PWA-hozzáférés letiltva':'PWA-hozzáférés engedélyezve'}</p><p class="c360-profile-note">Inaktív profilnál a PWA-hozzáférés tiltott, a futár nem szerepel az elszámolási listában. Az adatok megmaradnak.</p></section>${groups[0]}</div><div><section class="c360-profile-card" data-profile-card="employment"><h3>Foglalkoztatás</h3><dl><div><dt>Beosztás</dt><dd data-profile-role>${profile.hub_job_role==='coordinator'?'Koordinátor':'Futár'}</dd></div><div><dt>Besorolás</dt><dd data-profile-classification>${esc(profile.employment_type||profile.vat_status||'Nincs megadva')}</dd></div><div><dt>Munkakezdés</dt><dd data-profile-start>${esc(profile.work_start_date||'Nincs megadva')}</dd></div></dl></section>${!window.hubSuperCoordinator?groups[1]:''}</div></div>`;
+    const accessCard=body.querySelector('[data-profile-card="access"]'),employmentCard=body.querySelector('[data-profile-card="employment"]'),billingCard=body.querySelector('[data-profile-card="billing"]');
+    if(canEditTaxStatus){
+      const activeForm=document.createElement('form');
+      activeForm.className='c360-profile-edit';
+      activeForm.innerHTML=`<label>Profil állapota <select name="active"><option value="true">Aktív</option><option value="false">Inaktív</option></select></label> <button class="c360-button" type="submit">Állapot mentése</button><p role="status"></p>`;
+      activeForm.elements.active.value=String(profile.hub_profile_active!==false);accessCard.append(activeForm);
+      activeForm.onsubmit=async event=>{event.preventDefault();const button=activeForm.querySelector('button'),status=activeForm.querySelector('[role=status]'),active=activeForm.elements.active.value==='true';
+        if(!active&&profile.hub_profile_active!==false&&!window.confirm('Inaktiválod a profilt? A futár PWA-hozzáférése megszűnik, és az elszámolási listából is eltűnik.'))return;
+        button.disabled=true;try{const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'profile_active',courier:courier.id,active,expectedActive:profile.hub_profile_active!==false})});profile.hub_profile_active=result.active;status.textContent=result.active?'A profil aktív.':'A profil inaktív, a PWA-hozzáférés tiltva.';const badge=body.querySelector('[data-profile-badge]'),access=body.querySelector('[data-profile-access]');badge.dataset.active=access.dataset.active=String(result.active);badge.textContent=result.active?'Aktív':'Inaktív';access.textContent=result.active?'PWA-hozzáférés engedélyezve':'PWA-hozzáférés letiltva';if(typeof loadDailyTasks==='function')void loadDailyTasks().catch(()=>{});}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
+    }
     if(canEditTaxStatus){
       const roleForm=document.createElement('form');
       roleForm.innerHTML=`<h3>Beosztás</h3><label>Beosztás <select name="jobRole"><option value="courier">Futár</option><option value="coordinator">Koordinátor</option></select></label> <button class="c360-button" type="submit">Beosztás mentése</button><p role="status">A beosztás nem módosítja az adózást vagy a PWA-jogosultságokat.</p>`;
-      roleForm.elements.jobRole.value=profile.hub_job_role||'courier';body.append(roleForm);
-      roleForm.onsubmit=async event=>{event.preventDefault();const button=roleForm.querySelector('button'),status=roleForm.querySelector('[role=status]');button.disabled=true;try{const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'job_role',courier:courier.id,role:roleForm.elements.jobRole.value,expectedRole:profile.hub_job_role||'courier'})});profile.hub_job_role=result.role;status.textContent=result.auditSaved?'Beosztás mentve.':'Beosztás mentve, a változás naplózása nem sikerült.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
+      roleForm.elements.jobRole.value=profile.hub_job_role||'courier';c360AppendProfileEditor(employmentCard,roleForm,'Beosztás módosítása');
+      roleForm.onsubmit=async event=>{event.preventDefault();const button=roleForm.querySelector('button'),status=roleForm.querySelector('[role=status]');button.disabled=true;try{const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'job_role',courier:courier.id,role:roleForm.elements.jobRole.value,expectedRole:profile.hub_job_role||'courier'})});profile.hub_job_role=result.role;body.querySelector('[data-profile-role]').textContent=result.role==='coordinator'?'Koordinátor':'Futár';status.textContent=result.auditSaved?'Beosztás mentve.':'Beosztás mentve, a változás naplózása nem sikerült.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
     }
     if(canEditTaxStatus){
       const current=profile.employment_type==='efo'?'efo':/alanyi/i.test(profile.vat_status||'')?'alanyi':/áfa-alany/i.test(profile.vat_status||'')?'afas':'';
       const form=document.createElement('form');
       const month=courier360State.payload.periodStart.slice(0,7);
       form.innerHTML=`<h3>Foglalkoztatási és adózási besorolás</h3><p>Jelenlegi adat: ${esc(profile.employment_type||'nincs megadva')} · ${esc(profile.vat_status||'nincs megadva')}</p><label>Besorolás <select name="classification" required><option value="">Válassz</option><option value="efo">EFO</option><option value="alanyi">Alanyi adómentes</option><option value="afas">Áfás</option></select></label> <label data-efo-date>EFO kezdő hónap <input type="month" name="effectiveMonth" value="${esc(month)}"></label> <button class="c360-button" type="submit">Besorolás mentése</button><p role="status"></p>`;
-      form.elements.classification.value=current;body.append(form);
+      form.elements.classification.value=current;c360AppendProfileEditor(employmentCard,form,'Besorolás módosítása');
       const showDate=()=>{const isEfo=form.elements.classification.value==='efo';form.querySelector('[data-efo-date]').hidden=!isEfo;form.elements.effectiveMonth.required=isEfo;};form.elements.classification.onchange=showDate;showDate();
       form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role=status]'),isEfo=form.elements.classification.value==='efo',selectedMonth=isEfo?form.elements.effectiveMonth.value:month;button.disabled=true;try{const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({courier:courier.id,classification:form.elements.classification.value,month:selectedMonth,effectiveFrom:isEfo?selectedMonth+'-01':null})});status.textContent=result.snapshot==='failed'?result.message:result.snapshot==='prepared'?'Besorolás mentve; új, rejtett snapshot elkészült.':result.snapshot==='published'?'Besorolás mentve; a megnyitott elszámolás frissült.':'Besorolás mentve.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
     }
@@ -786,26 +797,26 @@ async function openCourierProfile() {
     if(canEditTaxStatus){
       const workForm=document.createElement('form');
       workForm.innerHTML=`<h3>Munkakezdés javítása</h3><label>Munkakezdés dátuma <input type="date" name="workStartDate" value="${esc(profile.work_start_date||'')}" required></label> <button class="c360-button" type="submit">Munkakezdés mentése</button><p role="status">A dátum a lojalitási bónusz számításához szükséges.</p>`;
-      body.append(workForm);
+      c360AppendProfileEditor(employmentCard,workForm,'Munkakezdés módosítása');
       workForm.onsubmit=async event=>{event.preventDefault();const button=workForm.querySelector('button'),status=workForm.querySelector('[role=status]');button.disabled=true;try{
         const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'work_start_date',courier:courier.id,workStartDate:workForm.elements.workStartDate.value,expectedWorkStartDate:profile.work_start_date||null})});
-        profile.work_start_date=result.workStartDate;status.textContent=result.auditSaved?'Munkakezdés mentve. Számold újra az elszámolást.':'Munkakezdés mentve, de a változási napló nem menthető. Számold újra az elszámolást.';
+        profile.work_start_date=result.workStartDate;body.querySelector('[data-profile-start]').textContent=result.workStartDate;status.textContent=result.auditSaved?'Munkakezdés mentve. Számold újra az elszámolást.':'Munkakezdés mentve, de a változási napló nem menthető. Számold újra az elszámolást.';
       }catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
     }
-    if(canEditTaxStatus){
+    if(canEditTaxStatus && billingCard){
       const bank=document.createElement('form');bank.className='c360-profile-edit';
       bank.innerHTML=`<h3>Bankszámlaszám módosítása</h3><label>Bankszámlaszám<input name="bankAccount" inputmode="numeric" autocomplete="off" maxlength="40" value="${esc(profile.bank_account_number||'')}" required></label><button class="c360-button" type="submit">Bankszámlaszám mentése</button><p role="status"></p>`;
-      body.append(bank);
+      c360AppendProfileEditor(billingCard,bank,'Bankszámlaszám módosítása');
       bank.onsubmit=async event=>{event.preventDefault();if(!bank.reportValidity())return;const button=bank.querySelector('button'),status=bank.querySelector('[role=status]');button.disabled=true;status.textContent='Mentés…';try{
         const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'bank_account',courier:courier.id,bankAccount:bank.elements.bankAccount.value,expectedBankAccount:profile.bank_account_number??null})});
         profile.bank_account_number=result.bankAccount;profile.billing_data_updated_at=result.updatedAt;bank.elements.bankAccount.value=result.bankAccount;const display=body.querySelector('[data-c360-profile-field="bank_account_number"]');if(display)display.textContent=result.bankAccount;status.textContent=result.auditSaved?'A bankszámlaszám mentve.':'A bankszámlaszám mentve, de a változási napló nem menthető.';
       }catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
     }
-    if(canEditTaxStatus){
+    if(canEditTaxStatus && billingCard){
       const form=document.createElement('form');
       form.className='c360-profile-edit';
       form.innerHTML=`<h3>Számlázási adatok javítása</h3>${[['company_name','Vállalkozás neve'],['company_address','Vállalkozás címe'],['tax_number','Adószám'],['billing_email','Számlázási e-mail']].map(([name,label])=>`<label>${label}<input name="${name}" maxlength="300" value="${esc(profile[name]||'')}"></label>`).join('')}<button class="c360-button" type="submit">Számlázási adatok mentése</button> <button class="c360-button" type="button" data-c360-check-tax>Adószám ellenőrzése Billingóval</button><p role="status"></p><p data-c360-tax-result role="status"></p>`;
-      body.append(form);
+      c360AppendProfileEditor(billingCard,form,'Számlázási adatok szerkesztése és adószám ellenőrzése');
       form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role=status]');button.disabled=true;
         try{const fields=Object.fromEntries(['company_name','company_address','tax_number','billing_email'].map(k=>[k,form.elements[k].value]));const result=await api('/api/courier360-profile',{method:'POST',body:JSON.stringify({action:'billing_profile',courier:courier.id,fields,expectedUpdatedAt:profile.billing_data_updated_at||null})});profile.billing_data_updated_at=result.updatedAt;Object.assign(profile,fields);for(const [field,value] of Object.entries(fields)){const display=body.querySelector(`[data-c360-profile-field="${field}"]`);if(display)display.textContent=value||'Nincs megadva';}form.querySelector('[data-c360-tax-result]').textContent='';document.dispatchEvent(new CustomEvent('hub-tax-check-updated',{detail:{courier:String(courier.id),taxNumber:fields.tax_number.trim()}}));status.textContent=result.auditSaved?'A számlázási adatok mentve.':'Az adatok mentve, de a változási napló mentése nem sikerült.';}
         catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
@@ -851,7 +862,7 @@ function c360SearchMatches(value, form) {
   if (!query) return [];
   const daily = form?.id === 'attendance-c360-search' ? attendanceSearchOptions() : [];
   const matches = new Map();
-  for (const row of [...daily,...(data?.couriers || [])]) {
+  for (const row of [...daily,...(data?.couriers || []),...(data?.inactiveCouriers || [])]) {
     if (!/^\d{1,12}$/.test(row.courierId)) continue;
     const id=aliases.get(String(row.courierId))||String(row.courierId);
     if (hubId ? id!==query : !c360SearchText([row.courierName,id,row.searchTerms].join(' ')).includes(query)) continue;
@@ -870,7 +881,7 @@ function c360SearchRows(results, rows, active = false) {
   }
   rows=[...unique.values()];
   results.innerHTML = rows.map(row => `<button type="button" data-c360-switch="${esc(row.courierId)}" ${row.vehiclePlate ? 'data-c360-vehicle-result' : ''}>
-    <span>${esc(row.courierName || 'Futár')}${active ? `<small class="c360-search-courier-status" data-status="${esc(row.status)}">${row.stale ? 'Utolsó ismert: ' : ''}${esc(row.status)}${row.warehouse ? ' · '+esc(row.warehouse) : ''}${row.stale && row.at ? ' · '+c360Date(row.at) : ''}</small>` : ''}</span><small>#${esc(row.courierId)}${row.vehiclePlate?' · '+esc(row.vehiclePlate)+' · '+esc(row.lastUsedOn):''}</small>
+    <span>${esc(row.courierName || 'Futár')}${active ? `<small class="c360-search-courier-status" data-status="${esc(row.status)}">${row.stale ? 'Utolsó ismert: ' : ''}${esc(row.status)}${row.warehouse ? ' · '+esc(row.warehouse) : ''}${row.stale && row.at ? ' · '+c360Date(row.at) : ''}</small>` : ''}</span><small>#${esc(row.courierId)}${row.profileInactive?' · Inaktív':''}${row.vehiclePlate?' · '+esc(row.vehiclePlate)+' · '+esc(row.lastUsedOn):''}</small>
   </button>`).join('');
   results.hidden = !rows.length;
 }

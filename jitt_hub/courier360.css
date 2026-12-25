@@ -129,3 +129,34 @@ dialog.c360-finance-dialog{margin:0 0 0 auto;inset:0 0 0 auto;width:min(760px,10
 .c360-profile-photo form { display:flex;align-items:center;gap:.45rem;flex-wrap:wrap; }
 .c360-profile-photo label { display:grid;gap:.3rem; }
 .c360-profile-photo input { max-width:100%; }
+
+/* Courier profile: keep access, employment and billing easy to scan. */
+dialog#c360-profile-dialog {width:min(1040px,calc(100% - 28px));padding:24px;border-color:#7463af;background:#101122;color:#f1efff;color-scheme:dark}
+#c360-profile-data .c360-profile-photo {gap:18px;margin:20px 0 24px}
+#c360-profile-data .c360-profile-photo .c360-initials {width:76px;height:76px;font-size:26px;flex:none}
+.c360-profile-identity {display:grid;gap:10px;min-width:0}
+.c360-profile-identity>strong {font-size:clamp(20px,3vw,29px);overflow-wrap:anywhere}
+.c360-profile-badge,.c360-profile-role {display:inline-flex;align-items:center;padding:5px 11px;border:1px solid #62568a;border-radius:20px;background:#28213f;font-size:12px;font-weight:700}
+.c360-profile-badge[data-active="true"] {color:#8ce5a9;background:#123522;border-color:#398c59}
+.c360-profile-badge[data-active="false"] {color:#ffaaa3;background:#432326;border-color:#a44d4b}
+.c360-profile-photo-edit {margin-left:auto;font-size:12px}
+.c360-profile-photo-edit summary,.c360-profile-editor summary {cursor:pointer;color:#c5afff;font-weight:700}
+.c360-profile-photo-edit form {margin-top:10px}
+.c360-profile-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.c360-profile-grid>div {display:grid;align-content:start;gap:16px;min-width:0}
+#c360-profile-data .c360-profile-card {padding:17px;border:1px solid #51466f;border-radius:12px;background:#17172c;min-width:0}
+#c360-profile-data .c360-profile-card h3 {margin:0 0 12px;font-size:16px;color:#f0edff}
+#c360-profile-data .c360-profile-card dl {display:block;margin:0}
+#c360-profile-data .c360-profile-card dl div {display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,1.3fr);gap:10px;border-color:#353149}
+#c360-profile-data .c360-profile-card dt {font-size:12px;color:#aea9c6}
+#c360-profile-data .c360-profile-card dd {margin:0;font-size:13px;font-weight:650}
+.c360-profile-access {padding:11px 12px;border:1px solid #398c59;border-radius:8px;color:#a8e7bd;background:#173527;font-weight:700}
+.c360-profile-access[data-active="false"] {border-color:#a44d4b;color:#ffaaa3;background:#432326}
+.c360-profile-note {margin:10px 0;color:#b8b2cb;font-size:12px;line-height:1.5}
+#c360-profile-data .c360-profile-edit {margin-top:12px;padding:12px;background:#101122;border-color:#50436f}
+#c360-profile-data .c360-profile-editor {margin-top:12px;padding-top:12px;border-top:1px solid #353149;font-size:12px}
+#c360-profile-data .c360-profile-editor form:not(.c360-profile-edit) {display:grid;gap:9px;margin-top:12px}
+#c360-profile-data :is(input,select,textarea) {max-width:100%;box-sizing:border-box;padding:8px;border:1px solid #62567e;border-radius:7px;background:#101122;color:#f1efff;font:inherit}
+#c360-profile-data .c360-button {background:#292044;color:#f0edff;border-color:#62568a}
+#c360-profile-data [role="status"] {overflow-wrap:anywhere;line-height:1.5}
+@media(max-width:720px){.c360-profile-grid{grid-template-columns:1fr}.c360-profile-photo-edit{width:100%;margin-left:0}dialog#c360-profile-dialog{padding:16px}}

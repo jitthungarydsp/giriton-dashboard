@@ -633,12 +633,15 @@ async function settlementDashboard(request, env) {
   const periodEnd = monthEnd(periodStart);
   const limit = Math.min(Math.max(Number(requestUrl.searchParams.get("limit") || 120), 1), 500);
 
-  const summaryRows = await supabaseFetch(env, SETTLEMENT_SCHEMA, "vw_courier_month_profile_snapshot", {
+  const inactiveProfiles = await supabaseFetch(env, PUBLIC_SCHEMA, 'courier_master', {select:'courier_id,courier_name',hub_profile_active:'eq.false',limit:10000});
+  if(inactiveProfiles.length>=10000) throw new Error('Az inaktív profilok listája nem teljes.');
+  const inactiveIds = new Set(inactiveProfiles.map(row=>key(row.courier_id)));
+  const summaryRows = (await supabaseFetch(env, SETTLEMENT_SCHEMA, "vw_courier_month_profile_snapshot", {
     select: "*",
     period_month: `eq.${periodStart}`,
     order: "payable_huf.desc",
     limit,
-  });
+  })).filter(row=>!inactiveIds.has(key(row.courier_id)));
 
   const courierIds = [...new Set(summaryRows.map((row) => key(row.courier_id)).filter(Boolean))];
   const idFilter = formatIdList(courierIds);
@@ -713,7 +716,7 @@ async function settlementDashboard(request, env) {
   const missingPwaUsers = [...candidates.values()].filter((user) => {
     const courierId = key(user.courier_id);
     const username = key(user.username);
-    return /^\d+$/.test(courierId) && Boolean(username) && !summaryCourierIds.has(courierId);
+    return /^\d+$/.test(courierId) && Boolean(username) && !summaryCourierIds.has(courierId) && !inactiveIds.has(courierId);
   });
   const missingNumericIds = formatNumericIdList(missingPwaUsers.map((user) => user.courier_id));
   const missingProfiles = missingNumericIds
@@ -811,6 +814,7 @@ async function settlementDashboard(request, env) {
     generatedAt: new Date().toISOString(),
     totals,
     couriers,
+    inactiveCouriers: inactiveProfiles.map(row=>({courierId:key(row.courier_id),courierName:key(row.courier_name),profileInactive:true})),
     courierAliases,
     discrepancies,
     discrepancyCoverage: discrepancyCoverage[0] || null,
@@ -3305,7 +3309,7 @@ async function courier360Profile(request, env, user) {
   const courierId = key(new URL(request.url).searchParams.get('courier'));
   if (!/^\d{1,12}$/.test(courierId)) return jsonResponse({error: 'Érvényes futárazonosító szükséges.'}, 400);
   const [profile] = await supabaseFetch(env, PUBLIC_SCHEMA, 'courier_master', {
-    select: 'courier_id,courier_name,phone_number,email,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at,employment_type,vat_status,work_start_date,hub_job_role',
+    select: 'courier_id,courier_name,phone_number,email,warehouse_name,company_name,company_address,tax_number,bank_account_number,billing_email,billing_data_updated_at,employment_type,vat_status,work_start_date,hub_job_role,hub_profile_active',
     courier_id: `eq.${courierId}`, limit: 1,
   });
   if (!profile) return jsonResponse({error: 'Ehhez a futárhoz nincs rögzített adatlap.'}, 404);
@@ -3932,7 +3936,7 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
       work_date: `eq.${date}`, dsp_id: 'eq.8', order: 'id.asc', limit: 1000,
     }),
     supabaseFetch(sourceEnv, PUBLIC_SCHEMA, 'courier_master', {
-      select: canManageQuality ? 'courier_id,courier_name,tax_number' : 'courier_id,courier_name', order: 'courier_id.asc', limit: 10000,
+      select: canManageQuality ? 'courier_id,courier_name,tax_number,hub_profile_active' : 'courier_id,courier_name,hub_profile_active', order: 'courier_id.asc', limit: 10000,
     }),
     forSettlement(periodStart => dailyOpenSettlements(sourceEnv,periodStart)),
     forSettlement(periodStart=>supabaseFetch(sourceEnv,SETTLEMENT_SCHEMA,'vw_admin_settlement_dashboard_fast',{
@@ -3958,6 +3962,10 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     }) : null,
   ]);
   const section = result => result.status === 'fulfilled' ? {rows: result.value} : {error: 'Az adatok nem tölthetők be.'};
+  const inactiveIds = roster.status === 'fulfilled' && roster.value.length < 10000
+    ? new Set(roster.value.filter(row=>row.hub_profile_active===false).map(row=>key(row.courier_id))) : null;
+  const activeSettlementSection = result => !inactiveIds ? {error:'A profilállapotok nem tölthetők be.'} :
+    result.status === 'fulfilled' ? {rows: result.value.filter(row=>!inactiveIds.has(key(row.courier_id)))} : section(result);
   const freeStarts = shiftBlocks.status === 'fulfilled' ? new Set(shiftBlocks.value.filter(scheduleHasFreePlaces)
     .map(row => row.warehouse_code+'@'+scheduleTime(row.slot_from))) : null;
   const shiftSection = section(shifts);
@@ -3970,11 +3978,11 @@ async function dailyTasks(env, user, now = new Date(), months = {}) {
     settlement: section(settlement),
     shifts: shiftSection,
     absences: absences.status === 'fulfilled' ? absences.value : section(absences),
-    payments: section(payments),
+    payments: activeSettlementSection(payments),
     advances: section(advances),
     roster: section(roster),
-    workflows: section(workflows),
-    statuses: section(statuses),
+    workflows: activeSettlementSection(workflows),
+    statuses: activeSettlementSection(statuses),
     preparedSnapshots: section(preparedSnapshots),
     workflowHolds: section(workflowHolds),
     workflowGates: section(workflowGates),
@@ -5850,6 +5858,11 @@ async function hubFetch(request, env, executionContext) {
       if(request.method==='POST'){
         if(!['admin','superadmin'].includes(String(access.user.role||'').toLowerCase())||request.headers.get('origin')!==url.origin)return jsonResponse({error:'Admin jogosultság szükséges.'},403);
         const body=await request.json().catch(()=>null),id=String(body?.courier||''),classification=body?.classification,month=body?.month,effective=body?.effectiveFrom;
+        if(body?.action==='profile_active'){
+          if(!/^\d{1,12}$/.test(id)||typeof body.active!=='boolean'||typeof body.expectedActive!=='boolean')return jsonResponse({error:'Érvénytelen profilállapot.'},400);
+          try{await hubFinanceRpc(env,'hub_set_profile_active',{p_courier:id,p_active:body.active,p_expected:body.expectedActive,p_actor:access.user.username});return jsonResponse({ok:true,active:body.active});}
+          catch(error){return jsonResponse({error:'A profilállapot mentése nem sikerült: '+error.message},409);}
+        }
         if(body?.action==='job_role'){
           if(!/^\d{1,12}$/.test(id)||!['courier','coordinator'].includes(body.role))return jsonResponse({error:'Érvénytelen beosztás.'},400);
           const service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY);if(!service)return jsonResponse({error:'A profil írási hozzáférése nincs beállítva.'},503);

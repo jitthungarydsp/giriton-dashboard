@@ -28,5 +28,8 @@ c.readHubWorkbookCourier=async(_env,_period,id)=>id==='5836'?legacy:primary;
   assert.equal((container.innerHTML.match(/data-c360-switch=/g)||[]).length,1);
   assert.match(container.innerHTML,/data-c360-switch="5838"/);
   assert.match(ui.c360SearchMatches('5836',null)[0].courierName,/Pardi/);
+  ui.data.inactiveCouriers=[{courierId:'7644',courierName:'Inaktív Minta',profileInactive:true}];
+  const inactive=ui.c360SearchMatches('7644',null);assert.equal(inactive.length,1);
+  ui.c360SearchRows(container,inactive);assert.match(container.innerHTML,/Inaktív/);
   console.log('Elsődleges azonosító, előzmény és kettős korrekció tesztelve.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
