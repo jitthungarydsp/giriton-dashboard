@@ -60,6 +60,8 @@ function c360DefaultDayForMonth(month,today=c360Today()) {
   return new Date(Date.UTC(year,number,0)).toISOString().slice(0,10);
 }
 const c360Tabs=[['live','Élő helyzet'],['cars','Autók'],['routes','Túrák és címek'],['statistics','Statisztika'],['finance','Pénzügy'],['complaints','Reklamációk'],['logs','Dokumentumok és napló']];
+const c360TabPresentation={live:['◉','Élő helyzet','Aktuális műszakok, túrák és a kiválasztott nap eseményei'],cars:['▣','Autók','A futár Hub-műszakai és a rögzített járműhasználat'],routes:['↗','Túrák és címek','Havi túrák és a kiválasztott nap címei'],statistics:['▥','Statisztika','Havi teljesítmény és minőségi mutatók'],finance:['◈','Pénzügy','Elszámolás, számlák és kifizetés'],complaints:['◌','Reklamációk','A futár bejelentései és a rögzített válaszok'],logs:['▤','Dokumentumok és napló','Havi dokumentumok és rögzített események']};
+function c360TabHeading(tab){const [icon,title,description]=c360TabPresentation[tab]||c360TabPresentation.live;return `<span class="c360-view-icon" aria-hidden="true">${icon}</span><div><h2>${title}</h2><p>${description}</p></div>`;}
 function c360Date(value,time=true){if(!value)return 'Nincs rögzítve';if(/^\d{2}:\d{2}/.test(value))return value.slice(0,5);const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleString('hu-HU',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit',...(time?{hour:'2-digit',minute:'2-digit'}:{})}):esc(value)}
 function c360Time(value){if(!value)return '—';if(/^\d{2}:\d{2}/.test(value))return value.slice(0,5);const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleTimeString('hu-HU',{timeZone:'Europe/Budapest',hour:'2-digit',minute:'2-digit'}):'—'}
 function c360Missing(text='Nincs rögzített adat'){return `<div class="empty">${esc(text)}</div>`}
@@ -309,8 +311,22 @@ function c360LoadPortrait(root, refresh = false) {
 }
 
 function c360Cars(){
-  return `<article class="panel"><h3>Autók · ${esc(monthLabel(c360OperationalMonth()))}</h3>
+  return `<article class="panel c360-car-shifts"><div class="c360-section-head"><div><h3>Hub-műszakok és autóbeosztás</h3><p>A kiválasztott operatív nap</p></div></div><div id="c360-car-day" role="status">Autóbeosztás betöltése…</div></article>
+    <article class="panel c360-gap"><h3>Korábbi túraautók · ${esc(monthLabel(c360OperationalMonth()))}</h3><p>A túrákhoz rögzített autók, rendszámonként.</p>
     <div id="c360-monthly-data" aria-live="polite">Járműhasználat betöltése…</div></article>`;
+}
+function c360CarDay(data,courierId){
+  const rows=(data.rows||[]).filter(row=>String(row.courierId)===String(courierId));
+  if(!rows.length)return c360Missing('A kiválasztott naphoz nincs aktív Hub-műszak.');
+  const source={hub:'Hubban beosztva',sheet:data.boxSource==='muszakpro'?'MűszakPro':'Táblázat'};
+  return `<div class="c360-car-shift-grid">${rows.map(row=>`<div class="c360-car-shift"><div><span class="c360-car-caption">${esc(row.warehouse||'Raktár nincs megadva')} · ${esc(row.from||'—')}${row.to?'–'+esc(row.to):''}</span><strong>${esc(row.plate||'Nincs hozzárendelt autó')}</strong><small>${row.plate?esc(source[row.plateSource]||'Forrás nem ismert'):row.sheetAmbiguous?'A táblázatos hozzárendelés nem egyértelmű':row.identityUnknown?'A táblázatos hozzárendelés nem ellenőrizhető':'Nincs beosztás'}</small></div><div><span class="c360-car-caption">Túraautó</span><strong>${row.actual?.length?row.actual.map(esc).join(', '):'Nincs adat'}</strong>${row.sheetConflict?'<small>A Hub- és táblázatos beosztás eltér.</small>':''}</div></div>`).join('')}</div>${data.sheetAvailable===false?'<p role="status">A táblázatos beosztás nem ellenőrizhető teljes körűen.</p>':''}`;
+}
+const c360VehicleDayCache=new Map();
+function c360ReadCarDay(date){
+  const cached=c360VehicleDayCache.get(date);if(cached&&cached.expires>Date.now())return cached.promise;
+  if(c360VehicleDayCache.size>=3)c360VehicleDayCache.delete(c360VehicleDayCache.keys().next().value);
+  const entry={expires:Date.now()+60000};entry.promise=api('/api/hub-vehicle-day?'+new URLSearchParams({date})).catch(error=>{if(c360VehicleDayCache.get(date)===entry)c360VehicleDayCache.delete(date);throw error;});
+  c360VehicleDayCache.set(date,entry);return entry.promise;
 }
 function c360CarsTable(data){
   const cars=new Map();
@@ -331,9 +347,9 @@ function c360CarsTable(data){
 }
 
 function c360Routes(p){
-  return `<article class="panel"><h3>Havi túrák · ${esc(monthLabel(c360OperationalMonth()))}</h3>
+  return `<div class="c360-routes-layout"><article class="panel"><h3>Havi túrák · ${esc(monthLabel(c360OperationalMonth()))}</h3><p>Válassz túrát a részletek megnyitásához.</p>
     <div id="c360-monthly-data" aria-live="polite">Havi túrák betöltése…</div></article>
-    <details class="c360-details"><summary>A kiválasztott nap túrája és címei</summary>${c360CurrentRoute(p)}</details>`;
+    <section class="c360-routes-current" aria-label="A kiválasztott nap túrája és címei"><h3>A kiválasztott nap túrája és címei</h3>${c360CurrentRoute(p)}</section></div>`;
 }
 
 function c360Statistics(p){
@@ -409,7 +425,9 @@ async function c360LoadMonthlyTab(p,tab){
   try{
     let markup;
     if(tab==='cars'){
-      markup=c360CarsTable(await read(month,'monthly-routes'));
+      const carTarget=$('#c360-car-day');
+      const dayPromise=c360ReadCarDay(p.date).then(data=>{if(sequence===courier360State.sequence&&carTarget?.isConnected)carTarget.innerHTML=c360CarDay(data,p.courier.id);}).catch(()=>{if(sequence===courier360State.sequence&&carTarget?.isConnected)carTarget.textContent='A Hub-autóbeosztás jelenleg nem érhető el.';});
+      markup=c360CarsTable(await read(month,'monthly-routes'));await dayPromise;
     }else if(tab==='routes'){
       const data=await read(month,'monthly-routes');
       markup=c360Table(['Nap','Túra','Raktár','Típus','Címek','Indulás','Visszaérkezés','Borravaló'],
@@ -592,12 +610,16 @@ document.addEventListener('submit',async event=>{
 function c360ComplaintAnswered(row) {
   return ['closed','resolved'].includes(String(row.status).trim().toLowerCase()) || row.responded_at || String(row.admin_response||'').trim();
 }
+function c360ComplaintStatusLabel(status){const value=String(status||'').trim();return ({new:'Új',open:'Nyitott',in_progress:'Folyamatban',forwarded:'Továbbítva',closed:'Lezárt',resolved:'Megoldva',rejected:'Elutasított',accepted:'Elfogadott'})[value.toLowerCase()]||value||'Nincs állapot';}
 function c360Complaints(p){
   const answered=p.complaints.filter(c360ComplaintAnswered);
   const durations=answered.map(row=>(Date.parse(row.responded_at)-Date.parse(row.created_at))/3600000).filter(value=>Number.isFinite(value)&&value>=0);
-  return `<div class="c360-summary-grid"><article class="panel"><label class="c360-label">REKLAMÁCIÓK A HÓNAPBAN</label><b class="c360-value">${p.complaints.length} db</b><p>Minden nem törölt reklamációtípus.</p></article><article class="panel"><label class="c360-label">MEGVÁLASZOLT / LEZÁRT</label><b class="c360-value">${answered.length} db</b><p>Állapot vagy rögzített válasz alapján.</p></article><article class="panel"><label class="c360-label">ÁTLAGOS VÁLASZIDŐ</label><b class="c360-value">${durations.length?hours(durations.reduce((a,b)=>a+b,0)/durations.length):'Nem mérhető'}</b><p>${durations.length} időbélyeges válasz alapján.</p></article></div><article class="panel"><h3>Ügyek, beküldések és válaszok</h3>${p.complaints.length?p.complaints.map(row=>`<details class="c360-details"><summary>${esc(row.document_type)} · ${esc(row.status)} · ${c360Date(row.created_at)}</summary><p class="c360-message">${esc(row.message||'Nincs rögzített szöveg')}</p><button type="button" class="c360-button" data-status-courier="${esc(p.courier.id)}" data-status-label="Reklamáció" data-status-complaint="${esc(row.id||'')}">Reklamáció ügyintézése</button><div class="c360-answer"><strong>Válasz</strong><p class="c360-message">${esc(row.admin_response||'Nincs rögzített válaszszöveg')}</p><small>${esc(row.responded_by||'—')} · ${c360Date(row.responded_at)}</small></div></details>`).join(''):c360Missing('Ehhez a hónaphoz nincs rögzített reklamáció.')}</article>`;
+  return `<div class="c360-summary-grid"><article class="panel"><label class="c360-label">REKLAMÁCIÓK A HÓNAPBAN</label><b class="c360-value">${p.complaints.length} db</b><p>Minden nem törölt reklamációtípus.</p></article><article class="panel"><label class="c360-label">MEGVÁLASZOLT / LEZÁRT</label><b class="c360-value">${answered.length} db</b><p>Állapot vagy rögzített válasz alapján.</p></article><article class="panel"><label class="c360-label">ÁTLAGOS VÁLASZIDŐ</label><b class="c360-value">${durations.length?hours(durations.reduce((a,b)=>a+b,0)/durations.length):'Nem mérhető'}</b><p>${durations.length} időbélyeges válasz alapján.</p></article></div><article class="panel c360-complaints-panel"><div class="c360-section-head"><h3>Ügyek, beküldések és válaszok</h3><span>${p.complaints.length} ügy</span></div><div class="c360-complaint-tools"><div role="group" aria-label="Reklamációk szűrése">${[['all','Összes'],['open','Nyitott'],['answered','Megválaszolt / lezárt']].map(([value,label])=>`<button type="button" class="c360-button" data-c360-complaint-filter="${value}" aria-pressed="${value==='all'}">${label}</button>`).join('')}</div><label>Keresés <input type="search" data-c360-complaint-search placeholder="Típus vagy szöveg"></label></div><div data-c360-complaint-list>${p.complaints.length?p.complaints.map(row=>`<details class="c360-details c360-complaint-card" data-c360-complaint data-answered="${Boolean(c360ComplaintAnswered(row))}" data-search="${esc([row.document_type,row.status,c360ComplaintStatusLabel(row.status),row.message,row.admin_response].filter(Boolean).join(' ').toLocaleLowerCase('hu'))}"><summary><span><strong>${esc(row.document_type||'Reklamáció')}</strong><small>${c360Date(row.created_at)}</small></span><b>${esc(c360ComplaintStatusLabel(row.status))}</b></summary><p class="c360-message">${esc(row.message||'Nincs rögzített szöveg')}</p><div class="c360-answer"><strong>Válasz a futárnak</strong><p class="c360-message">${esc(row.admin_response||'Nincs rögzített válaszszöveg')}</p><small>${esc(row.responded_by||'—')} · ${c360Date(row.responded_at)}</small></div><button type="button" class="c360-button" data-status-courier="${esc(p.courier.id)}" data-status-label="Reklamáció" data-status-complaint="${esc(row.id||'')}">Reklamáció ügyintézése</button></details>`).join(''):c360Missing('Ehhez a hónaphoz nincs rögzített reklamáció.')}</div><p data-c360-complaint-empty hidden>Nincs találat a szűrőre.</p></article>`;
 }
-function c360Logs(p){return `<div class="c360-two"><article class="panel"><h3>Havi dokumentumok</h3>${c360Table(['Dokumentum','Feltöltés','Megnyitás'],p.documents.map(row=>[esc(row.title||row.file_name||row.document_type)+'<br><small>'+esc(row.document_type)+'</small>',c360Date(row.uploaded_at)+'<br><small>'+esc(row.uploaded_by||'—')+'</small>',`<a class="c360-button" href="/api/courier360-document?courier=${encodeURIComponent(p.courier.id)}&id=${encodeURIComponent(row.id)}" target="_blank" rel="noopener">Megnyitás ↗</a>`]))}</article><article class="panel"><h3>Forrásadatok elérhetősége</h3>${c360Table(['Forrás','Állapot'],p.sources.map(row=>[esc(row.table),row.available?`${row.count} sor`:'Nem elérhető']))}</article></div><article class="panel c360-gap"><h3>Operatív nap és havi elszámolás eseménynaplója</h3>${c360Timeline(p.eventLog)}</article>`}
+function c360FilterComplaints(root){const panel=root?.closest('.c360-complaints-panel');if(!panel)return;const filter=panel.querySelector('[data-c360-complaint-filter][aria-pressed="true"]')?.dataset.c360ComplaintFilter||'all',query=(panel.querySelector('[data-c360-complaint-search]')?.value||'').trim().toLocaleLowerCase('hu');let shown=0;panel.querySelectorAll('[data-c360-complaint]').forEach(row=>{const match=(filter==='all'||(filter==='answered')===(row.dataset.answered==='true'))&&(!query||row.dataset.search.includes(query));row.hidden=!match;if(match)shown++;});const empty=panel.querySelector('[data-c360-complaint-empty]');if(empty)empty.hidden=shown>0||!panel.querySelector('[data-c360-complaint]');}
+document.addEventListener('click', event=>{const button=event.target.closest('[data-c360-complaint-filter]');if(!button)return;button.parentElement.querySelectorAll('[data-c360-complaint-filter]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));c360FilterComplaints(button);});
+document.addEventListener('input',event=>{if(event.target.matches('[data-c360-complaint-search]'))c360FilterComplaints(event.target);});
+function c360Logs(p){return `<article class="panel c360-documents-panel"><div class="c360-section-head"><div><h3>Havi dokumentumok</h3><p>A kiválasztott elszámolási hónap dokumentumai</p></div><span>${p.documents.length} dokumentum</span></div><div class="c360-document-list">${p.documents.length?p.documents.map(row=>`<div class="c360-document-row"><span class="c360-document-icon" aria-hidden="true">▤</span><div><strong>${esc(row.title||row.file_name||row.document_type)}</strong><small>${esc(row.document_type||'Dokumentum')} · ${c360Date(row.uploaded_at)} · ${esc(row.uploaded_by||'—')}</small></div><a class="c360-button" href="/api/courier360-document?courier=${encodeURIComponent(p.courier.id)}&id=${encodeURIComponent(row.id)}" target="_blank" rel="noopener">Megnyitás ↗</a></div>`).join(''):c360Missing('Ehhez a hónaphoz nincs feltöltött dokumentum.')}</div></article><article class="panel c360-gap c360-log-panel"><h3>Operatív nap és havi elszámolás eseménynaplója</h3>${c360Timeline(p.eventLog)}</article><details class="panel c360-gap c360-sources"><summary>Forrásadatok elérhetősége</summary>${c360Table(['Forrás','Állapot'],p.sources.map(row=>[esc(row.table),row.available?`${row.count} sor`:'Nem elérhető']))}</details>`}
 function c360SearchControls(id, placeholder = 'Futár, Courier ID, rendszám, túra ID vagy tétel') {
   return `<form class="c360-search" id="${id}" role="search" aria-label="Futár keresése">
     <input type="search" id="${id}-input" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" aria-controls="${id}-results" autocomplete="off">
@@ -1346,6 +1368,8 @@ function c360SelectTab(tab) {
   // Complaints may have arrived in the PWA since this profile was opened.
   if(tab==='complaints'){loadCourier360();return;}
   const p=courier360State.payload;
+  $('#courier360-page').dataset.c360View=tab;
+  const heading=$('#c360-view-heading');if(heading)heading.innerHTML=c360TabHeading(tab);
   $$('.c360-tabs button').forEach(button=>{
     const active = button.dataset.c360Go === tab;
     button.classList.toggle('active',active);
@@ -1367,6 +1391,7 @@ function c360SelectTab(tab) {
 function renderCourier360(){
   const p=courier360State.payload;if(!p)return;
   const root=$('#courier360-page');
+  root.dataset.c360View=courier360State.tab;
   root.innerHTML=`<div class="c360-sticky-heading">${c360Header(false,true)}
     <header class="c360-identity"><div><p class="crumb">FUTÁR 360°</p><h2><button type="button" class="c360-name-button" data-c360-profile aria-haspopup="dialog" title="Futár adatlapja">${esc(p.courier.name)}</button></h2></div>
       <div class="c360-controls"><label>Operatív nap <input type="date" id="c360-date" value="${esc(courier360State.date)}"></label><button type="button" class="c360-button" data-c360-yesterday>Tegnap</button><label>Operatív hónap <input type="month" id="c360-operational-month" value="${esc(c360OperationalMonth())}"></label><label>Elszámolási hónap <input type="month" id="c360-month" value="${esc(courier360State.month)}"></label></div></header>
@@ -1375,6 +1400,7 @@ function renderCourier360(){
     <small id="c360-live-checked" aria-live="polite" ${courier360State.tab==='live' && p.date===c360Today() ? '' : 'hidden'}></small>
     ${p.sources.some(s=>!s.available)?'<div class="notice">Egyes források nem érhetők el. A hiányzó adatokat külön jelöljük; részletek a Dokumentumok és napló fülön.</div>':''}
     <div class="c360-notice" id="c360-freshness-note" ${courier360State.tab==='live'&&!p.operational.fresh ? '' : 'hidden'}>A régebbi túra- és címadatok az utolsó ismert állapotot mutatják.</div>
+    <div class="c360-view-heading" id="c360-view-heading">${c360TabHeading(courier360State.tab)}</div>
     <div class="c360-dashboard">
       <div class="c360-content">${c360TabContent[courier360State.tab](p)}</div>
       <aside class="c360-profile" id="c360-profile-rail" aria-label="Futárprofil és teljesítés">${c360Profile(p)}</aside>
@@ -1538,7 +1564,7 @@ document.addEventListener('click',event=>{
     input.dispatchEvent(new Event('change',{bubbles:true}));
     return;
   }
-  if(event.target.closest('[data-c360-refresh]')){loadCourier360();return}
+  if(event.target.closest('[data-c360-refresh]')){c360VehicleDayCache.clear();loadCourier360();return}
   if(event.target.closest('[data-c360-profile]')){openCourierProfile();return}
   if(event.target.closest('[data-c360-advance]')){c360OpenAdvance();return}
   const route=event.target.closest('[data-c360-monthly-route]');

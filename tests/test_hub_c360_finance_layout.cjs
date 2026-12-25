@@ -8,6 +8,7 @@ test('Courier finance pins summary and totals and opens Excel route details and 
  await page.addStyleTag({content:fs.readFileSync('jitt_hub/courier360.css','utf8')});
  await page.addStyleTag({content:fs.readFileSync('jitt_hub/status-dialog.css','utf8')});
  await page.addStyleTag({content:fs.readFileSync('jitt_hub/courier360-dashboard.css','utf8')});
+ await page.addStyleTag({content:fs.readFileSync('jitt_hub/courier360-redesign.css','utf8')});
  await page.addScriptTag({content:`function esc(v){return String(v??'');}function huf(v){return v+' Ft';}function c360Date(v){return v||'';}function monthLabel(v){return v;}function c360Pair(a,b){return '<p>'+a+': '+b+'</p>';}function c360Go(){return '';}function c360Missing(v){return v;}var courier360State={month:'2026-11',tab:'finance'};function $(s){return document.querySelector(s)}function c360Table(cols,rows){return '<table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>';}var calls=[];var savedRow;`});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/excel-finance-cards.js','utf8')});
  await page.addScriptTag({content:fs.readFileSync('jitt_hub/daily-finance-preview.js','utf8')});
@@ -93,7 +94,7 @@ test('Courier finance pins summary and totals and opens Excel route details and 
  }async function loadCourier360(){const p=courier360State.payload;delete p.financeWorkflow;document.querySelector('.c360-content').innerHTML=c360Finance(p);await c360LoadFinanceWorkflow(p);}`});
  await groups.nth(1).getByRole('button',{name:'Kiadási számla feltöltése',exact:true}).click();
  const expenseDialog=page.getByRole('dialog',{name:'Kiadási számlák'});
- await expenseDialog.locator('[name="invoice_file"]').setInputFiles({name:'kiadas.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});
+ await expenseDialog.locator('[name="invoice_number"]').fill('TEST-1');await expenseDialog.locator('[name="invoice_file"]').setInputFiles({name:'kiadas.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});
  await expenseDialog.getByRole('button',{name:'Számla feltöltése'}).click();
  await expenseDialog.getByRole('link',{name:'kiadas.pdf'}).waitFor();
  assert.equal(await page.evaluate(()=>calls.find(c=>c.action==='expense_upload').filename),'kiadas.pdf');
@@ -102,7 +103,7 @@ test('Courier finance pins summary and totals and opens Excel route details and 
  await groups.nth(1).getByRole('button',{name:'Eszközhasználati számla feltöltése',exact:true}).click();
  const deviceDialog=page.getByRole('dialog',{name:'Eszközhasználati díj számlái'});
  assert.equal(await deviceDialog.getByRole('link',{name:'kiadas.pdf'}).count(),0);
- await deviceDialog.locator('[name="invoice_file"]').setInputFiles({name:'eszkoz.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});
+ await deviceDialog.locator('[name="invoice_number"]').fill('TEST-2');await deviceDialog.locator('[name="invoice_file"]').setInputFiles({name:'eszkoz.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});
  await deviceDialog.getByRole('button',{name:'Számla feltöltése'}).click();
  await deviceDialog.getByRole('link',{name:'eszkoz.pdf'}).waitFor();
  assert.equal(await page.evaluate(()=>calls.find(c=>c.filename==='eszkoz.pdf').type),'device');
