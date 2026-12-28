@@ -12,3 +12,11 @@ test('fresh departure data shows waiting couriers without asserting queue entry'
  assert.equal(waiting.status,'Túrára vár');assert.equal(waiting.warehouse,'BUD1');assert.equal(waiting.queueAt,null);assert.equal(waiting.routeId,null);
 });
 test('missing loading information is not invented',()=>{assert.equal(c.courier360LoadingDetails({courierId:1}),null)});
+test('all seven BUD1 without-route observations remain visible alongside newer conflicting live states',async()=>{
+ const ids=[6856,7018,7440,7725,7814,7979,9996],now=new Date('2026-12-28T12:41:00Z');
+ c.courier360DirectMonitor=async()=>[{warehouse:'BUD1',rows:ids.map(courier_id=>({courier_id,courier_name:'Futár '+courier_id,warehouse_code:'BUD1',route_id:'42',status:'ON_ROUTE',fetched_at:'2026-12-28T12:40:55Z'}))}];
+ c.supabaseFetch=async(_e,_s,t)=>t==='courier_hub_departure_dashboard_latest'?[{warehouse_code:'BUD1',status_code:200,fetched_at:'2026-12-28T12:40:15Z',response_json:{routes:[],couriersWithoutRoute:ids.map(courierId=>({courierId,courierName:'Futár '+courierId,warehouseId:1}))}}]:[];
+ const result=await (await c.courier360ActiveCouriers({},now,true)).json();
+ assert.equal(result.couriers.length,7);
+ for(const id of ids){const row=result.couriers.find(item=>item.courierId===String(id));assert.equal(row.waitingForRoute,true);assert.equal(row.waitingWarehouse,'BUD1');assert.equal(row.waitingObservedAt,'2026-12-28T12:40:15Z');assert.equal(row.status,'Túrán');}
+});

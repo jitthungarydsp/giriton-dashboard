@@ -3250,7 +3250,7 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
   const liveParams = {dsp_id:'eq.8', warehouse_id:'in.(1,2)', fetched_at: `gte.${recent}`, order: 'fetched_at.desc,courier_id.asc,warehouse_id.asc,dsp_id.asc', limit: 2000};
   const results = await Promise.allSettled([
     supabaseFetch(env, PUBLIC_SCHEMA, 'courier_hub_live_monitoring_courier_snapshot_latest', {
-      ...liveParams, select: `${common},route_id,departed_at,shift_status,departure_status,delay_minutes`,
+      ...liveParams, select: `${common},route_id,departed_at,shift_status,departure_status,delay_minutes,vehicle_plate`,
     }),
     supabaseFetch(env, PUBLIC_SCHEMA, 'courier_hub_live_map_courier_latest', {
       ...liveParams, select: `${common},route_ids,shift_status`,
@@ -3345,6 +3345,8 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
     couriers.push({courierId:id,courierName:signal?.courier_name || name || 'Futár',status:status || 'Nincs aktív jelzés',
       working:working === true||status==='Rakodik'||status==='Sorban vár'||status==='Túrára vár',routeActive:['Rakodik','Túrára vár'].includes(status)?false:routeActive,routeId:dashboardWaiting?null:routeId || null,warehouse:(dashboardWaiting?waitingSnapshot.warehouse_code:dashboardLoading?loadingSnapshot.warehouse_code:signal?.warehouse_code)||null,
       loadingDetails:!dashboardWaiting&&matchingLoading?courier360LoadingDetails(loadingRecord.entry):null,
+      vehiclePlate:fresh?key((matchingLoading&&!dashboardWaiting&&(loadingRecord.entry.vehiclePlate||loadingRecord.entry.licensePlate||loadingRecord.entry.licencePlate))||signal?.vehicle_plate||info.vehiclePlate||info.licensePlate||info.licencePlate)||null:null,
+      waitingForRoute:Boolean(waitingSnapshot),waitingWarehouse:waitingSnapshot?.warehouse_code||null,waitingObservedAt:waitingSnapshot?.fetched_at||null,
       queueAt:info.queuedAt||info.availableForShiftSince||null,
       stale:dashboardWaiting||dashboardLoading?false:!(signal ? fresh : attendanceFresh),
       delayMinutes:optionalNumber(signal?.delay_minutes ?? info.delayMinutes),

@@ -34,6 +34,7 @@ function attendanceState(row) {
 function attendanceMatch(row,filter){
   if(filter==='all')return true;
   if(filter==='arrived')return Boolean(row.checkin);
+  if(filter==='queue'&&row.live?.waitingForRoute)return true;
   return attendanceState(row)[0]===filter;
 }
 function attendanceFiltered() {
@@ -42,11 +43,12 @@ function attendanceFiltered() {
   const liveFilter=c360ActiveQuery(query);
   const liveIds=liveFilter?new Set(c360SearchState(attendanceSearch.form).liveRows.map(row=>String(row.courierId))):null;
   const warehouse=attendanceWarehouse.value;
-  return attendanceMerged().filter(row=>(!warehouse||row.shifts.some(s=>s.warehouse===warehouse)||row.live?.warehouse===warehouse)&&
+  return attendanceMerged().filter(row=>(!warehouse||row.shifts.some(s=>s.warehouse===warehouse)||row.live?.warehouse===warehouse||row.live?.waitingWarehouse===warehouse)&&
     (liveIds?liveIds.has(String(row.courierId)):hubId?String(row.courierId)===hubId:
       c360SearchText([row.courierName,row.courierId,...row.shifts.map(s=>s.start)].join(' ')).includes(query)));
 }
 function renderAttendance() {
+  if(typeof renderWarehouseMap==='function')renderWarehouseMap();
   attendanceDetail.remove();
   const couriers=attendanceFiltered();
   for(const button of attendanceBoard.querySelectorAll('[data-attendance-filter]')){
@@ -72,7 +74,7 @@ function renderAttendance() {
       (id?'<button type="button" class="attendance-row-toggle" data-attendance-expand="'+esc(id)+'" aria-expanded="'+(id===attendanceSelected)+'" aria-label="'+name+' részletei">›</button>':'')+
       '<span class="attendance-person"><strong>'+name+'</strong>'+(id?'<small>#'+esc(id)+'</small>':'')+'</span></td>'+
       '<td>'+esc(warehouses||'—')+'</td><td>'+times+'</td><td>'+esc(row.checkin||'—')+'</td><td>'+esc(queue)+'</td>'+
-      '<td><span class="attendance-operational-badge" data-state="'+state+'">'+esc(label)+'</span></td><td>'+esc(live?.routeId?'#'+live.routeId:'—')+'</td><td>'+esc(updated)+'</td></tr>';
+      '<td><span class="attendance-operational-badge" data-state="'+state+'">'+esc(label)+'</span>'+(live?.waitingForRoute&&!['Túrára vár','Sorban vár'].includes(live.status)?'<small>Indulási tábla: túrára vár · eltérő jelzés</small>':'')+'</td><td>'+esc(live?.routeId?'#'+live.routeId:'—')+'</td><td>'+esc(updated)+'</td></tr>';
   }).join('')||'<tr><td colspan="8" class="attendance-empty">Nincs futár ebben a nézetben.</td></tr>';
   if(attendanceSelected){
     const selected=[...attendanceRows.querySelectorAll('[data-attendance-expand]')].find(button=>button.dataset.attendanceExpand===attendanceSelected)?.closest('tr');

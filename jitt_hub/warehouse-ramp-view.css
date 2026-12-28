@@ -1,0 +1,48 @@
+.warehouse-view-switch{display:flex;gap:8px;margin:12px 0 18px}
+.warehouse-view-switch button[aria-pressed=true]{border-color:#a477ec;background:#4b288a;color:#fff}
+#warehouse-ramp-view{color:#f2effc}#warehouse-ramp-view[hidden],#attendance-list-view[hidden]{display:none}
+.warehouse-ramp-header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:15px 0}
+.warehouse-ramp-header h2{font-size:clamp(22px,2vw,30px);margin:0}.warehouse-ramp-header p{margin:4px 0 0;color:#a8a6c1;font-size:12px}
+.warehouse-ramp-header label{display:flex;align-items:center;gap:8px;color:#d9d2eb;font-size:12px}
+.warehouse-ramp-header select{padding:9px 12px;border:1px solid #6c5a94;border-radius:8px;background:#1a1b37;color:#fff}
+#warehouse-ramp-freshness{color:#b4d8c0;font-size:12px}
+.warehouse-ramp-metrics{display:flex;gap:8px;margin-left:auto}
+.warehouse-ramp-metrics div{display:grid;min-width:110px;padding:10px 14px;border:1px solid #554377;border-radius:10px;background:#211a36}
+.warehouse-ramp-metrics div[data-state=loading]{border-color:#3e9b72;background:#153329}
+.warehouse-ramp-metrics div[data-state=waiting]{border-color:#3b84b4;background:#142b42}
+.warehouse-ramp-metrics span{font-size:11px;color:#d8d1e8}.warehouse-ramp-metrics strong{font-size:24px}
+.warehouse-ramp-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,310px);gap:14px}
+.warehouse-ramp-scene{position:relative;min-height:clamp(320px,34vw,510px);overflow:hidden;border:1px solid #4d436b;border-radius:12px;background:#181b36 url('/warehouse-ramp-background.png') center 40% / cover no-repeat}
+.warehouse-ramp-brand{position:absolute;top:17%;left:50%;transform:translateX(-50%);padding:7px 20px;border:1px solid #7355a7;border-radius:9px;background:#15102ce8;font-size:clamp(13px,1.3vw,20px);font-weight:800;white-space:nowrap}
+.warehouse-docks{position:absolute;top:31%;left:24%;right:12%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.warehouse-dock{min-width:0;display:grid;align-content:start;justify-items:center;gap:5px;text-align:center}
+.warehouse-dock-title{padding:4px 8px;border:1px solid #7660a1;border-radius:5px;background:#211a3de8;font-size:12px;white-space:nowrap}
+.warehouse-dock-empty{margin-top:11px;padding:4px;border-radius:5px;background:#12142cd9;color:#c6c2d4;font-size:10px}
+.warehouse-dock-couriers{max-height:210px;max-width:100%;overflow:auto}
+.warehouse-dock-couriers .warehouse-courier{display:grid;justify-items:center;gap:2px;padding:4px;background:#211a3deb}
+.warehouse-dock-couriers .warehouse-courier.arriving{animation:warehouse-arrival .45s ease-out}
+@keyframes warehouse-arrival{from{transform:translateY(25px);opacity:0}to{transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.warehouse-dock-couriers .warehouse-courier{animation:none}}
+.warehouse-dock-couriers .warehouse-van{width:clamp(65px,8vw,130px)}
+.warehouse-dock-couriers .warehouse-courier span small{display:block;font-size:10px}
+.warehouse-ramp-scene-note{position:absolute;bottom:8px;left:12px;right:12px;margin:0;padding:5px;border-radius:5px;background:#10132abd;color:#d1cee1;font-size:11px}
+.warehouse-ramp-lists{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.warehouse-ramp-lists>section,.warehouse-extra-docks,#warehouse-courier-detail{min-width:0;padding:15px;border:1px solid #4b3b6b;border-radius:12px;background:#17172e}
+.warehouse-ramp-lists h3,.warehouse-extra-docks h3,#warehouse-courier-detail h3{margin:0 0 14px;color:#f7f3ff;font-size:17px}
+.warehouse-ramp-lists p,.warehouse-extra-docks p,#warehouse-courier-detail>p{color:#aaa4c1;font-size:12px}
+.warehouse-courier{display:flex;align-items:center;gap:8px;width:100%;padding:7px;border:1px solid #51466e;border-radius:9px;background:#211c3a;color:#fff;text-align:left;cursor:pointer;transition:background .2s,transform .2s}
+.warehouse-courier:hover,.warehouse-courier[aria-pressed=true]{background:#352557;border-color:#a879e9}
+.warehouse-courier[aria-pressed=true]{box-shadow:0 0 0 1px #a879e9}
+.warehouse-courier .warehouse-van{width:70px;flex:none}.warehouse-courier span{display:grid;min-width:0;gap:2px}.warehouse-courier strong{font-size:12px;overflow-wrap:anywhere}.warehouse-courier small{color:#b6adc9;font-size:10px}
+.warehouse-courier b{margin-left:auto;padding:4px 6px;border-radius:5px;background:#254662;color:#aadcf8;font-size:10px;white-space:normal;text-align:center}
+.warehouse-courier b[data-state=loading]{background:#235038;color:#b1edc6}.warehouse-courier+.warehouse-courier{margin-top:6px}
+.warehouse-dock .warehouse-courier b{margin:0}.warehouse-dock .warehouse-courier strong{font-size:12px}
+#warehouse-courier-detail{align-self:start;min-height:380px}
+.warehouse-selected{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #59467c;border-radius:9px;background:#24203f}
+.warehouse-selected .warehouse-van{width:90px;flex:none}.warehouse-selected div{display:grid;gap:5px}.warehouse-selected span{color:#a7e5b7;font-size:12px}
+.warehouse-detail-row{display:flex;justify-content:space-between;gap:15px;padding:12px 2px;border-bottom:1px solid #3f3854;font-size:12px}
+.warehouse-detail-row span{color:#b8b0ca}.warehouse-detail-row strong{text-align:right;overflow-wrap:anywhere}
+.warehouse-open-profile{width:100%;margin-top:18px!important;padding:12px!important;background:#6632bf!important;color:white!important}
+.warehouse-extra-docks{margin-top:12px}
+@media(max-width:1050px){.warehouse-ramp-layout{grid-template-columns:1fr}.warehouse-ramp-metrics{margin-left:0}#warehouse-courier-detail{min-height:0}}
+@media(max-width:650px){.warehouse-ramp-header{align-items:flex-start}.warehouse-ramp-metrics{width:100%;overflow:auto}.warehouse-ramp-metrics div{min-width:100px}.warehouse-ramp-scene{min-height:290px}.warehouse-docks{left:18%;right:4%}.warehouse-ramp-brand{top:12%}.warehouse-ramp-lists{grid-template-columns:1fr}.warehouse-courier .warehouse-van{width:55px}}
