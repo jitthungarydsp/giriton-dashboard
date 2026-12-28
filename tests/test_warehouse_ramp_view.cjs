@@ -19,7 +19,8 @@ test('warehouse view uses fresh verified ramps, separates waiting and unknown an
       {courierId:'3',courierName:'Harmadik',status:'Túrára vár',warehouse:'BUD1',at:'2026-12-28T11:00:00Z',stale:false},
       {courierId:'4',courierName:'Másik raktár',status:'Rakodik',warehouse:'BUD2',at:'2026-12-28T11:00:00Z',stale:false,loadingDetails:{ramp:'1',items:[]}},
       {courierId:'5',courierName:'Régi adat',status:'Rakodik',warehouse:'BUD1',at:'2026-12-28T08:00:00Z',stale:true,loadingDetails:{ramp:'1',items:[]}},
-      {courierId:'6',courierName:'Eltérő jelzés',status:'Túrán',warehouse:'BUD1',waitingForRoute:true,waitingWarehouse:'BUD1',at:'2026-12-28T11:00:00Z',stale:false}
+      {courierId:'6',courierName:'Eltérő jelzés',status:'Túrán',warehouse:'BUD1',waitingForRoute:true,waitingWarehouse:'BUD1',at:'2026-12-28T11:00:00Z',stale:false},
+      {courierId:'8530',courierName:'György Roland',status:'Nincs aktív jelzés',warehouse:'BUD2',at:'2026-12-28T12:57:09Z',stale:false,departureAssignment:{routeId:'1654248',warehouse:'BUD2',vehiclePlate:'AUEY002',observedAt:'2026-12-28T12:57:09Z',loadingDetails:{ramp:null,items:[],counts:[{label:'Rendelés',value:'11'}],times:[]}}}
     ];window.api=async url=>url.includes('courier360-active')?{couriers:structuredClone(window.liveRows)}:{date:'2026-12-28',attendanceFresh:true,syncedAt:'2026-12-28T11:00:00Z',couriers:[]};
   });
   await page.addScriptTag({content:fs.readFileSync('jitt_hub/courier-attendance.js','utf8')});
@@ -42,6 +43,10 @@ test('warehouse view uses fresh verified ramps, separates waiting and unknown an
   await page.locator('#warehouse-ramp-refresh').click();await page.getByText('Rámpaszakasz 11',{exact:true}).waitFor();await page.getByText('Rámpaszakasz 22',{exact:true}).waitFor();
   await page.locator('#warehouse-docks [data-warehouse-courier="1"]').click();assert.match(await page.locator('#warehouse-courier-detail').innerText(),/A-263.*2-PRK-A-1/);assert.match(await page.locator('#warehouse-courier-detail').innerText(),/AUJK176/);assert.match(await page.locator('#warehouse-courier-detail').innerText(),/Túra kiosztva/);
   await page.selectOption('#warehouse-ramp-select','BUD2');assert.match(await page.locator('#warehouse-docks').innerText(),/Másik raktár/);assert.doesNotMatch(await page.locator('#warehouse-docks').innerText(),/Első/);
+  assert.match(await page.locator('#warehouse-docks').innerText(),/György Roland/);assert.match(await page.locator('#warehouse-docks').innerText(),/Rámpa nem ismert · szemléltető hely/);
+  await page.locator('#warehouse-docks [data-warehouse-courier="8530"]').click();assert.match(await page.locator('#warehouse-courier-detail').innerText(),/AUEY002/);assert.match(await page.locator('#warehouse-courier-detail').innerText(),/Nincs adat/);
+  await page.evaluate(()=>{for(let n=21;n<=24;n++)window.liveRows.push({courierId:String(9000+n),courierName:'Rámpás '+n,status:'Rakodik',warehouse:'BUD2',at:'2026-12-28T12:57:09Z',stale:false,loadingDetails:{ramp:String(n),items:[]}})});
+  await page.locator('#warehouse-ramp-refresh').click();await page.getByText('Rámpaszakasz 21',{exact:true}).waitFor();assert.equal(await page.locator('#warehouse-docks [data-warehouse-courier="8530"]').count(),1);assert.match(await page.locator('#warehouse-extra-docks').innerText(),/Rámpaszakasz/);
   await page.locator('[data-warehouse-view=list]').click();assert.equal(await page.locator('#attendance-list-view').isVisible(),true);await page.evaluate(()=>closeAttendance());
  }finally{await browser.close()}
 });

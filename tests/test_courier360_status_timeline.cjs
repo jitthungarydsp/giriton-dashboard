@@ -12,6 +12,12 @@ test('fresh departure data shows waiting couriers without asserting queue entry'
  assert.equal(waiting.status,'Túrára vár');assert.equal(waiting.warehouse,'BUD1');assert.equal(waiting.queueAt,null);assert.equal(waiting.routeId,null);
 });
 test('missing loading information is not invented',()=>{assert.equal(c.courier360LoadingDetails({courierId:1}),null)});
+test('BUD2 route assignment without a platform remains visible without inventing a ramp',async()=>{
+ c.courier360DirectMonitor=async()=>[];
+ c.supabaseFetch=async(_e,_s,t)=>t==='courier_hub_departure_dashboard_latest'?[{warehouse_code:'BUD2',status_code:200,fetched_at:'2026-12-28T12:57:09Z',response_json:{routes:[{courierId:8530,courierName:'György Roland',routeId:1654248,licencePlate:'AUEY002',ordersInRoute:11,dryCarriagePreparing:true,cooledCarriagePreparing:true,platformSectionMark:null,warehouseDepartureReal:null}],couriersWithoutRoute:[]}}]:[];
+ const result=await (await c.courier360ActiveCouriers({},new Date('2026-12-28T12:58:00Z'),true)).json(),row=result.couriers.find(item=>item.courierId==='8530');
+ assert.equal(row.departureAssignment.vehiclePlate,'AUEY002');assert.equal(row.departureAssignment.loadingDetails.ramp,null);assert.equal(row.departureAssignment.routeId,'1654248');assert.notEqual(row.status,'Rakodik');
+});
 test('real departure fields preserve assigned sections, trolley parking and scan counts without claiming loading',async()=>{
  const entries=[{courierId:7979,courierName:'Jeney Tibor',routeId:1654163,licencePlate:'AUJK176',platformSectionMark:'11',ordersInRoute:13,notScannedOrders:0,notScannedBagEans:0,missingBags:0,dryCarriageAndParking:[{trolleyEan:'A-263',parkingSpotEan:'2-PRK-A-1'},{trolleyEan:'A-280',parkingSpotEan:'2-PRK-A-4'},{trolleyEan:'T-722',parkingSpotEan:'4-PRK-F-1'}],cooledCarriageAndParking:[{trolleyEan:'C-037',parkingSpotEan:'1-PRK-C-1'}],minutesToLoading:17,minutesToDeparture:36,warehouseDepartureReal:null},
  {courierId:6856,courierName:'Király Dániel',routeId:1654157,licencePlate:'AUJK154',platformSectionMark:'22',ordersInRoute:17,notScannedOrders:17,notScannedBagEans:104,missingBags:0,dryCarriageAndParking:[{trolleyEan:'J-663',parkingSpotEan:'4-PRK-F-1'}],cooledCarriageAndParking:[{trolleyEan:'C-036',parkingSpotEan:'1-PRK-C-1'}],dryCarriagePreparing:true,minutesToLoading:28,warehouseDepartureReal:null}];
