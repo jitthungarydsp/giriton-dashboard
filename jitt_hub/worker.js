@@ -2648,7 +2648,7 @@ async function courier360Data(request, env, now = new Date(), canManageQuality =
     return jsonResponse({courierId,performancePeriodStart,monthlyPerformance:routes.value??null,
       performanceAdjustments:adjustments.value??null,hourlyRate:hourly.value??null});
   }
-  const dayOnly = scope === 'day';
+  const dayOnly = scope === 'day' || scope === 'timeline';
   const sources=[];
   const safe=async(table,schema,params)=>{
     try{const rows=await supabaseFetch(env,schema,table,params);sources.push({table,available:true,count:rows.length});return rows;}
@@ -2667,7 +2667,7 @@ async function courier360Data(request, env, now = new Date(), canManageQuality =
     safe('courier_hub_live_map_courier_latest',PUBLIC_SCHEMA,{...sameId,select:'courier_id,status,shift_status,warehouse_code,deliveries_completed,stops_total,vehicle_plate,route_ids,courier_json,fetched_at',order:'fetched_at.desc',limit:4}),
     dayOnly ? [] : safe('courier_hub_live_map_stop_latest',PUBLIC_SCHEMA,{...sameId,select:'route_id,order_id,sequence,address,planned_arrival_at,actual_arrival_at,state,delay_minutes,stop_json,fetched_at',and:`(fetched_at.gte.${budapestMidnightUtc(date)},fetched_at.lt.${budapestMidnightUtc(new Date(Date.parse(date)+86400000).toISOString().slice(0,10))})`,order:'fetched_at.desc,route_id.asc,sequence.asc',limit:2000}),
     safe('courier_hub_route_statistics',PUBLIC_SCHEMA,{...sameId,select:'work_date,route_id,warehouse_code,queue_started_at,actual_shift_start_at,route_assigned_at,departed_at,returned_at,planned_return_at,vehicle_plate,orders,stops,source_updated_at',work_date:`eq.${date}`,order:'route_id.asc',limit:100}),
-    dayOnly ? [] : safe('courier_hub_live_monitoring_courier_snapshots',PUBLIC_SCHEMA,{
+    safe('courier_hub_live_monitoring_courier_snapshots',PUBLIC_SCHEMA,{
       ...sameId,select:'route_id,warehouse_code,status,departed_at,fetched_at',route_id:'neq.',
       and:`(fetched_at.gte.${budapestMidnightUtc(date)},fetched_at.lt.${budapestMidnightUtc(new Date(Date.parse(date)+86400000).toISOString().slice(0,10))})`,
       order:'fetched_at.desc,snapshot_key.asc,warehouse_id.asc,dsp_id.asc',limit:2000,
@@ -2699,17 +2699,14 @@ async function courier360Data(request, env, now = new Date(), canManageQuality =
   const operational=courier360BuildOperational({date,now,monitor,detail,map,stops:storedStops,statistics,checkins,attendance,bookings,giritonShifts});
   const routeIdsForEvents=[...new Set([...statistics,...routeHistory,{route_id:operational.route?.id}].map(row=>key(row.route_id)).filter(id=>/^\d{1,16}$/.test(id)))];
   const routeEventRaw=routeIdsForEvents.length?await safe('courier_route_performance_detail_raw',PUBLIC_SCHEMA,{...sameId,year:`eq.${Number(date.slice(0,4))}`,month:`eq.${Number(date.slice(5,7))}`,route_id:`in.(${routeIdsForEvents.join(',')})`,status_code:'eq.200',select:'route_id,response_json,fetched_at',order:'fetched_at.desc',limit:500}):[];
-  operational.routeEvents=courier360RouteEvents(routeEventRaw,date);
-  if (dayOnly) {
-    const shiftHistory=await courier360ShiftHistory(env,courierId,date,profiles[0]?.email);
-    return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name)},date,operational,sources,shiftHistory});
-  }
+  operational.routeEvents=courier360RouteEvents([...routeEventRaw,...detail],date);
   const observedRoutes=new Map();
   for (const row of routeHistory) {
     const id=key(row.route_id);
     if (id && !observedRoutes.has(id)) observedRoutes.set(id,row);
   }
   operational.routeHistory=[...observedRoutes.values()];
+  if(dayOnly){const shiftHistory=scope==='day'?await courier360ShiftHistory(env,courierId,date,profiles[0]?.email):null;return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name)},date,operational,sources,shiftHistory});}
   const financeSnapshot=snapshots[0]||null;
   const paymentSources=financeSnapshot?await safe('courier_finance_snapshot_source',SETTLEMENT_SCHEMA,{
     snapshot_id:`eq.${financeSnapshot.id}`,source_key:'in.(tig_breakdown,courier_profile)',select:'source_key,payload',limit:10,
@@ -3221,9 +3218,9 @@ function courier360DirectMonitor(env) {
 function courier360MonitorStatus(state, shiftState, routeActive, working) {
   if (state === 'NO_SHOW' || shiftState === 'NO_SHOW') return 'Nem jelent meg';
   if (['SLIPPING','LATE'].includes(state)) return 'Csúszik';
+  if (state === 'LOADING' || shiftState === 'LOADING') return 'Rakodik';
   if (state === 'IDLE') return 'Tétlen';
   if (routeActive) return 'Túrán';
-  if (state === 'LOADING') return 'Rakodik';
   if (working) return 'Műszakban';
   return '';
 }
@@ -3235,7 +3232,7 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
   const liveParams = {dsp_id:'eq.8', warehouse_id:'in.(1,2)', fetched_at: `gte.${recent}`, order: 'fetched_at.desc,courier_id.asc,warehouse_id.asc,dsp_id.asc', limit: 2000};
   const results = await Promise.allSettled([
     supabaseFetch(env, PUBLIC_SCHEMA, 'courier_hub_live_monitoring_courier_snapshot_latest', {
-      ...liveParams, select: `${common},route_id,departed_at,shift_status,delay_minutes`,
+      ...liveParams, select: `${common},route_id,departed_at,shift_status,departure_status,delay_minutes`,
     }),
     supabaseFetch(env, PUBLIC_SCHEMA, 'courier_hub_live_map_courier_latest', {
       ...liveParams, select: `${common},route_ids,shift_status`,
@@ -3249,8 +3246,9 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
       work_date: `eq.${date}`, returned_at: 'not.is.null', order: 'courier_id.asc,route_id.asc', limit: 2000,
     }),
     courier360DirectMonitor(env),
+    supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_departure_dashboard_latest',{select:'warehouse_code,status_code,response_json,fetched_at',dsp_id:'eq.8',warehouse_id:'in.(1,2)',fetched_at:`gte.${recent}`,order:'fetched_at.desc',limit:2}),
   ]);
-  const [monitor, map, attendance, statistics, direct] = results.map(result => result.value || []);
+  const [monitor, map, attendance, statistics, direct, departures] = results.map(result => result.value || []);
   if (!direct.length && results.slice(0, 3).every(result => result.status === 'rejected')) {
     return jsonResponse({error: 'Az élő futárstátuszok most nem érhetők el.'}, 502);
   }
@@ -3286,6 +3284,13 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
       }
     } catch { attendanceUnavailable = true; }
   }
+  const departureLoading=new Map();
+  for(const snapshot of departures){if(snapshot.status_code!==200||!courier360Fresh(snapshot.fetched_at,now))continue;
+    const payload=courier360Json(snapshot.response_json),routes=Array.isArray(payload.routes)?payload.routes:[];
+    for(const entry of routes){const id=key(entry.courierId||entry.courier_id||entry.driverId),state=key(entry.departureStatus||entry.status).toUpperCase();
+      if(/^\d{1,12}$/.test(id)&&state==='LOADING'){departureLoading.set(id,snapshot);const item=record(id);if(!item.signals.length)item.signals.push({courier_id:id,courier_name:entry.courierName||entry.name,warehouse_code:snapshot.warehouse_code,status:'LOADING',fetched_at:snapshot.fetched_at});}
+    }
+  }
   const couriers = [];
   for (const [id, sources] of group) {
     const signal = sources.signals
@@ -3303,17 +3308,20 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
     const fresh = courier360Fresh(signal?.fetched_at,now);
     const attendanceFresh = courier360Fresh(attended?.updated_at,now);
     const {working} = courier360Working({state,routeActive,fresh:Boolean(signal),attended,attendanceFresh});
-    const status = courier360MonitorStatus(state,shiftState,routeActive,working);
-    if ((!includeAll && working !== true) || (!status && !signal)) continue;
+    const departureState=key(signal?.departure_status||info.departureStatus).toUpperCase();
+    const loadingSnapshot=departureLoading.get(id),dashboardLoading=loadingSnapshot&&(!signal||Date.parse(loadingSnapshot.fetched_at)>=Date.parse(signal.fetched_at));
+    const effectiveStatus=departureState==='LOADING'||dashboardLoading?'LOADING':state;
+    const status = courier360MonitorStatus(effectiveStatus,shiftState,routeActive,working);
+    if ((!includeAll && working !== true && status !== 'Rakodik') || (!status && !signal)) continue;
     const name = sources.signals[0]?.courier_name || sources.attendance[0]?.courier_name;
     const optionalNumber = value => value == null || value === '' ? null : metricNumber(value);
     couriers.push({courierId:id,courierName:signal?.courier_name || name || 'Futár',status:status || 'Nincs aktív jelzés',
-      working:working === true,routeActive,routeId:routeId || null,
+      working:working === true||status==='Rakodik',routeActive:status==='Rakodik'?false:routeActive,routeId:routeId || null,warehouse:signal?.warehouse_code||null,
       stale:!(signal ? fresh : attendanceFresh),
       delayMinutes:optionalNumber(signal?.delay_minutes ?? info.delayMinutes),
       completedStops:optionalNumber(info.deliveriesCompleted),totalStops:optionalNumber(info.stopsTotal),
-      at:signal?.fetched_at || attended?.updated_at || null,
-      source:signal?.direct ? 'Kifli Hub · közvetlen' : signal ? 'Kifli Hub · mentett pillanatkép' : 'Giriton'});
+      at:dashboardLoading?loadingSnapshot.fetched_at:signal?.fetched_at || attended?.updated_at || null,
+      source:dashboardLoading?'Kifli Hub · indulási tábla':signal?.direct ? 'Kifli Hub · közvetlen' : signal ? 'Kifli Hub · mentett pillanatkép' : 'Giriton'});
   }
   couriers.sort((a, b) => Number(b.status === 'Túrán') - Number(a.status === 'Túrán') ||
     a.courierName.localeCompare(b.courierName, 'hu') || a.courierId.localeCompare(b.courierId));

@@ -156,8 +156,8 @@ function c360DailyRoutes(p) {
     const id=routeId==null?'':String(routeId),key=[day,sortTime,label,id].join('|');if(seen.has(key))return;seen.add(key);
     events.push({at:text,clock,day,sortTime,label,id,warehouse,source});
   };
-  if(attendance){add(attendance.checkin_start,'Belépés a Giritonba',null,null,'Giriton jelenlét');add(attendance.checkin_end,'Kilépés a Giritonból',null,null,'Giriton jelenlét');}
-  for(const row of routeHistory)if(row.route_id!=null)routes.set(String(row.route_id),row);
+  if(attendance){add(attendance.checkin_start,'Belépés a Giritonba',null,null,'Giriton jelenlét');if(!/^work$/i.test(String(attendance.activity_status||'').trim()))add(attendance.checkin_end,'Kilépés a Giritonból',null,null,'Giriton jelenlét');}
+  for(const row of routeHistory)if(row.route_id!=null){routes.set(String(row.route_id),row);add(row.departed_at,'Elindult a t\u00far\u00e1ra',row.route_id,row.warehouse_code,'Hub');}
   for(const row of dayStatistics){
     if(row.route_id==null)continue;const id=String(row.route_id);routes.set(id,{...routes.get(id),...row});
     add(row.route_assigned_at,'Túrát kapott',id,row.warehouse_code,'Hub túrastatisztika');
@@ -1204,6 +1204,15 @@ async function c360RefreshLive() {
       if (oldRoute) op.route = {...oldRoute,active:false,stopsFresh:false};
     }
     c360RefreshView(p);
+    if(!p.timelineRefreshAt||Date.now()-p.timelineRefreshAt>120000){
+      p.timelineRefreshAt=Date.now();
+      try{const update=await api('/api/courier360?'+new URLSearchParams({courier:String(p.courier.id),date:p.date,month:p.date.slice(0,7),scope:'timeline'}));
+        if(sequence===courier360State.sequence&&courier360State.payload===p&&update.date===p.date&&String(update.courier?.id)===String(p.courier.id)){
+          for(const field of ['dayStatistics','routeHistory','routeEvents','attendance'])op[field]=update.operational[field];
+          const tables=new Set((update.sources||[]).map(source=>source.table));p.sources=[...(p.sources||[]).filter(source=>!tables.has(source.table)),...(update.sources||[])];c360RefreshView(p);
+        }
+      }catch{p.timelineRefreshAt=0;}
+    }
   } catch {
     if (sequence !== courier360State.sequence || !indicator?.isConnected) return;
     indicator.textContent = 'Frissítés sikertelen · utolsó ismert adatok';
