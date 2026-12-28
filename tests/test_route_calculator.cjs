@@ -16,5 +16,6 @@ assert.throws(()=>calculate({...base,city:1,vehicle:'own',ownCity:'',ownRegion:'
 const fees=calculate({...base,city:35,phone:300,vat:27,discount:true});assert.equal(fees.phoneBefore,10500);assert.equal(fees.phoneDiscount,1050);assert.equal(fees.phoneNet,9450);assert.equal(fees.phoneVat,2551.5);assert.equal(fees.phoneGross,12001.5);
 const combined=calculate({...base,city:30,loyaltyEnabled:true,phone:300,vat:27});assert.equal(combined.carRental,156000);assert.equal(combined.carRentalGross,198120);assert.equal(combined.phoneGross,11430);assert.equal(combined.carRentalGross+combined.phoneGross,209550);assert.equal(combined.total,537000);assert.equal(combined.remaining,327450);
 const shown=calculate({...base,city:25,phone:300,vat:27});assert.equal(shown.total,422500);assert.equal(shown.carRentalGross+shown.phoneGross,174625);assert.equal(shown.remaining,247875);
+const average=calculate({...base,city:20,phone:300,vat:27});assert.equal(average.remaining,180300);assert.equal(average.average,9015);assert.equal(calculate(base).average,0);
 assert.throws(()=>calculate({...base,city:-1}));
 console.log('Route calculator: tiers, bonuses, eligibility, costs and discounts verified.');
