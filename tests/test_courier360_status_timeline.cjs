@@ -12,6 +12,15 @@ test('fresh departure data shows waiting couriers without asserting queue entry'
  assert.equal(waiting.status,'Túrára vár');assert.equal(waiting.warehouse,'BUD1');assert.equal(waiting.queueAt,null);assert.equal(waiting.routeId,null);
 });
 test('missing loading information is not invented',()=>{assert.equal(c.courier360LoadingDetails({courierId:1}),null)});
+test('real departure fields preserve assigned sections, trolley parking and scan counts without claiming loading',async()=>{
+ const entries=[{courierId:7979,courierName:'Jeney Tibor',routeId:1654163,licencePlate:'AUJK176',platformSectionMark:'11',ordersInRoute:13,notScannedOrders:0,notScannedBagEans:0,missingBags:0,dryCarriageAndParking:[{trolleyEan:'A-263',parkingSpotEan:'2-PRK-A-1'},{trolleyEan:'A-280',parkingSpotEan:'2-PRK-A-4'},{trolleyEan:'T-722',parkingSpotEan:'4-PRK-F-1'}],cooledCarriageAndParking:[{trolleyEan:'C-037',parkingSpotEan:'1-PRK-C-1'}],minutesToLoading:17,minutesToDeparture:36,warehouseDepartureReal:null},
+ {courierId:6856,courierName:'Király Dániel',routeId:1654157,licencePlate:'AUJK154',platformSectionMark:'22',ordersInRoute:17,notScannedOrders:17,notScannedBagEans:104,missingBags:0,dryCarriageAndParking:[{trolleyEan:'J-663',parkingSpotEan:'4-PRK-F-1'}],cooledCarriageAndParking:[{trolleyEan:'C-036',parkingSpotEan:'1-PRK-C-1'}],dryCarriagePreparing:true,minutesToLoading:28,warehouseDepartureReal:null}];
+ c.courier360DirectMonitor=async()=>[];c.supabaseFetch=async(_e,_s,t)=>t==='courier_hub_departure_dashboard_latest'?[{warehouse_code:'BUD1',status_code:200,fetched_at:'2026-12-28T12:56:20Z',response_json:{routes:entries,couriersWithoutRoute:[{courierId:7018,courierName:'Mocsáry Attila'}]}}]:[];
+ const result=await (await c.courier360ActiveCouriers({},new Date('2026-12-28T12:57:00Z'),true)).json(),jeney=result.couriers.find(r=>r.courierId==='7979'),kiraly=result.couriers.find(r=>r.courierId==='6856');
+ assert.equal(jeney.departureAssignment.loadingDetails.ramp,'11');assert.equal(jeney.departureAssignment.vehiclePlate,'AUJK176');assert.equal(jeney.departureAssignment.loadingDetails.items.length,4);assert.match(jeney.departureAssignment.loadingDetails.items[0].value,/A-263.*2-PRK-A-1/);assert.notEqual(jeney.status,'Rakodik');
+ assert.equal(kiraly.departureAssignment.loadingDetails.ramp,'22');assert(kiraly.departureAssignment.loadingDetails.counts.some(r=>r.label==='Nem szkennelt zsák'&&r.value==='104'));assert(kiraly.departureAssignment.loadingDetails.counts.some(r=>r.value==='Előkészítés alatt'));
+ assert.equal(result.couriers.find(r=>r.courierId==='7018').status,'Túrára vár');
+});
 test('all seven BUD1 without-route observations remain visible alongside newer conflicting live states',async()=>{
  const ids=[6856,7018,7440,7725,7814,7979,9996],now=new Date('2026-12-28T12:41:00Z');
  c.courier360DirectMonitor=async()=>[{warehouse:'BUD1',rows:ids.map(courier_id=>({courier_id,courier_name:'Futár '+courier_id,warehouse_code:'BUD1',route_id:'42',status:'ON_ROUTE',fetched_at:'2026-12-28T12:40:55Z'}))}];

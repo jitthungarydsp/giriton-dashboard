@@ -25,19 +25,22 @@ test('warehouse view uses fresh verified ramps, separates waiting and unknown an
   await page.addScriptTag({content:fs.readFileSync('jitt_hub/courier-attendance.js','utf8')});
   await page.addScriptTag({content:fs.readFileSync('jitt_hub/warehouse-ramp-view.js','utf8')});
   await page.evaluate(()=>openAttendance());await page.locator('[data-warehouse-view=map]').click();
-  await page.getByText('Rámpa 2',{exact:true}).waitFor();assert.match(await page.locator('#warehouse-docks').innerText(),/Első/);
-  assert.doesNotMatch(await page.locator('#warehouse-docks').innerText(),/Rámpa 1|Régi adat/);
+  await page.getByText('Rámpaszakasz 2',{exact:true}).waitFor();assert.match(await page.locator('#warehouse-docks').innerText(),/Első/);
+  assert.doesNotMatch(await page.locator('#warehouse-docks').innerText(),/Rámpaszakasz 1|Régi adat/);
   assert.match(await page.locator('#warehouse-unknown').innerText(),/Második/);
   assert.match(await page.locator('#warehouse-waiting').innerText(),/Harmadik/);
   assert.match(await page.locator('#warehouse-waiting').innerText(),/Eltérő jelzés/);assert.match(await page.locator('#warehouse-waiting').innerText(),/eltérő jelzés/);
   await page.evaluate(()=>{const row=window.liveRows.find(item=>item.courierId==='3');row.status='Rakodik';row.loadingDetails={ramp:'3',items:[]}});
-  await page.locator('#warehouse-ramp-refresh').click();await page.getByText('Rámpa 3',{exact:true}).waitFor();
+  await page.locator('#warehouse-ramp-refresh').click();await page.getByText('Rámpaszakasz 3',{exact:true}).waitFor();
   assert.match(await page.locator('#warehouse-docks').innerText(),/Harmadik/);assert.doesNotMatch(await page.locator('#warehouse-waiting').innerText(),/Harmadik/);
   await page.locator('#warehouse-docks [data-warehouse-courier="1"]').click();
   assert.match(await page.locator('#warehouse-courier-detail').innerText(),/ABC123/);
   assert.match(await page.locator('#warehouse-courier-detail').innerText(),/Láda: 4/);
   if(process.env.WAREHOUSE_PREVIEW)await page.screenshot({path:process.env.WAREHOUSE_PREVIEW,fullPage:true});
   await page.locator('[data-warehouse-open="1"]').click();assert.equal(await page.evaluate(()=>window.opened),'1');
+  await page.evaluate(()=>{const first=window.liveRows.find(r=>r.courierId==='1');first.status='Nincs aktív jelzés';first.loadingDetails=null;first.departureAssignment={routeId:'1654163',warehouse:'BUD1',vehiclePlate:'AUJK176',observedAt:'2026-12-28T11:00:00Z',loadingDetails:{ramp:'11',items:[{label:'Száraz kocsi',value:'A-263 · parkoló: 2-PRK-A-1'}],counts:[{label:'Nem szkennelt rendelés',value:'0'}],times:[]}};const third=window.liveRows.find(r=>r.courierId==='3');third.status='Nincs aktív jelzés';third.loadingDetails=null;third.departureAssignment={routeId:'1654157',warehouse:'BUD1',loadingDetails:{ramp:'22',items:[],counts:[],times:[]}}});
+  await page.locator('#warehouse-ramp-refresh').click();await page.getByText('Rámpaszakasz 11',{exact:true}).waitFor();await page.getByText('Rámpaszakasz 22',{exact:true}).waitFor();
+  await page.locator('#warehouse-docks [data-warehouse-courier="1"]').click();assert.match(await page.locator('#warehouse-courier-detail').innerText(),/A-263.*2-PRK-A-1/);assert.match(await page.locator('#warehouse-courier-detail').innerText(),/AUJK176/);assert.match(await page.locator('#warehouse-courier-detail').innerText(),/Túra kiosztva/);
   await page.selectOption('#warehouse-ramp-select','BUD2');assert.match(await page.locator('#warehouse-docks').innerText(),/Másik raktár/);assert.doesNotMatch(await page.locator('#warehouse-docks').innerText(),/Első/);
   await page.locator('[data-warehouse-view=list]').click();assert.equal(await page.locator('#attendance-list-view').isVisible(),true);await page.evaluate(()=>closeAttendance());
  }finally{await browser.close()}

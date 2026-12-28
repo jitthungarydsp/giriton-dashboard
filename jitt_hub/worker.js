@@ -3230,17 +3230,34 @@ function courier360LoadingDetails(entry) {
   const objects=[entry,entry?.loading,entry?.loadingDetails,entry?.loadingInfo].filter(value=>value&&typeof value==='object'&&!Array.isArray(value));
   const scalar=value=>typeof value==='number'&&Number.isFinite(value)?String(value):typeof value==='string'?value.trim().slice(0,100):'';
   const first=(names)=>{for(const object of objects)for(const name of names){const value=object[name];const result=scalar(value)||scalar(value?.name)||scalar(value?.number);if(result)return result;}return '';};
-  const ramp=first(['ramp','rampNumber','rampName','rampId','loadingRamp','loadingRampNumber','loadingDock','dockNumber']);
+  const ramp=first(['platformSectionMark','ramp','rampNumber','rampName','rampId','loadingRamp','loadingRampNumber','loadingDock','dockNumber']);
   const items=[];
   for(const [label,names] of [['Ládák',['crates','crateCount','numberOfCrates']],['Dobozok',['boxes','boxCount','numberOfBoxes']],['Zsákok',['bags','bagCount','numberOfBags']],['Hűtött',['chilled','chilledCount','chilledBoxes']],['Fagyasztott',['frozen','frozenCount','frozenBoxes']],['Száraz',['ambient','ambientCount','ambientBoxes']]]){
     const value=first(names);if(value)items.push({label,value});
   }
   for(const object of objects){
+    for(const [field,label] of [['dryCarriageAndParking','Száraz kocsi'],['cooledCarriageAndParking','Hűtött kocsi']]){
+      if(!Array.isArray(object[field]))continue;
+      for(const carriage of object[field].slice(0,30)){
+        const trolley=scalar(carriage?.trolleyEan),spot=scalar(carriage?.parkingSpotEan);
+        if(trolley||spot)items.push({label,value:[trolley,spot?'parkoló: '+spot:''].filter(Boolean).join(' · ')});
+      }
+    }
     const list=object.loadingItems||object.packingItems;
     if(!Array.isArray(list))continue;
     for(const item of list.slice(0,30)){if(!item||typeof item!=='object')continue;const label=scalar(item.name)||scalar(item.label)||scalar(item.type);const value=scalar(item.quantity)||scalar(item.count);if(label&&value)items.push({label,value});}
   }
-  return ramp||items.length?{ramp:ramp||null,items}:null;
+  const counts=[];
+  for(const [field,label] of [['ordersInRoute','Rendelés'],['notScannedOrders','Nem szkennelt rendelés'],['notScannedBagEans','Nem szkennelt zsák'],['missingBags','Hiányzó zsák']]){
+    const value=entry?.[field];if(typeof value==='number'&&Number.isFinite(value)&&value>=0)counts.push({label,value:String(value)});
+  }
+  if(entry?.dryCarriagePreparing===true)counts.push({label:'Száraz kocsi',value:'Előkészítés alatt'});
+  if(entry?.cooledCarriagePreparing===true)counts.push({label:'Hűtött kocsi',value:'Előkészítés alatt'});
+  const times=[];
+  for(const [field,label] of [['minutesToLoading','Tervezett rakodásig'],['minutesToDeparture','Tervezett indulásig']]){
+    const value=entry?.[field];if(typeof value==='number'&&Number.isFinite(value))times.push({label,value:String(value)+' perc'});
+  }
+  return ramp||items.length||counts.length||times.length?{ramp:ramp||null,items,counts,times}:null;
 }
 
 async function courier360ActiveCouriers(env, now = new Date(), includeAll = false) {
@@ -3306,7 +3323,7 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
   for(const snapshot of departures){if(snapshot.status_code!==200||!courier360Fresh(snapshot.fetched_at,now))continue;
     const payload=courier360Json(snapshot.response_json),routes=Array.isArray(payload.routes)?payload.routes:[];
     for(const entry of routes){const id=key(entry.courierId||entry.courier_id||entry.driverId),state=key(entry.departureStatus||entry.status).toUpperCase();
-      if(/^\d{1,12}$/.test(id))departureDetails.set(id,{snapshot,entry});
+      if(/^\d{1,12}$/.test(id)){departureDetails.set(id,{snapshot,entry});const item=record(id);if(!item.signals.length)item.signals.push({courier_id:id,courier_name:entry.courierName||entry.name,warehouse_code:snapshot.warehouse_code,route_id:key(entry.routeId)||null,status:'ASSIGNED',fetched_at:snapshot.fetched_at});}
       if(/^\d{1,12}$/.test(id)&&state==='LOADING'){departureLoading.set(id,snapshot);const item=record(id);if(!item.signals.length)item.signals.push({courier_id:id,courier_name:entry.courierName||entry.name,warehouse_code:snapshot.warehouse_code,status:'LOADING',fetched_at:snapshot.fetched_at});}
     }
     for(const entry of Array.isArray(payload.couriersWithoutRoute)?payload.couriersWithoutRoute:[]){
@@ -3341,10 +3358,11 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
     const name = sources.signals[0]?.courier_name || sources.attendance[0]?.courier_name;
     const loadingRecord=departureDetails.get(id),loadingRouteId=key(loadingRecord?.entry?.routeId||loadingRecord?.entry?.cargoRouteId||loadingRecord?.entry?.routeExternalId);
     const matchingLoading=loadingRecord&&(!signal||Date.parse(loadingRecord.snapshot.fetched_at)>=Date.parse(signal.fetched_at)||(routeId&&loadingRouteId===routeId));
+    const assignment=loadingRecord&&!loadingRecord.entry.warehouseDepartureReal?{routeId:loadingRouteId||null,warehouse:loadingRecord.snapshot.warehouse_code,observedAt:loadingRecord.snapshot.fetched_at,vehiclePlate:key(loadingRecord.entry.licencePlate||loadingRecord.entry.licensePlate||loadingRecord.entry.vehiclePlate)||null,loadingDetails:courier360LoadingDetails(loadingRecord.entry)}:null;
     const optionalNumber = value => value == null || value === '' ? null : metricNumber(value);
     couriers.push({courierId:id,courierName:signal?.courier_name || name || 'Futár',status:status || 'Nincs aktív jelzés',
       working:working === true||status==='Rakodik'||status==='Sorban vár'||status==='Túrára vár',routeActive:['Rakodik','Túrára vár'].includes(status)?false:routeActive,routeId:dashboardWaiting?null:routeId || null,warehouse:(dashboardWaiting?waitingSnapshot.warehouse_code:dashboardLoading?loadingSnapshot.warehouse_code:signal?.warehouse_code)||null,
-      loadingDetails:!dashboardWaiting&&matchingLoading?courier360LoadingDetails(loadingRecord.entry):null,
+      loadingDetails:!dashboardWaiting&&matchingLoading?courier360LoadingDetails(loadingRecord.entry):null,departureAssignment:assignment,
       vehiclePlate:fresh?key((matchingLoading&&!dashboardWaiting&&(loadingRecord.entry.vehiclePlate||loadingRecord.entry.licensePlate||loadingRecord.entry.licencePlate))||signal?.vehicle_plate||info.vehiclePlate||info.licensePlate||info.licencePlate)||null:null,
       waitingForRoute:Boolean(waitingSnapshot),waitingWarehouse:waitingSnapshot?.warehouse_code||null,waitingObservedAt:waitingSnapshot?.fetched_at||null,
       queueAt:info.queuedAt||info.availableForShiftSince||null,

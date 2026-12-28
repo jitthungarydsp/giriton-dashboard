@@ -29,7 +29,7 @@ test('operational overview merges sources, filters, and loads only the selected 
   await page.locator('.attendance-state-filters [data-attendance-filter=loading]').click();assert.equal(await page.locator('#attendance-rows tr').count(),1);
   await page.locator('[data-attendance-expand="1"]').click();await page.getByText('Idővonal: 1').waitFor();
   assert.equal(await page.locator('[data-attendance-expand="1"]').evaluate(e=>e.closest('tr').nextElementSibling.className),'attendance-inline-detail-row');
-  assert.match(await page.locator('#attendance-detail').innerText(),/Rámpa: 3/);assert.match(await page.locator('#attendance-detail').innerText(),/Láda: 4/);
+  assert.match(await page.locator('#attendance-detail').innerText(),/Rámpaszakasz: 3/);assert.match(await page.locator('#attendance-detail').innerText(),/Láda: 4/);
   assert.equal(await page.evaluate(()=>calls.filter(x=>x.includes('scope=timeline')).length),1);
   await page.locator('[data-attendance-courier="1"]').click();assert.equal(await page.evaluate(()=>window.opened),'1');
   await page.locator('[data-attendance-close]').click();assert.equal(await page.locator('#attendance-detail').isVisible(),false);

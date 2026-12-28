@@ -25,8 +25,10 @@ function attendanceState(row) {
     if(live.status==='Rakodik')return ['loading','Rakodik'];
     if(live.status==='Sorban vár'||live.status==='Túrára vár')return ['queue',live.status];
     if(live.status==='Túrán'||live.routeActive)return ['route','Túrán'];
+    if(live.departureAssignment)return ['assigned','Túra kiosztva'];
     if(live.status&&live.status!=='Nincs aktív jelzés')return ['other',live.status];
   }
+  if(live?.departureAssignment)return ['assigned','Túra kiosztva'];
   if(row.status==='upcoming')return ['upcoming','Várható'];
   if(row.status==='due'||row.status==='overdue')return ['missing','Nincs belépés'];
   return ['unknown','Nincs friss adat'];
@@ -103,9 +105,10 @@ async function loadAttendanceDetail(id){
   const row=attendanceMerged().find(item=>String(item.courierId)===id);if(!row)return;
   const request=++attendanceDetailRequest,date=attendanceData.date;
   attendanceDetail.hidden=false;
-  const details=!row.live?.stale?row.live?.loadingDetails:null;
-  const packing=details?.items?.length?details.items.map(item=>esc(item.label)+': '+esc(item.value)).join(' · '):'Nincs adat';
-  attendanceDetail.innerHTML='<div class="attendance-detail-person"><strong>'+esc(row.courierName)+'</strong><small>#'+esc(id)+'</small><p>Rámpa: <strong>'+esc(details?.ramp||'Nincs adat')+'</strong></p><p>Rakodnivaló: <strong>'+packing+'</strong></p><button type="button" class="c360-button" data-attendance-courier="'+esc(id)+'">Futár 360 megnyitása ↗</button></div><div><h3>Eseményidővonal · mai nap</h3><div data-attendance-timeline role="status">Események betöltése…</div></div><button type="button" class="attendance-detail-close" data-attendance-close aria-label="Részletek bezárása">×</button>';
+  const details=row.live?.departureAssignment?.loadingDetails||(!row.live?.stale?row.live?.loadingDetails:null);
+  const packing=details?.items?.length?details.items.map(item=>esc(item.label)+': '+esc(item.value)).join('<br>'):'Nincs adat';
+  const figures=[...(details?.counts||[]),...(details?.times||[])].map(item=>esc(item.label)+': '+esc(item.value)).join(' · ');
+  attendanceDetail.innerHTML='<div class="attendance-detail-person"><strong>'+esc(row.courierName)+'</strong><small>#'+esc(id)+'</small><p>Rámpaszakasz: <strong>'+esc(details?.ramp||'Nincs adat')+'</strong></p><p>Rakodnivaló:<br><strong>'+packing+'</strong></p>'+(figures?'<p>'+figures+'</p>':'')+'<button type="button" class="c360-button" data-attendance-courier="'+esc(id)+'">Futár 360 megnyitása ↗</button></div><div><h3>Eseményidővonal · mai nap</h3><div data-attendance-timeline role="status">Események betöltése…</div></div><button type="button" class="attendance-detail-close" data-attendance-close aria-label="Részletek bezárása">×</button>';
   try{
     const result=await api('/api/courier360?'+new URLSearchParams({courier:id,date,month:date.slice(0,7),scope:'timeline'}));
     if(request!==attendanceDetailRequest||attendanceSelected!==id||result.date!==date||String(result.courier?.id)!==id)return;
