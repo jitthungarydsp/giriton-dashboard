@@ -1047,6 +1047,21 @@ function courier360ShiftEnabled(row) {
   return row.active !== false && !['cancelled','canceled','deleted','torolt','torolve'].includes(normalizedLogin(row.status));
 }
 
+function courier360RouteEvents(routeEventRaw,date) {
+  const routeEventTypes=new Set(['SHIFT_AVAILABLE','ROUTE_ASSIGNED','DEPARTED','WAREHOUSE_ARRIVED']),eventSeen=new Set();
+  const events=[];
+  for(const row of routeEventRaw){const payload=courier360Json(row.response_json);for(const container of [payload,payload.shift,payload.route])for(const field of ['routeLogs','routeLog','logs','log','events','timeline']){
+    const entries=container?.[field];if(!Array.isArray(entries))continue;
+    for(const event of entries){if(!event||typeof event!=='object')continue;const type=key(event.type||event.eventType||event.event).toUpperCase(),at=event.occurredAt||event.createdAt||event.created_at||event.time||event.timestamp;
+      if(!routeEventTypes.has(type)||!at||!Number.isFinite(Date.parse(at))||budapestDay(new Date(at))!==date)continue;
+      const routeId=key(row.route_id||payload.routeId||payload.id),identity=[routeId,type,at].join('|');if(eventSeen.has(identity))continue;eventSeen.add(identity);
+      events.push({type,at,routeId});
+    }
+  }}
+
+  return events;
+}
+
 function courier360BuildOperational({date,now,monitor=[],detail=[],map=[],stops=[],statistics=[],checkins=[],attendance=[],bookings=[],giritonShifts=[]}) {
   const sameDay=row=>row.fetched_at&&budapestDay(new Date(row.fetched_at))===date;
   const newest=rows=>[...rows].sort((a,b)=>key(b.fetched_at||b.updated_at).localeCompare(key(a.fetched_at||a.updated_at)))[0];
@@ -2651,7 +2666,7 @@ async function courier360Data(request, env, now = new Date(), canManageQuality =
     safe('courier_hub_live_monitoring_courier_latest',PUBLIC_SCHEMA,{...sameId,select:'courier_id,route_id,warehouse_code,response_json,fetched_at',status_code:'eq.200',order:'fetched_at.desc',limit:4}),
     safe('courier_hub_live_map_courier_latest',PUBLIC_SCHEMA,{...sameId,select:'courier_id,status,shift_status,warehouse_code,deliveries_completed,stops_total,vehicle_plate,route_ids,courier_json,fetched_at',order:'fetched_at.desc',limit:4}),
     dayOnly ? [] : safe('courier_hub_live_map_stop_latest',PUBLIC_SCHEMA,{...sameId,select:'route_id,order_id,sequence,address,planned_arrival_at,actual_arrival_at,state,delay_minutes,stop_json,fetched_at',and:`(fetched_at.gte.${budapestMidnightUtc(date)},fetched_at.lt.${budapestMidnightUtc(new Date(Date.parse(date)+86400000).toISOString().slice(0,10))})`,order:'fetched_at.desc,route_id.asc,sequence.asc',limit:2000}),
-    safe('courier_hub_route_statistics',PUBLIC_SCHEMA,{...sameId,select:'work_date,route_id,warehouse_code,queue_started_at,actual_shift_start_at,departed_at,returned_at,planned_return_at,vehicle_plate,orders,stops,source_updated_at',work_date:`eq.${date}`,order:'route_id.asc',limit:100}),
+    safe('courier_hub_route_statistics',PUBLIC_SCHEMA,{...sameId,select:'work_date,route_id,warehouse_code,queue_started_at,actual_shift_start_at,route_assigned_at,departed_at,returned_at,planned_return_at,vehicle_plate,orders,stops,source_updated_at',work_date:`eq.${date}`,order:'route_id.asc',limit:100}),
     dayOnly ? [] : safe('courier_hub_live_monitoring_courier_snapshots',PUBLIC_SCHEMA,{
       ...sameId,select:'route_id,warehouse_code,status,departed_at,fetched_at',route_id:'neq.',
       and:`(fetched_at.gte.${budapestMidnightUtc(date)},fetched_at.lt.${budapestMidnightUtc(new Date(Date.parse(date)+86400000).toISOString().slice(0,10))})`,
@@ -2682,6 +2697,9 @@ async function courier360Data(request, env, now = new Date(), canManageQuality =
   const attendance=attendanceNames.size>1?[]:matchedAttendance;
   if(attendanceNames.size>1)sources.push({table:'Giriton névazonosítás',available:false,count:null});
   const operational=courier360BuildOperational({date,now,monitor,detail,map,stops:storedStops,statistics,checkins,attendance,bookings,giritonShifts});
+  const routeIdsForEvents=[...new Set([...statistics,...routeHistory,{route_id:operational.route?.id}].map(row=>key(row.route_id)).filter(id=>/^\d{1,16}$/.test(id)))];
+  const routeEventRaw=routeIdsForEvents.length?await safe('courier_route_performance_detail_raw',PUBLIC_SCHEMA,{...sameId,year:`eq.${Number(date.slice(0,4))}`,month:`eq.${Number(date.slice(5,7))}`,route_id:`in.(${routeIdsForEvents.join(',')})`,status_code:'eq.200',select:'route_id,response_json,fetched_at',order:'fetched_at.desc',limit:500}):[];
+  operational.routeEvents=courier360RouteEvents(routeEventRaw,date);
   if (dayOnly) {
     const shiftHistory=await courier360ShiftHistory(env,courierId,date,profiles[0]?.email);
     return jsonResponse({courier:{id:courierId,name:key(profiles[0]?.courier_name)},date,operational,sources,shiftHistory});

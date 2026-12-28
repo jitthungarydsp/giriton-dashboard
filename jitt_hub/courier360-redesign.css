@@ -210,3 +210,14 @@
 #courier360-page .c360-routes-list{grid-template-rows:auto minmax(0,1fr)}
 @media(max-width:850px){#courier360-page .c360-live-layout,#courier360-page .c360-cars-layout,#courier360-page .c360-routes-layout,#courier360-page .c360-routes-current,#courier360-page .c360-routes-current #c360-inline-route{height:auto}#courier360-page .c360-live-layout>.c360-live-shifts,#courier360-page .c360-car-middle{height:auto;grid-template-rows:auto}#courier360-page .c360-routes-list{grid-template-rows:auto}}
 #courier360-page[data-c360-view="live"] #c360-section-live .c360-profile{align-self:stretch;height:100%}
+
+#courier360-page .c360-day-timeline-wrap{padding:10px 14px 16px}
+#courier360-page .c360-day-timeline{list-style:none;padding:0;margin:0}
+#courier360-page .c360-day-timeline li{display:grid;grid-template-columns:55px minmax(0,1fr);gap:14px;position:relative;padding:11px 0}
+#courier360-page .c360-day-timeline li+li{border-top:1px solid #37304f}
+#courier360-page .c360-day-timeline time{color:#c5a5ff;font-weight:750;font-size:13px}
+#courier360-page .c360-day-timeline li>div{display:grid;gap:4px}
+#courier360-page .c360-day-timeline strong{color:#f5efff;font-size:13px}
+#courier360-page .c360-day-timeline small,#courier360-page .c360-day-timeline-note{color:#aaa2c3;font-size:11px}
+#courier360-page .c360-day-route-link{width:fit-content;padding:0;border:0;background:transparent;color:#c7a6ff;text-align:left;cursor:pointer;font:inherit;font-size:12px}
+#courier360-page .c360-day-route-link:hover{text-decoration:underline}

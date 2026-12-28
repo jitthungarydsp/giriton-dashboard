@@ -146,25 +146,35 @@ function c360ShiftList(shifts) {
 }
 
 function c360DailyRoutes(p) {
-  const {route,dayStatistics=[],routeHistory=[]}=p.operational;
-  const rows=new Map();
-  for (const row of routeHistory) rows.set(String(row.route_id),row);
-  for (const row of dayStatistics) {
-    if(row.route_id==null)continue;
-    const id=String(row.route_id),previous=rows.get(id);
-    rows.set(id,{...previous,...row,warehouse_code:row.warehouse_code||previous?.warehouse_code,
-      departed_at:row.departed_at||previous?.departed_at,returned_at:row.returned_at||previous?.returned_at});
+  const {route,dayStatistics=[],routeHistory=[],routeEvents=[],attendance}=p.operational;
+  const events=[],seen=new Set(),routes=new Map();
+  const localDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit'}),localTime=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Budapest',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  const add=(at,label,routeId,warehouse,source)=>{
+    if(!at)return;
+    const text=String(at),clock=c360Time(text);if(clock==='—')return;
+    let day=p.date,sortTime=text.slice(0,8);if(!/^\d{2}:\d{2}/.test(text)){const parsed=new Date(text);if(!Number.isFinite(parsed.getTime()))return;day=localDate.format(parsed);sortTime=localTime.format(parsed);}
+    const id=routeId==null?'':String(routeId),key=[day,sortTime,label,id].join('|');if(seen.has(key))return;seen.add(key);
+    events.push({at:text,clock,day,sortTime,label,id,warehouse,source});
+  };
+  if(attendance){add(attendance.checkin_start,'Belépés a Giritonba',null,null,'Giriton jelenlét');add(attendance.checkin_end,'Kilépés a Giritonból',null,null,'Giriton jelenlét');}
+  for(const row of routeHistory)if(row.route_id!=null)routes.set(String(row.route_id),row);
+  for(const row of dayStatistics){
+    if(row.route_id==null)continue;const id=String(row.route_id);routes.set(id,{...routes.get(id),...row});
+    add(row.route_assigned_at,'Túrát kapott',id,row.warehouse_code,'Hub túrastatisztika');
+    add(row.departed_at,'Elindult a túrára',id,row.warehouse_code,'Hub túrastatisztika');
+    add(row.returned_at,'Visszaérkezett',id,row.warehouse_code,'Hub túrastatisztika');
   }
-  if(route?.id!=null){
-    const id=String(route.id),previous=rows.get(id);
-    rows.set(id,{...previous,route_id:route.id,warehouse_code:route.warehouse||previous?.warehouse_code,
-      departed_at:route.departedAt||previous?.departed_at,returned_at:route.returnedAt||previous?.returned_at,
-      status:previous?.status||route.status});
-  }
-  const knownStatus={RETURNING:'Visszaúton',DELIVERING:'Kiszállítás alatt',SLIPPING:'Késésben',LOADING:'Rakodás'};
-  const sorted=[...rows.values()].sort((a,b)=>String(b.departed_at||b.fetched_at||'').localeCompare(String(a.departed_at||a.fetched_at||'')));
-  const unavailable=p.sources?.some(source=>!source.available && ['courier_hub_route_statistics','courier_hub_live_monitoring_courier_snapshots'].includes(source.table));
-  return `<div class="c360-daily-route-list">${sorted.length ? sorted.map(row=>`<button type="button" class="c360-daily-route" data-c360-monthly-route="${esc(row.route_id)}" data-route-date="${esc(p.date)}" aria-haspopup="dialog"><span aria-hidden="true">${row.returned_at?'✓':'◷'}</span><strong>#${esc(row.route_id)}</strong><small>${esc(row.warehouse_code||'Raktár nincs megadva')}</small><b>${row.returned_at?'Teljesítve':esc(knownStatus[row.status]||'Rögzítve')}</b><span aria-hidden="true">›</span></button>`).join('') : c360Missing(unavailable?'A napi túraadatok nem érhetők el.':'A kiválasztott naphoz nincs rögzített túra.')}</div>`;
+  const eventLabels={SHIFT_AVAILABLE:'Sorba lépett',ROUTE_ASSIGNED:'Túrát kapott',DEPARTED:'Elindult a túrára',WAREHOUSE_ARRIVED:'Visszaérkezett'};
+  for(const event of routeEvents){const id=String(event.routeId||''),row=routes.get(id);if(eventLabels[event.type])add(event.at,eventLabels[event.type],id,row?.warehouse_code,'Hub eseménynapló');}
+  if(route?.id!=null){const id=String(route.id),previous=routes.get(id)||{};routes.set(id,{...previous,route_id:id,warehouse_code:route.warehouse||previous.warehouse_code});
+    add(route.departedAt,'Elindult a túrára',id,route.warehouse,'Hub');add(route.returnedAt,'Visszaérkezett',id,route.warehouse,'Hub');}
+  events.sort((a,b)=>(a.day+' '+a.sortTime).localeCompare(b.day+' '+b.sortTime));
+  const withEvents=new Set(events.map(event=>event.id).filter(Boolean));
+  const withoutEvents=[...routes.values()].filter(row=>!withEvents.has(String(row.route_id)));
+  const unavailable=p.sources?.some(source=>!source.available&&['courier_hub_route_statistics','courier_route_performance_detail_raw','giriton_attendance_raw','Giriton névazonosítás'].includes(source.table));
+  const eventHtml=events.map(event=>`<li><time>${event.day!==p.date?esc(event.day)+' · ':''}${esc(event.clock)}</time><div><strong>${esc(event.label)}</strong>${event.id?`<button type="button" class="c360-day-route-link" data-c360-monthly-route="${esc(event.id)}" data-route-date="${esc(p.date)}" aria-haspopup="dialog">#${esc(event.id)}${event.warehouse?' · '+esc(event.warehouse):''} ↗</button>`:''}<small>${esc(event.source)}</small></div></li>`).join('');
+  const missingRoutes=withoutEvents.map(row=>`<li><time>—</time><div><strong>Túra · időpont nem ismert</strong><button type="button" class="c360-day-route-link" data-c360-monthly-route="${esc(row.route_id)}" data-route-date="${esc(p.date)}" aria-haspopup="dialog">#${esc(row.route_id)}${row.warehouse_code?' · '+esc(row.warehouse_code):''} ↗</button></div></li>`).join('');
+  return `<div class="c360-day-timeline-wrap">${unavailable?'<p class="c360-day-timeline-note">Egyes források nem érhetők el, az eseménysor hiányos lehet.</p>':''}${eventHtml||missingRoutes?`<ol class="c360-day-timeline">${eventHtml}${missingRoutes}</ol>`:c360Missing('A kiválasztott naphoz nincs rögzített esemény.')}</div>`;
 }
 
 function c360Live(p) {
