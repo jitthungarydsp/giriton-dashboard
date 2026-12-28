@@ -119,6 +119,7 @@
   <link rel="stylesheet" href="/courier360-route-modal.css?v=2">
   <link rel="stylesheet" href="/courier-attendance-operational.css?v=2">
   <link rel="stylesheet" href="/warehouse-ramp-view.css?v=3">
+  <link rel="stylesheet" href="/data-center.css?v=1">
   <link rel="stylesheet" href="/invoice-wizard.css">
   <link rel="stylesheet" href="/schedule.css?v=month-filters">
   <link rel="stylesheet" href="/jobs.css?v=4">
@@ -127,7 +128,7 @@
 <body>
   <section class="login" id="login-screen"><aside class="login-hero"><div class="brand"><span class="mark">J</span>JITT Hub</div><div class="hero-copy"><p class="eyebrow">VEZETŐI ÉS PÉNZÜGYI ÁTTEKINTŐ</p><h1>A működés fontos jelei, egy helyen.</h1><p>Elszámolási folyamatok, reklamációk, pénzügyi hatások és futárszintű részletek — valós adatok alapján.</p></div><div class="hero-points"><div><b>Folyamat</b><span>Megnyitás, elfogadás, TIG, számla, kifizetés.</span></div><div><b>Reklamáció</b><span>Darabszám, válaszidő és pénzügyi összefüggés.</span></div><div><b>Futár 360°</b><span>Havi összesítő egy futárra lebontva.</span></div></div></aside><main class="login-side"><form class="login-form" id="login-form"><p class="eyebrow" style="color:var(--blue)">BELSŐ HOZZÁFÉRÉS</p><h2>Üdv újra!</h2><p class="form-sub">A meglévő PWA felhasználóddal jelentkezz be a JITT Hubba.</p><div class="field"><label for="identity">Felhasználónév vagy e-mail-cím</label><input id="identity" autocomplete="username" placeholder="admin vagy nev@jitt.hu" required></div><div class="field"><label for="password">Jelszó</label><input id="password" type="password" autocomplete="current-password" placeholder="Add meg a jelszavad" required></div><div class="login-row"><label class="remember"><input type="checkbox">Emlékezzen rám</label><a href="#" aria-disabled="true">Elfelejtetted a jelszavad?</a></div><button class="primary" type="submit">Belépés a JITT Hubba</button><p class="login-error" id="login-error" role="alert"></p><div class="login-note"><i>i</i><span>A Hub adminisztrátori és jogosult koordinátori PWA-fiókkal érhető el.</span></div></form></main></section>
   <style>body.hub-supercoordinator .nav button[hidden],body.hub-supercoordinator [data-c360-overview][hidden]{display:none!important}</style>
-  <div class="shell" id="app" hidden><aside class="sidebar"><div class="brand"><span class="mark">J</span>JITT Hub</div><p class="nav-title">VEZETŐI NÉZET</p><nav class="nav" aria-label="Hub boardok"><button class="active" aria-current="page" data-board="overview"><i aria-hidden="true">◫</i>Áttekintő</button><button data-board="daily"><i aria-hidden="true">✓</i>Napi feladatok</button><button data-board="schedule"><i aria-hidden="true">▦</i>Beosztás</button><button data-board="process"><i aria-hidden="true">↗</i>Elszámolási folyamat</button><button data-board="complaints"><i aria-hidden="true">!</i>Reklamációk</button><button data-board="monthly-finance"><i aria-hidden="true">▦</i>Havi pénzügyi összesítő</button><button data-board="finance"><i aria-hidden="true">₣</i>Pénzügyi hatás</button><button data-board="trends"><i aria-hidden="true">↔</i>3 havi tendenciák</button><button data-board="attendance"><i aria-hidden="true">⌁</i>Futár 360°</button><button data-board="car360"><i aria-hidden="true">▤</i>360 Car</button><button data-board="couriers"><i aria-hidden="true">≡</i>Futárlista és adatlapok</button><button data-board="reki"><i aria-hidden="true">✉</i>Futár 360 Reki</button><button data-board="invoice-templates"><i aria-hidden="true">▤</i>Számlatömbök</button><button data-board="tax-check"><i aria-hidden="true">⌕</i>Adószám ellenőrzés</button><button data-board="database"><i>⌕</i>Adatbázis-kereső</button><button data-board="jobs"><i aria-hidden="true">▶</i>Jobok</button></nav><div class="side-foot"><strong id="side-month">–</strong><span><i></i><span id="side-summary">Adatok betöltése…</span></span><br><button class="logout" id="logout">Kijelentkezés</button></div></aside><main class="content"><div class="attendance-tools" data-c360-search-area>
+  <div class="shell" id="app" hidden><aside class="sidebar"><div class="brand"><span class="mark">J</span>JITT Hub</div><p class="nav-title">VEZETŐI NÉZET</p><nav class="nav" aria-label="Hub boardok"><button class="active" aria-current="page" data-board="overview"><i aria-hidden="true">◫</i>Áttekintő</button><button data-board="daily"><i aria-hidden="true">✓</i>Napi feladatok</button><button data-board="schedule"><i aria-hidden="true">▦</i>Beosztás</button><button data-board="process"><i aria-hidden="true">↗</i>Elszámolási folyamat</button><button data-board="complaints"><i aria-hidden="true">!</i>Reklamációk</button><button data-board="monthly-finance"><i aria-hidden="true">▦</i>Havi pénzügyi összesítő</button><button data-board="finance"><i aria-hidden="true">₣</i>Pénzügyi hatás</button><button data-board="trends"><i aria-hidden="true">↔</i>3 havi tendenciák</button><button data-board="attendance"><i aria-hidden="true">⌁</i>Futár 360°</button><button data-board="car360"><i aria-hidden="true">▤</i>360 Car</button><button data-board="couriers"><i aria-hidden="true">≡</i>Futárlista és adatlapok</button><button data-board="reki"><i aria-hidden="true">✉</i>Futár 360 Reki</button><button data-board="invoice-templates"><i aria-hidden="true">▤</i>Számlatömbök</button><button data-board="tax-check"><i aria-hidden="true">⌕</i>Adószám ellenőrzés</button><button data-board="database"><i>⌕</i>Adatközpont</button><button data-board="jobs"><i aria-hidden="true">▶</i>Jobok</button></nav><div class="side-foot"><strong id="side-month">–</strong><span><i></i><span id="side-summary">Adatok betöltése…</span></span><br><button class="logout" id="logout">Kijelentkezés</button></div></aside><main class="content"><div class="attendance-tools" data-c360-search-area>
         <div id="attendance-courier-search"></div>
         <select id="attendance-warehouse" aria-label="Raktár"><option value="">Minden raktár</option><option>BUD1</option><option>BUD2</option></select>
         <button type="button" class="c360-button" id="attendance-refresh">Frissítés</button>
@@ -204,22 +205,36 @@
         <div id="billingo-tax-result"></div>
       </dialog>
     </section>
-    <section class="board" data-view="database" hidden>
-      <article class="panel">
+    <section class="board data-center" data-view="database" hidden>
+      <div class="data-center-tabs" role="group" aria-label="Adatközpont nézete"><button type="button" class="c360-button" data-db-tab="search" aria-pressed="true">⌕ &nbsp; Közös kereső</button><button type="button" class="c360-button" data-db-tab="stats" aria-pressed="false">▥ &nbsp; Statisztikakészítő</button></div>
+      <div class="data-center-layout"><div class="data-center-main"><article class="panel data-center-search">
         <form id="database-form" class="db-form">
           <label>Adatforrás<select name="source"></select></label>
           <label class="db-query">Keresés<input name="q" type="search" maxlength="150"></label>
           <label>Dátumtól<input name="from" type="date" required></label>
           <label>Dátumig<input name="to" type="date" required></label>
+          <label>Raktár<select name="warehouse"><option value="">Összes raktár</option><option>BUD1</option><option>BUD2</option></select></label>
           <button class="c360-button" type="submit">Keresés</button>
         </form>
+        <p class="data-center-hint">Az összes bekötött adatforrásban kereshetsz. Egyszerre legfeljebb 32 nap választható.</p>
+        <div class="data-center-categories" aria-label="Adatforrások"><span>Hub</span><span>MűszakPro</span><span>Giriton</span><span>Túrák</span><span>Reklamációk</span><span>Pénzügy</span></div>
+      </article>
+      <div class="data-center-result-head"><h3 id="database-heading">Keresési eredmények</h3><div><button type="button" class="c360-button" data-db-save>♡ Nézet mentése</button> <button type="button" class="c360-button" data-db-restore>Mentett nézet</button> <button type="button" class="c360-button" data-db-export>↓ Exportálás</button></div></div>
+      <div data-db-search-panel>
         <p id="database-status" role="status"></p>
         <div class="table-wrap" id="database-results"></div>
         <div class="db-form" id="database-pages" hidden>
           <button class="c360-button" type="button" data-db-step="-1">Előző</button>
           <button class="c360-button" type="button" data-db-step="1">Következő</button>
         </div>
-      </article>
+      </div>
+      <div id="database-stat-result" class="data-center-stat-result" hidden role="status">Állítsd be a mutatót és készíts statisztikát.</div>
+      </div>
+      <aside class="panel data-center-stat"><h3>▥ &nbsp; Gyors statisztika</h3><p>Az aktuális szűrők alapján, a teljes találati halmazból.</p>
+        <label>Mutató<select id="database-metric"><option value="count">Találatok száma</option><option value="routes_count">Túrák száma</option><option value="stops">Címek száma</option><option value="orders">Rendelések száma</option><option value="tip_huf">Borravaló (Ft)</option></select></label>
+        <label>Csoportosítás<select id="database-group"><option value="day">Nap</option><option value="source">Adatforrás</option><option value="warehouse">Raktár</option><option value="courier">Futár</option></select></label>
+        <button type="button" class="c360-button data-center-primary" data-db-stat>▥ &nbsp; Statisztika készítése</button><p class="data-center-hint">A túra- és pénzügyi mutatók a túrastatisztika rögzített adataiból számolnak.</p>
+      </aside></div>
       <dialog class="c360-profile-dialog" id="database-detail" aria-labelledby="database-title">
         <header><h2 id="database-title">Találat részletei</h2><form method="dialog"><button class="c360-button">Bezárás</button></form></header>
         <div id="database-fields"></div>
@@ -659,7 +674,7 @@
   <script src="/schedule.js?v=live-hub-refresh"></script>
   <script src="/schedule-day-draft.js?v=standby-cards"></script>
   <script src="/schedule-booking.js?v=slot-availability"></script>
-  <script src="/database-search.js?v=tax-check-3"></script>
+  <script src="/database-search.js?v=data-center-1"></script>
   <script src="/vehicle-calendar.js?v=planning-2" defer></script>
   <script src="/jobs.js?v=5" defer></script>
   <script>
@@ -908,7 +923,7 @@
     };$('#search').oninput=renderCouriers;
     const openMonthlyFinancialOverview = createMonthlyFinancialOverview(
       $('[data-view="monthly-finance"]'), {api, esc, huf});
-    const hubBoardLabels = {'invoice-templates':['PÉNZÜGY / SABLONOK','Számlatömbök','Számlasablonok és kiadási tételek összeállítása.'],'tax-check':['VEZETŐI NÉZET / ADATOK','Adószám ellenőrzése','Céges Billingo kapcsolat és adószám lekérdezése.'],'monthly-finance':['PÉNZÜGY / HAVI BONTÁS','Havi pénzügyi összesítő','Futárok borravalója és túránként rögzített autó- és hűtőadatok.'],jobs:['VEZETŐI NÉZET / MŰVELETEK','Jobok','Foglalási, MűszakPro- és elszámolási futások.'],car360:['FLOTTA / BEOSZTÁS','360 Car','Hub-műszakok, autóbeosztás és a futártúrákon rögzített autók.'],database:['VEZETŐI NÉZET / ADATOK','Adatbázis-kereső','Foglalások, naplók, bizonylatok, túrák és panaszok.'],attendance:['FUTÁROK / JELENLÉT','Futár 360°','Mai Hub-műszakok és Giriton-belépések.'],schedule:['VEZETŐI NÉZET / BEOSZTÁS','Beosztás','Kifli és MűszakPro összevetése.'],daily:['VEZETŐI NÉZET / FELADATOK','Napi feladatok','Nyitott reklamációk és a mai műszakfoglalások eltérései.'],overview:['VEZETŐI ÁTTEKINTŐ / PÉNZÜGY','Elszámolási teljesítmény','A pénzügyi folyamat, reklamációk és levonások közös havi képe.'],process:['FOLYAMATOK / ELSZÁMOLÁS','Elszámolási folyamat','Megnyitástól a rendszerben rögzített kifizetésig.'],complaints:['REKLAMÁCIÓK / ELSZÁMOLÁS','Elszámolási reklamációk','Terhelés, válaszidő és pénzügyi összefüggés.'],trends:['TRENDEK / 3 HÓNAP','3 havi tendenciák','Reklamációk, válaszidő, bónuszok, maluszok és új előlegek havi összehasonlítása.'],finance:['PÉNZÜGY / HATÁS','Pénzügyi hatás','Bevétel, levonások és kifizetési állapot a kiválasztott hónapban.'],reki:['FUTÁROK / REKLAMÁCIÓKEZELÉS','Futár 360 Reki','Minőségi reklamációk, valamint a futárok menet közbeni és műszakhoz kapcsolódó jelzései.'],couriers:['FUTÁROK / HAVI RÉSZLETEK','Futárlista és adatlapok','Futár ID + hónap alapon megnyitható részletező.']};
+    const hubBoardLabels = {'invoice-templates':['PÉNZÜGY / SABLONOK','Számlatömbök','Számlasablonok és kiadási tételek összeállítása.'],'tax-check':['VEZETŐI NÉZET / ADATOK','Adószám ellenőrzése','Céges Billingo kapcsolat és adószám lekérdezése.'],'monthly-finance':['PÉNZÜGY / HAVI BONTÁS','Havi pénzügyi összesítő','Futárok borravalója és túránként rögzített autó- és hűtőadatok.'],jobs:['VEZETŐI NÉZET / MŰVELETEK','Jobok','Foglalási, MűszakPro- és elszámolási futások.'],car360:['FLOTTA / BEOSZTÁS','360 Car','Hub-műszakok, autóbeosztás és a futártúrákon rögzített autók.'],database:['VEZETŐI NÉZET / ADATOK','Adatközpont','Közös kereső és statisztikák a bekötött adatforrásokból.'],attendance:['FUTÁROK / JELENLÉT','Futár 360°','Mai Hub-műszakok és Giriton-belépések.'],schedule:['VEZETŐI NÉZET / BEOSZTÁS','Beosztás','Kifli és MűszakPro összevetése.'],daily:['VEZETŐI NÉZET / FELADATOK','Napi feladatok','Nyitott reklamációk és a mai műszakfoglalások eltérései.'],overview:['VEZETŐI ÁTTEKINTŐ / PÉNZÜGY','Elszámolási teljesítmény','A pénzügyi folyamat, reklamációk és levonások közös havi képe.'],process:['FOLYAMATOK / ELSZÁMOLÁS','Elszámolási folyamat','Megnyitástól a rendszerben rögzített kifizetésig.'],complaints:['REKLAMÁCIÓK / ELSZÁMOLÁS','Elszámolási reklamációk','Terhelés, válaszidő és pénzügyi összefüggés.'],trends:['TRENDEK / 3 HÓNAP','3 havi tendenciák','Reklamációk, válaszidő, bónuszok, maluszok és új előlegek havi összehasonlítása.'],finance:['PÉNZÜGY / HATÁS','Pénzügyi hatás','Bevétel, levonások és kifizetési állapot a kiválasztott hónapban.'],reki:['FUTÁROK / REKLAMÁCIÓKEZELÉS','Futár 360 Reki','Minőségi reklamációk, valamint a futárok menet közbeni és műszakhoz kapcsolódó jelzései.'],couriers:['FUTÁROK / HAVI RÉSZLETEK','Futárlista és adatlapok','Futár ID + hónap alapon megnyitható részletező.']};
     const courierOverviewSubtitles = {
       attendance: hubBoardLabels.attendance[2],
       reki: 'Minőségi reklamációk, valamint menet közbeni és műszakjelzések.',

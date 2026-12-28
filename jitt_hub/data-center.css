@@ -1,0 +1,36 @@
+#app:has([data-view="database"]:not([hidden])) .content{background:#0b0e20;color:#f2efff}
+#app:has([data-view="database"]:not([hidden])) .top h1{color:#f5f2ff}
+#app:has([data-view="database"]:not([hidden])) .top .crumb,#app:has([data-view="database"]:not([hidden])) .top .subtitle{color:#aaa8c5}
+.data-center{color:#f5f2ff}
+.data-center-tabs{display:flex;gap:6px;border-bottom:1px solid #6b4c9d;margin:0 0 20px}
+.data-center-tabs button[aria-pressed=true]{background:linear-gradient(120deg,#5b35a9,#8755dc);color:white;border-color:#a876f2}
+.data-center-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,330px);gap:16px;align-items:start}
+.data-center .panel,.data-center-stat-result{background:#12162d;border:1px solid #3c4166;border-radius:12px;color:#f5f2ff;box-shadow:none}
+.data-center .data-center-search{padding:18px}
+.data-center .db-form{display:grid;grid-template-columns:minmax(150px,1fr) minmax(220px,2fr) minmax(130px,.7fr) minmax(130px,.7fr) minmax(120px,.7fr) auto;gap:10px;align-items:end}
+.data-center label{display:grid;gap:6px;color:#c3bdd6;font-size:12px}
+.data-center input,.data-center select{width:100%;min-width:0;padding:11px;border:1px solid #515878;border-radius:8px;background:#1a2039;color:#f6f4ff;color-scheme:dark;font:inherit}
+.data-center input::placeholder{color:#a5a4ba}.data-center button{cursor:pointer}
+.data-center .c360-button{border:1px solid #63527f;border-radius:8px;background:#1e1b36;color:#f4efff;padding:10px 13px}
+.data-center .data-center-primary,.data-center .db-form button[type=submit]{background:linear-gradient(115deg,#7041c3,#9258ed);border-color:#a779f3;color:white;font-weight:750}
+.data-center-hint,.data-center .data-center-hint{margin:12px 0;color:#a8a6c2;font-size:11px;line-height:1.5}
+.data-center-categories{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.data-center-categories span{padding:5px 9px;border:1px solid #59467a;border-radius:7px;background:#211b3c;color:#cfc0ef;font-size:11px}
+.data-center-result-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:18px 0 8px;flex-wrap:wrap}
+.data-center-result-head h3{margin:0;color:#f5f2ff}.data-center-result-head button{font-size:11px}
+.data-center .table-wrap{overflow:auto;border:1px solid #3b4161;border-radius:10px;background:#10142b}
+.data-center .table{width:100%;border-collapse:collapse;color:#edeaf8;font-size:12px}
+.data-center .table th,.data-center .table td{padding:10px 12px;border-bottom:1px solid #363955;text-align:left;overflow-wrap:anywhere}
+.data-center .table th{background:#202744;color:#d9d4e7}.data-center .table tr:last-child td{border-bottom:0}
+.data-center .empty{color:#b6b0ca;background:#12162d;border-color:#44415e}
+.data-center-stat{position:sticky;top:15px;display:grid;gap:14px}
+.data-center-stat h3{margin:0;color:#f7f4ff}.data-center-stat p{color:#aaa7c0}
+.data-center-stat-result{padding:18px}.data-center-stat-result[hidden],[data-db-search-panel][hidden]{display:none}
+.data-center-stat-top{display:grid;gap:6px}.data-center-stat-top span{color:#c6bdd9}.data-center-stat-top strong{font-size:30px}.data-center-stat-top small{color:#aea8c1;line-height:1.5}
+.data-center-bars{display:flex;align-items:end;gap:5px;height:200px;margin:20px 0 8px;padding:12px 8px 26px;overflow-x:auto;border:1px solid #3e4161;border-radius:8px;background:#191d36}
+.data-center-bar{height:100%;min-width:18px;flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}
+.data-center-bar i{width:70%;min-height:2px;background:#a47af1;border-radius:3px 3px 0 0}.data-center-bar span{position:absolute;top:calc(100% + 5px);max-width:48px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#aaa5c2;font-size:9px}
+#database-status{color:#cbc5dc}
+@media(max-width:1250px){.data-center .db-form{grid-template-columns:repeat(3,minmax(0,1fr))}.data-center .db-query{grid-column:span 2}}
+@media(max-width:850px){.data-center-layout{grid-template-columns:1fr}.data-center-stat{position:static;grid-row:1}.data-center .db-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.data-center .db-form{grid-template-columns:1fr}.data-center .db-query{grid-column:auto}.data-center-tabs{overflow:auto}.data-center-tabs button{white-space:nowrap}}
