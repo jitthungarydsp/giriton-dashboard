@@ -142,6 +142,8 @@ def read_workflow(envelope,api):
             _documents,rows,complaints=rows_future.result()
         accepted=api['workflow_done'](api['status_map'](rows,''),'settlement')
         cases=[c for c in complaints if c.get('document_type')=='settlement']
+        from .settlement_advance_info import add_settlement_advance_info
+        financial=add_settlement_advance_info(financial,month,courier,api['supabase_rest'])
         return {'snapshotId':snapshot.get('id'),'phase':financial.get('hubPhase'),'hasDraft':bool(drafts),'settlementPreviewHtml':build_settlement_preview(financial,data['month'],courier,snapshot.get('id'),accepted,cases)}
     if action=='overview':
         if not snapshot:

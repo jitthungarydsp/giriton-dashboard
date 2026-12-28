@@ -6042,6 +6042,7 @@ function financialCardItemsForEdit(card = {}) {
 
 function renderFinancialCardActions(card, editing) {
   if (!canEditFinancialCards()) return "";
+  if (card?.excludeFromTotal) return "";
   if (card?.amountKind === "count") return "";
   return `<div class="financial-card-actions">
     ${editing
@@ -6955,6 +6956,7 @@ function settlementDashboardBreakdownPreview(workflow = {}) {
   if (!breakdown.available) return `<div class="empty-card">${escapeHtml(breakdown.message || "Nincs elszámolási bontás.")}</div>`;
   const cardOrder = [
     "base",
+    "salary_advance_added",
     "tip",
     "delay_bonus",
     "compliance_bonus",

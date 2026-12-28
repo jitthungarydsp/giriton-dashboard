@@ -19496,6 +19496,9 @@ def build_workflow(
                 step['locked'] = True
             if (summary_blocked and step.get('key') in {'settlement', 'tig'}) or (invoice_blocked and step.get('key') in {'invoice_submit', 'invoice_check', 'invoice_payment'}):
                 step['locked'] = True
+    if not process_id and amount_access:
+        from resources.settlement_advance_info import add_settlement_advance_info
+        financial_breakdown = add_settlement_advance_info(financial_breakdown, month, courier_identity(user)[0], supabase_rest)
     return {
         "novemberSettlement": november_flow,
         "salaryAdvanceInvoiceGuide": salary_advance_invoice_guide(user, month, process_id),
@@ -25896,6 +25899,8 @@ def admin_settlement_dashboard_detail(
         )
         if preview_breakdown:
             financial_breakdown = preview_breakdown
+    from resources.settlement_advance_info import add_settlement_advance_info
+    financial_breakdown = add_settlement_advance_info(financial_breakdown, month_value, courier_id, supabase_rest)
     worksheet_pilot = None
     if latest_snapshot:
         from resources.pwa_finance_worksheet import worksheet_state

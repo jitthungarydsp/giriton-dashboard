@@ -1,17 +1,13 @@
 function createFinanceParameters(button, {api, esc, onSave}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'c360-profile-dialog finance-parameters-dialog';
-  dialog.innerHTML = `<header><h2>Paraméterértékek 2.0</h2><button type="button" class="c360-button" data-close>Bezárás</button></header>
-    <p>A módosítások a közös adatbázistáblákba mentődnek. Az érvényességi dátum dönti el, mely elszámolásokra vonatkoznak.</p>
-    <section><h3>EFO napi bejelentési díj</h3><form data-efo-parameter><label>Érvényes ettől <input type="date" name="validFrom" required></label> <label>Napi díj (Ft) <input type="number" name="amount" min="0" step="1" required></label> <button type="submit" class="c360-button">Díj mentése</button><p role="status" data-efo-status></p></form></section>
-    <section><h3>Lojalitás: előfoglalások feltöltése</h3>
-      <p>Az Excel I oszlopának nettó előfoglalási értékét menti. Az azonosító nélküli futárokat kihagyja.</p>
-      <form data-loyalty-upload><label>Hónap <input name="month" type="month" required></label>
-      <label>Excel <input name="excel_file" type="file" accept=".xlsx" required></label>
-      <button class="c360-button" type="submit">Előfoglalások feltöltése</button><p data-loyalty-status role="status"></p></form></section>
-    <button type="button" class="c360-button" data-sync-vehicles>Összes autó felvétele / autótörzs szinkronizálása</button><label>Rendszám keresése <input type="search" data-plate-search></label><label>Szabálycsoport <select data-table></select></label>
-    <p role="status"></p><div class="table-wrap"><table class="attendance-table"><thead><tr><th>Szabály</th><th>Érvényesség</th><th>Összeg</th><th></th></tr></thead><tbody></tbody></table></div>
-    <form hidden><h3>Szabály szerkesztése</h3><div data-fields></div><button class="c360-button" type="submit">Mentés a közös paramétertáblába</button></form>`;
+  dialog.setAttribute('aria-labelledby', 'finance-parameters-title');
+  dialog.innerHTML = `<header class="fp-header"><div class="fp-title"><span class="fp-icon" aria-hidden="true">▱</span><div><h2 id="finance-parameters-title">Paraméterértékek 2.0</h2><p>Elszámolási szabályok és díjak kezelése</p></div></div><button type="button" class="fp-close" data-close aria-label="Bezárás">×</button></header>
+    <p class="fp-description">A módosítások a közös adatbázisba mentődnek. Az érvényességi dátum dönti el, mely elszámolásokra vonatkoznak.</p>
+    <div class="fp-top"><section class="fp-card"><h3><span class="fp-small-icon" aria-hidden="true">♙</span>EFO napi bejelentési díj</h3><form data-efo-parameter><label>Érvényes ettől<input type="date" name="validFrom" required></label><label>Napi díj (Ft)<input type="number" name="amount" min="0" step="1" required></label><button type="submit" class="c360-button fp-primary">Díj mentése</button><p role="status" data-efo-status></p></form></section>
+    <section class="fp-card"><h3><span class="fp-small-icon" aria-hidden="true">▦</span>Lojalitás · előfoglalások</h3><form data-loyalty-upload><label>Hónap<input name="month" type="month" required></label><label>Excel fájl (előfoglalások)<input name="excel_file" type="file" accept=".xlsx" required></label><button class="c360-button fp-primary" type="submit">Feltöltés</button><p data-loyalty-status role="status"></p></form><p class="fp-help">Az Excel I oszlopának nettó előfoglalási értékét menti; az azonosító nélküli futárokat kihagyja.</p></section></div>
+    <section class="fp-card fp-rules"><h3><span class="fp-small-icon" aria-hidden="true">▱</span><span data-rules-title>Rendszámonkénti alapdíjak</span></h3><div class="fp-controls"><label>Rendszám keresése<input type="search" data-plate-search placeholder="Rendszám keresése"></label><label>Szabálycsoport<select data-table></select></label><button type="button" class="c360-button fp-sync" data-sync-vehicles>⟳ &nbsp; Autótörzs szinkronizálása</button></div><div class="table-wrap"><table class="attendance-table"><thead><tr><th>Szabály</th><th>Érvényesség</th><th>Összeg</th><th></th></tr></thead><tbody></tbody></table></div>
+    <form hidden class="fp-edit"><h3>Szabály szerkesztése</h3><div data-fields></div><button class="c360-button fp-primary" type="submit">Mentés a közös paramétertáblába</button></form></section><p role="status" class="fp-status"></p>`;
   document.body.append(dialog);
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
   const select = dialog.querySelector('[data-table]');
