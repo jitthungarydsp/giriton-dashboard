@@ -14,6 +14,9 @@ test('újraszámolás a jelenlegi beállításokból számolja a bruttó díjaka
   let prevented=false;
   handlers.submit({preventDefault(){prevented=true;}});
   assert.equal(prevented,true);
+  assert.match(out.innerHTML,/Bevétel részletei/);
+  assert.match(out.innerHTML,/Kiadás · autó- és telefondíj/);
+  assert.match(out.innerHTML,/537\s*000 Ft/);
   assert.match(out.innerHTML,/209\s*550 Ft/);
   assert.match(out.innerHTML,/327\s*450 Ft/);
   form.elements.loyaltyEnabled.checked=false;

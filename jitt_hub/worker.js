@@ -153,6 +153,7 @@ function hubSuperCoordinatorEndpointAllowed(path, method) {
     '/api/courier360-document': ['GET'],
     '/api/courier-attendance': ['GET'], '/api/courier360-route-search':['GET'],
     '/api/courier360-courier-routes':['GET'], '/api/courier360-vehicle-search':['GET'],
+    '/api/hub-vehicle-day':['GET'],
   };
   return Boolean(allowed[path]?.includes(method));
 }
@@ -184,7 +185,7 @@ const SUPER_COORDINATOR_FIELDS = new Set(`
   operational currentWorking label fresh lastSourceAt hubStatus attendance attendanceFresh liveStatus liveDelay route routeHistory
   shifts nextShift dayStatistics logs at detail actor route_id work_date status shift_status warehouse_id deliveries_completed stops_total
   departed_at returned_at fetched_at start end active activity_status checkin_start checkin_end
-  totalStops completedStops nextStop lastKnownNextStop stopsFresh stopsUpdatedAt departedAt returnedAt plannedReturn vehiclePlate
+  totalStops completedStops nextStop lastKnownNextStop stopsFresh stopsUpdatedAt departedAt returnedAt plannedReturn vehiclePlate lastUsedOn
   position orderId address state windowFrom windowTo plannedArrival estimatedArrival actualArrival delayMinutes note
   total completed express city other items type typeLabel stops orders routeType distanceKm durationMinutes
   monthlyPerformance summary routes qualitySummary noShowCount lateShiftCount uncleanedTimeWindowLateCount

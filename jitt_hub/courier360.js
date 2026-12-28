@@ -1137,11 +1137,13 @@ async function c360RenderSearch(input, {expand = true} = {}) {
     c360SearchRows(results,[]);
     status.textContent='Rendszám keresése · '+monthLabel(month)+'…';
     try{
-      const {couriers}=await api('/api/courier360-vehicle-search?'+new URLSearchParams({plate,month}));
+      await new Promise(resolve=>setTimeout(resolve,200));
+      if(sequence!==state.sequence||!state.expanded||!input.isConnected)return;
+      const {couriers}=await api('/api/courier360-vehicle-search?'+new URLSearchParams({plate,month}),{signal:AbortSignal.timeout(10000)});
       if(sequence!==state.sequence||!input.isConnected)return;
       c360SearchRows(results,couriers);
       status.textContent=couriers.length?`${couriers.length} találat · ${monthLabel(month)}.`:'Nincs találat erre a rendszámra.';
-    }catch(error){if(sequence===state.sequence&&input.isConnected)status.textContent=error.message;}
+    }catch(error){if(sequence===state.sequence&&input.isConnected)status.textContent=error.name==='TimeoutError'?'A rendszámkeresés időtúllépés miatt nem sikerült. Próbáld újra.':error.message;}
     return;
   }
   c360SearchRows(results, matches.slice(0, 8));
