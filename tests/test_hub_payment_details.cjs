@@ -90,5 +90,13 @@ const base={courierId:'1234',periodStart:'2026-10-01',profile:{courier_name:'Tes
  assert.equal(writes[0].payload.efo_invoice_exempt,true);
  assert.deepEqual(writes[0].payload.company_invoice_numbers,[]);
  assert.ok(!writes[1].p_invoice_number);
+ c.courier360Data=async()=>Response.json({payment,financeSnapshot:{createdAt,items:[{section:'finance',item_key:'income',amount_value:1277772},{section:'finance',item_key:'deductions',amount_value:0}]}});
+ writes.length=0;
+ response=await c.courier360ClosePayment(request({...body,month:'2026-11'}),{SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'test-only'},{username:'Admin'});
+ assert.equal(response.status,409);assert.equal(writes.length,0);
+ response=await c.courier360ClosePayment(request({...body,month:'2026-11',noCompanyInvoice:true}),{SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'test-only'},{username:'Admin'});
+ assert.equal(response.status,422);assert.equal(writes.length,0);
+ response=await c.courier360ClosePayment(request({...body,month:'2026-11',noCompanyInvoice:true,companyInvoiceReason:'Nem szükséges'}),{SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'test-only'},{username:'Admin'});
+ assert.equal(response.status,200);assert.equal(writes[0].payload.company_invoice_exempt,true);assert.match(writes[1].p_note,/Nem szükséges/);
  console.log('Payment detail: latest monthly invoices, cash separation, missing vs zero, saved closure, fresh approval, origin/auth, stale snapshot and atomic RPC verified (mocked writes only)');
 })().catch(e=>{console.error(e);process.exitCode=1});

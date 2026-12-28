@@ -3072,13 +3072,9 @@ async function courier360ClosePayment(request,env,user) {
   const drafts=await supabaseFetch({...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY},SETTLEMENT_SCHEMA,'hub_finance_draft',{courier_id:'eq.'+body.courierId,period_start:'eq.'+body.month+'-01',select:'id',limit:1});
   if(drafts.length)return jsonResponse({error:'Előbb publikáld vagy vesd el a munkapéldány módosításait.'},409);
   if(!payment.canClose)return jsonResponse({error:payment.blockingReasons.join(' ')},409);
-  if(body.month==='2026-11'&&!payment.efo){
-    const expenseUrl=new URL('/api/courier360-expense-invoices',request.url);
-    expenseUrl.search=new URLSearchParams({courier:body.courierId,month:body.month});
-    const expenses=await hubExpenseInvoices(new Request(expenseUrl),env);
-    if(!expenses.ok||!(await expenses.json()).files?.length)
-      return jsonResponse({error:'A kifizetés rögzítéséhez céges kiadási PDF szükséges.'},409);
-  }
+  const noCompanyInvoice=body.noCompanyInvoice===true;
+  const exemptionReason=key(body.companyInvoiceReason);
+  if(noCompanyInvoice&&(!exemptionReason||exemptionReason.length>500))return jsonResponse({error:'Add meg, miért nem szükséges céges kiadási számla.'},422);
   const note=key(body.note);
   if(note.length>2000||!note||!note.replace(/\D/g,'').includes(String(Math.abs(payment.amountHuf))))return jsonResponse({error:'A megjegyzés kötelező, és tartalmaznia kell a kifizetendő összeget.'},422);
   const financeEnv={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
@@ -3093,7 +3089,8 @@ async function courier360ClosePayment(request,env,user) {
   const invoiceResponse=await hubExpenseInvoices(new Request(invoiceUrl),env);
   if(!invoiceResponse.ok)return jsonResponse({error:'A céges számlák ellenőrzése sikertelen.'},503);
   const invoiceFiles=(await invoiceResponse.json()).files;
-  if(!Array.isArray(invoiceFiles)||(!invoiceFiles.length&&!payment.efo))return jsonResponse({error:'A kifizetéshez és az értesítőhöz céges számla szükséges.'},409);
+  if(!Array.isArray(invoiceFiles))return jsonResponse({error:'A céges számlák ellenőrzése sikertelen.'},503);
+  if(!invoiceFiles.length&&!payment.efo&&!noCompanyInvoice)return jsonResponse({error:'Nincs céges kiadási PDF. Ha nem szükséges, jelöld ezt és add meg az indokát.'},409);
   const billingFiles=invoiceFiles.filter(file=>/^billingo-\d+\.pdf$/.test(file.name));
   const manualFiles=invoiceFiles.filter(file=>!/^billingo-\d+\.pdf$/.test(file.name));
   if(manualFiles.some(file=>!file.invoiceNumber))return jsonResponse({error:'Előbb add meg minden feltöltött céges számla sorszámát.'},409);
@@ -3111,14 +3108,14 @@ async function courier360ClosePayment(request,env,user) {
   if(income==null||deductions==null||!Number.isSafeInteger(Number(income))||!Number.isSafeInteger(Number(deductions))||Number(income)+Number(deductions)!==Number(payment.amountHuf))return jsonResponse({error:'A bevétel, kiadás és kifizetendő összeg nem egyeztethető. Ellenőrizd a mentett elszámolást.'},409);
   const service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY),stageUrl=new URL(cleanEnv(env.SUPABASE_URL)+'/rest/v1/hub_payment_notice_stage');
   stageUrl.searchParams.set('on_conflict','courier_id,period_start,snapshot_id');
-  const notice={month:body.month,invoice_number:payment.invoiceNumber,company_invoice_numbers:numbers,income_huf:Number(income),expense_huf:Math.abs(Number(deductions)),payable_huf:Number(payment.amountHuf),payment_recipient_name:payment.recipientName,notice_version:1,efo_invoice_exempt:payment.efo};
+  const notice={month:body.month,invoice_number:payment.invoiceNumber,company_invoice_numbers:numbers,income_huf:Number(income),expense_huf:Math.abs(Number(deductions)),payable_huf:Number(payment.amountHuf),payment_recipient_name:payment.recipientName,notice_version:1,efo_invoice_exempt:payment.efo,company_invoice_exempt:noCompanyInvoice,company_invoice_exemption_reason:noCompanyInvoice?exemptionReason:''};
   const staged=await fetch(stageUrl,{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-profile':SETTLEMENT_SCHEMA,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({courier_id:body.courierId,period_start:body.month+'-01',snapshot_id:body.snapshotId,payload:notice})});
   if(!staged.ok)return jsonResponse({error:'Az értesítő nem készíthető elő. Ellenőrizd az adatbázis-migrációt.'},503);
   const supabaseUrl=cleanEnv(env.SUPABASE_URL),supabaseKey=cleanEnv(env.SUPABASE_READ_KEY||env.SUPABASE_SERVICE_ROLE_KEY);
   // Reuse the existing transactional closure: no independent Hub financial writes.
   const result=await fetch(`${supabaseUrl}/rest/v1/rpc/pwa_close_monthly_payment`,{method:'POST',headers:{
     apikey:supabaseKey,authorization:`Bearer ${supabaseKey}`,'content-profile':SETTLEMENT_SCHEMA,'accept-profile':SETTLEMENT_SCHEMA,'content-type':'application/json',
-  },body:JSON.stringify({p_courier_id:body.courierId,p_period_start:body.month+'-01',p_snapshot_id:body.snapshotId,p_invoice_number:payment.invoiceNumber,p_note:note,p_actor:'hub-email:'+user.username})});
+  },body:JSON.stringify({p_courier_id:body.courierId,p_period_start:body.month+'-01',p_snapshot_id:body.snapshotId,p_invoice_number:payment.invoiceNumber,p_note:note+(noCompanyInvoice?'\nCéges kiadási számla nem szükséges: '+exemptionReason:''),p_actor:'hub-email:'+user.username})});
   const payload=await result.json().catch(()=>null);
   if(!result.ok||!payload?.ok)return jsonResponse({error:result.status===409?'Az elszámolás időközben megváltozott. Frissítsd az ablakot.':'A kifizetés lezárása nem sikerült. A meglévő adminisztrátori kifizetési felületen ellenőrizd a feltételeket.'},409);
   return jsonResponse({ok:true,alreadyClosed:Boolean(payload.alreadyClosed),emailStatus:payload.alreadyClosed?'unchanged':'queued'});

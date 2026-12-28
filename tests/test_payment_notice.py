@@ -16,7 +16,7 @@ class PaymentNoticeTest(unittest.TestCase):
   data={**self.data(), 'efo_invoice_exempt':True, 'invoice_number':'', 'company_invoice_numbers':[]}
   _,body=mod.payment_notice(data)
   self.assertIn('EFO esetén nem szükséges',body)
-  self.assertIn('Céges kiadási számlák sorszámai: Nincs',body)
+  self.assertIn('Céges kiadási számlák sorszámai: Nem szükséges',body)
   row={'id':'1','courier_id':'1','courier_name':'Test','template_key':'invoice_paid','actor':'admin','variables':data}
   claims=iter([[row],[]]); updates=[]
   def rest(method,table,**kw):
@@ -25,6 +25,12 @@ class PaymentNoticeTest(unittest.TestCase):
   sender=Mock(return_value={});mod.deliver_pending(rest,sender,lambda _: {'is_active':True},sender_address=lambda:'system@jitt.hu')
   self.assertEqual(updates[0]['state'],'sent')
   sender.assert_called_once()
+ def test_company_invoice_exemption_requires_reason(self):
+  data={**self.data(), 'company_invoice_numbers':[], 'company_invoice_exempt':True}
+  with self.assertRaises(ValueError):mod.payment_notice(data)
+  _,body=mod.payment_notice({**data,'company_invoice_exemption_reason':'Nem szükséges'})
+  self.assertIn('Céges kiadási számlák sorszámai: Nem szükséges',body)
+  self.assertIn('BE-1',body)
  def test_wrong_sender_never_sends(self):
   row={'id':'1','courier_id':'1','courier_name':'Test','template_key':'invoice_paid','actor':'admin','variables':self.data()};claims=iter([[row],[]]);updates=[]
   def rest(method,table,**kw):

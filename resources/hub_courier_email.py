@@ -11,8 +11,9 @@ def payment_notice(variables):
         raise ValueError('missing_payment_notice')
     invoices = variables.get('company_invoice_numbers')
     efo_exempt = variables.get('efo_invoice_exempt') is True
+    company_exempt = variables.get('company_invoice_exempt') is True and bool(str(variables.get('company_invoice_exemption_reason') or '').strip())
     income, expense, payable = (variables.get(k) for k in ('income_huf','expense_huf','payable_huf'))
-    if not isinstance(invoices,list) or (not invoices and not efo_exempt) or any(not isinstance(n,str) or not n.strip() for n in invoices):
+    if not isinstance(invoices,list) or (not invoices and not (efo_exempt or company_exempt)) or any(not isinstance(n,str) or not n.strip() for n in invoices):
         raise ValueError('missing_invoice_numbers')
     if any(not isinstance(v,int) or isinstance(v,bool) for v in (income,expense,payable)) or income-expense != payable:
         raise ValueError('invalid_payment_amounts')
@@ -25,7 +26,7 @@ def payment_notice(variables):
     body=(f'Szia {name}!\n\nA {month} havi elszámolásod alapján a bevételeid és a kapcsolódó kiadások különbözetét rögzítettük.\n\n'
           f'Bevételek összesen: {money(income)}\nKiadások összesen: {money(expense)}\n\n'
           f'Kifizetés rögzítve: {variables.get("payment_date", "")}\nBevételi számla sorszáma: {variables.get("invoice_number") or "EFO esetén nem szükséges"}\n'
-          'Céges kiadási számlák sorszámai: '+(', '.join(invoices) if invoices else 'Nincs')+'\n\n'
+          'Céges kiadási számlák sorszámai: '+(', '.join(invoices) if invoices else 'Nem szükséges')+'\n\n'
           'Az elszámolás részleteit és a kapcsolódó számlákat a futárfelületen találod. Ha kérdésed van, kérjük, jelezd nekünk.\n\n'
           'Üdvözlettel:\nJust in Time Transport Hungary Kft.')
     return subject, body
