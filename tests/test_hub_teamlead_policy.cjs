@@ -1,0 +1,23 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+test('teamlead is separate and can access operational endpoints without financial APIs',async()=>{
+ const c={URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,Intl,Date,AbortSignal,atob,btoa,console,crypto:require('node:crypto').webcrypto};vm.createContext(c);
+ vm.runInContext(fs.readFileSync('jitt_hub/worker.js','utf8').replace('export default','const worker ='),c);
+ const user=c.publicPwaUser({username:'Teamlead',role:'teamlead'});
+ assert.equal(c.hasSettlementDashboardAccess(user),true);assert.equal(c.isHubSuperCoordinator(user),false);assert.equal(c.isHubTeamLead(user),true);
+ for(const path of ['/api/courier-attendance','/api/courier-reki','/api/schedule-week','/api/schedule-courier-month','/api/schedule-month-brief','/api/schedule-day-draft','/api/hub-vehicle-day','/api/jobs'])assert.equal(c.hubTeamLeadEndpointAllowed(path,'GET'),true,path);
+ for(const path of ['/api/settlement-dashboard','/api/database-search-receipt','/api/courier360-finance-details','/api/hub-finance-workbench','/api/pwa-finance-source','/api/courier360-payment-close'])assert.equal(c.hubTeamLeadEndpointAllowed(path,'GET'),false,path);
+ assert.equal(c.hubTeamLeadEndpointAllowed('/api/database-search','GET'),true);
+ assert.equal(c.hubTeamLeadEndpointAllowed('/api/teamlead-daily','GET'),true);
+ assert.equal(c.hubTeamLeadEndpointAllowed('/api/jobs','POST'),false);
+ assert.equal(c.hubSuperCoordinatorEndpointAllowed('/api/schedule-week','GET'),false);
+ c.currentPwaUser=async()=>user;
+ for(const path of ['/api/settlement-dashboard','/api/courier360-finance-details','/api/hub-finance-workbench'])assert.equal((await c.hubFetch(new Request('https://test.example'+path),{})).status,403);
+ const worker=vm.runInContext('worker',c);
+ c.supabaseFetch=async(_env,_schema,table)=>table==='courier_master'?[{courier_id:3,courier_name:'Teszt',hub_profile_active:true,bank_account_number:'secret',payable_huf:123}]:[{courier_id:3,courier_name:'Teszt',comparison_reason:'Eltérés',payable_huf:123}];
+ c.dailyAbsences=async()=>({rows:[{courier_id:3,courier_name:'Teszt',attendance:[{warehouse:'BUD1',start:'10:00',salary:100}],hub:{BUD1:1},payable_huf:999}]});
+ let daily=await c.hubFetch(new Request('https://test.example/api/teamlead-daily'),{});let operational=await daily.json();
+ assert.equal(daily.status,200);assert.equal(JSON.stringify(operational).includes('secret'),false);assert.equal(JSON.stringify(operational).includes('payable_huf'),false);assert.equal(JSON.stringify(operational).includes('salary'),false);
+ c.hubFetch=async()=>Response.json({courier:{id:'3',name:'Test',bank_account_number:'secret'},finance:{amount:50},operational:{route:{id:'4',tipHuf:42}}});
+ const response=await worker.fetch(new Request('https://test.example/api/courier360'),{},{}),body=await response.json();
+ assert.equal(body.finance,null);assert.equal(body.courier.bank_account_number,undefined);assert.equal(body.operational.route.tipHuf,undefined);
+});

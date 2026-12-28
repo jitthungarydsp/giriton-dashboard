@@ -12,18 +12,21 @@ const sources={
   mp_bookings:['muszakpro','bookings','work_date','id,work_date,warehouse,shift_text,status,timestamp_text,admin_recorder,cancelled_at,cancelled_by','id'],
 };
 
-export async function searchDatabase(url,env,{read,loadRobot,midnight,respond}){
+export async function searchDatabase(url,env,{read,loadRobot,midnight,respond,operationalOnly=false}){
   const source=url.searchParams.get('source'),query=normalize(url.searchParams.get('q')||'').trim(),mode=url.searchParams.get('mode')||'search';
   const from=url.searchParams.get('from'),to=url.searchParams.get('to');
   const warehouse=url.searchParams.get('warehouse')||'',group=url.searchParams.get('group')||'day',metric=url.searchParams.get('metric')||'count';
   const valid=value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'') && new Date(value).toJSON()?.slice(0,10)===value;
+  const operationalSources=['log','bookings','hub','giriton','mp_bookings','routes','BUD1','BUD2'];
+  if(operationalOnly&&(!['all',...operationalSources].includes(source)||metric==='tip_huf'))return respond({error:'Ehhez az adatforráshoz vagy mutatóhoz nincs jogosultság.'},403);
   if ((!Object.hasOwn(sources,source)||source==='excel')&&!['all','BUD1','BUD2'].includes(source))return respond({error:'Ismeretlen adatforrás.'},400);
   if(!['search','stats','export'].includes(mode)||!['','BUD1','BUD2'].includes(warehouse)||!['day','source','courier','warehouse'].includes(group)||!['count','routes_count','stops','orders','tip_huf'].includes(metric))return respond({error:'Érvénytelen keresési vagy statisztikai beállítás.'},400);
   if(!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>31*86400000||query.length>150)
     return respond({error:'Legfeljebb 32 napos dátumtartomány és 150 karakteres keresés adható meg.'},400);
   const end=new Date(Date.parse(to)+86400000).toISOString().slice(0,10);
   const readSource=async id=>{
-    const [schema,table,field,select,order,filter]=sources[id];
+    const [schema,table,field,rawSelect,order,filter]=sources[id];
+    const select=operationalOnly&&id==='routes'?rawSelect.split(',').filter(column=>column!=='tip_huf').join(','):rawSelect;
     const times=field.endsWith('_at');
     const rows=await read(env,schema,table,{...filter,select,and:`(${field}.gte.${times?midnight(from):from},${field}.lt.${times?midnight(end):end})`,order:field+'.desc,'+order.split(',').map(key=>key+'.asc').join(','),limit});
     if(rows.length===limit)throw Error('Túl sok rekord. Válassz rövidebb időszakot.');
@@ -32,7 +35,8 @@ export async function searchDatabase(url,env,{read,loadRobot,midnight,respond}){
         row.route_ids=(Array.isArray(row.affected_items)?row.affected_items:[]).map(item=>item?.routeId||item?.route_id).filter(Boolean).join(', ');
         delete row.affected_items;
       }
-      return {...row,date:row[field],source:id};
+      const clean={...row};if(operationalOnly&&id==='routes')delete clean.tip_huf;
+      return {...clean,date:clean[field],source:id};
     });
   };
   let identitiesPromise;
@@ -54,7 +58,7 @@ export async function searchDatabase(url,env,{read,loadRobot,midnight,respond}){
   if(['BUD1','BUD2'].includes(source)){
     rows=await readRobot(source);
   }else if(source==='all'){
-    const ids=['log','bookings','hub','giriton','mp_events','mp_bookings','atm','routes','complaints','excel','BUD1','BUD2'];
+    const ids=operationalOnly?operationalSources:['log','bookings','hub','giriton','mp_events','mp_bookings','atm','routes','complaints','excel','BUD1','BUD2'];
     const results=await Promise.allSettled(ids.map(id=>['BUD1','BUD2'].includes(id)?readRobot(id):readSource(id)));
     rows=[];for(let i=0;i<results.length;i++){if(results[i].status==='fulfilled')rows.push(...results[i].value);else unavailable.push(ids[i]);}
     if(unavailable.length===ids.length)return respond({error:'A keresési adatforrások most nem érhetők el.',unavailable},502);

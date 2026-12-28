@@ -646,7 +646,7 @@ def can_preview_couriers(user: dict[str, Any]) -> bool:
     username_key = normalize_text(user.get("username"))
     role = str(user.get("role") or "").strip().lower()
     trainer_key = normalize_text(user.get("trainer"))
-    if role in {"coordinator", "supercoordinator"}:
+    if role in {"coordinator", "supercoordinator", "teamlead"}:
         return False
     return (
         role in {"admin", "superadmin"}
@@ -23838,11 +23838,11 @@ async def hub_quality_complaint_action(request: Request):
         remaining = body["expires"] - time.time()
         role = str(body["role"]).strip().lower()
         user = {"username": actor, "role": role}
-        if not isinstance(actor, str) or not actor.strip() or not 0 < remaining <= 60 or not (quality_complaint_manager(user) or role == "supercoordinator"):
+        if not isinstance(actor, str) or not actor.strip() or not 0 < remaining <= 60 or not (quality_complaint_manager(user) or role in {"supercoordinator", "teamlead"}):
             raise HTTPException(status_code=403, detail="Érvénytelen Hub-jogosultság.")
         # This account is used only inside this signed, operation-limited Hub
         # bridge. It does not change the user's PWA session or general role.
-        if role == "supercoordinator":
+        if role in {"supercoordinator", "teamlead"}:
             user = {"username": actor, "role": "admin"}
         if operation == "record":
             prefix, kind, signal_id = identifier.split(":", 2)

@@ -132,7 +132,7 @@ async function readHubSession(request, env) {
 }
 
 function hasSettlementDashboardAccess(user) {
-  return Boolean(user && (user.canViewSettlementDashboard || isHubSuperCoordinator(user)));
+  return Boolean(user && (user.canViewSettlementDashboard || isHubSuperCoordinator(user) || isHubTeamLead(user)));
 }
 
 // A coordinator is granted access only to explicitly reviewed Hub endpoints.
@@ -141,6 +141,8 @@ function hasSettlementDashboardAccess(user) {
 function isHubSuperCoordinator(user) {
   return key(user?.role).toLowerCase() === 'supercoordinator';
 }
+function isHubTeamLead(user) { return key(user?.role).toLowerCase() === 'teamlead'; }
+function isHubOperationalRole(user) { return isHubSuperCoordinator(user)||isHubTeamLead(user); }
 
 function hubSuperCoordinatorEndpointAllowed(path, method) {
   const allowed = {
@@ -151,6 +153,17 @@ function hubSuperCoordinatorEndpointAllowed(path, method) {
     '/api/courier360-document': ['GET'],
     '/api/courier-attendance': ['GET'], '/api/courier360-route-search':['GET'],
     '/api/courier360-courier-routes':['GET'], '/api/courier360-vehicle-search':['GET'],
+  };
+  return Boolean(allowed[path]?.includes(method));
+}
+function hubTeamLeadEndpointAllowed(path, method) {
+  if(hubSuperCoordinatorEndpointAllowed(path,method))return true;
+  const allowed={
+    '/api/schedule-week':['GET'],'/api/schedule-courier-month':['GET'],
+    '/api/schedule-month-brief':['GET'],'/api/schedule-day-draft':['GET'],
+    '/api/schedule-booking-preview':['GET'],'/api/schedule-booking-attempts':['GET'],
+    '/api/schedule-month-brief/hub-refresh':['GET','POST'],'/api/hub-vehicle-day':['GET','POST'],
+    '/api/jobs':['GET'],'/api/database-search':['GET'],'/api/teamlead-daily':['GET'],
   };
   return Boolean(allowed[path]?.includes(method));
 }
@@ -3489,7 +3502,7 @@ async function courier360Document(request,env,user=null) {
   if(!/^[0-9a-f-]{36}$/i.test(id)||!/^\d{1,12}$/.test(courier))return jsonResponse({error:'Érvénytelen dokumentumazonosító.'},400);
   const rows=await supabaseFetch(env,PUBLIC_SCHEMA,'peopleforce_documents',{select:'document_type,file_name,mime_type,file_size,file_content_base64',id:`eq.${id}`,courier_id:`eq.${courier}`,limit:1});
   const row=rows[0];if(!row?.file_content_base64)return jsonResponse({error:'A dokumentum tartalma nem elérhető.'},404);
-  if(isHubSuperCoordinator(user)&&row.document_type!=='complaint_response')return jsonResponse({error:'Ehhez a dokumentumhoz nincs jogosultság.'},403);
+  if(isHubOperationalRole(user)&&row.document_type!=='complaint_response')return jsonResponse({error:'Ehhez a dokumentumhoz nincs jogosultság.'},403);
   if(Number(row.file_size)>20000000||row.file_content_base64.length>28000000)return jsonResponse({error:'A dokumentum túl nagy a megnyitáshoz.'},413);
   const bytes=Uint8Array.from(atob(row.file_content_base64),c=>c.charCodeAt(0));
   const mime=['application/pdf','image/png','image/jpeg','text/plain'].includes(row.mime_type)?row.mime_type:'application/octet-stream';
@@ -5084,15 +5097,20 @@ async function hubFetch(request, env, executionContext) {
       const current = await currentPwaUser(request,env);
       if(isHubSuperCoordinator(current) && !hubSuperCoordinatorEndpointAllowed(url.pathname,request.method))
         return jsonResponse({error:'Ehhez a művelethez nincs jogosultság.'},403);
+      if(isHubTeamLead(current) && !hubTeamLeadEndpointAllowed(url.pathname,request.method))
+        return jsonResponse({error:'Ehhez a művelethez nincs jogosultság.'},403);
     }
 
     if (url.pathname === '/api/jobs') {
       if (!['GET', 'POST'].includes(request.method)) return jsonResponse({ error: 'Csak GET vagy POST kérés támogatott.' }, 405);
       const access = await requireDashboardUser(request, env);
       if (access.error) return access.error;
+      if(isHubTeamLead(access.user)&&url.search)return jsonResponse({error:'A részletes jobnaplóhoz nincs jogosultság.'},403);
       try {
         const { jobsRequest } = await import('./functions/jobs-api.mjs');
-        return await jobsRequest(request, url, env, jsonResponse);
+        const result=await jobsRequest(request, url, env, jsonResponse);
+        if(isHubTeamLead(access.user)&&result.ok){const data=await result.json();return jsonResponse({connected:Boolean(data.connected),readOnly:true,jobs:(data.jobs||[]).filter(job=>['Foglalás','MűszakPro','Futártörzs'].includes(job.group)).map(job=>({...job,unavailable:'Teamlead nézetben a jobok csak megtekinthetők.'}))});}
+        return result;
       } catch {
         return jsonResponse({ error: 'A Jobok felület most nem érhető el.' }, 502);
       }
@@ -5516,6 +5534,23 @@ async function hubFetch(request, env, executionContext) {
       const result=await fetch(target,{method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-profile':PUBLIC_SCHEMA,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(items.length===1?items[0]:items)});
       return result.ok?jsonResponse({ok:true,locked:data.locked,count:couriers.length}):jsonResponse({error:'A folyamat zárolását nem sikerült menteni.'},503);
     }
+    if(url.pathname==='/api/teamlead-daily'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!isHubTeamLead(access.user))return jsonResponse({error:'Teamlead jogosultság szükséges.'},403);
+      const date=budapestDay(new Date()),source={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+      const [roster,shifts,absences]=await Promise.allSettled([
+        supabaseFetch(source,PUBLIC_SCHEMA,'courier_master',{select:'courier_id,courier_name,hub_profile_active',order:'courier_name.asc,courier_id.asc',limit:10000}),
+        supabaseFetch(source,PUBLIC_SCHEMA,'vw_muszakpro_hub_shift_time_mismatch',{select:'courier_id,courier_name,warehouse_code,muszakpro_shift_start_time,hub_booking_shift_start_time,comparison_reason,comparison_status',work_date:'eq.'+date,comparison_status:'neq.PONTOS',order:'muszakpro_shift_start_time.asc,courier_id.asc',limit:10000}),
+        dailyAbsences(source,date),
+      ]);
+      const section=result=>{if(result.status!=='fulfilled')return {error:'Az adatok nem tölthetők be.'};const rows=Array.isArray(result.value)?result.value:result.value?.rows;if(!Array.isArray(rows)||rows.length>=10000)return {error:'Az adatok nem érhetők el teljes egészükben.'};return {rows};};
+      const rosterSafe=section(roster);if(rosterSafe.rows)rosterSafe.rows=rosterSafe.rows.map(row=>({courier_id:row.courier_id,courier_name:row.courier_name,hub_profile_active:row.hub_profile_active}));
+      const shiftsSafe=section(shifts);if(shiftsSafe.rows)shiftsSafe.rows=shiftsSafe.rows.map(row=>({courier_id:row.courier_id,courier_name:row.courier_name,warehouse_code:row.warehouse_code,muszakpro_shift_start_time:row.muszakpro_shift_start_time,hub_booking_shift_start_time:row.hub_booking_shift_start_time,comparison_reason:row.comparison_reason,comparison_status:row.comparison_status}));
+      const safe=section(absences);if(safe.rows)safe.rows=safe.rows.map(row=>({courier_id:row.courier_id,courier_name:row.courier_name,attendance:(row.attendance||[]).map(item=>({warehouse:item.warehouse,start:item.start,shift:item.shift})),hub:Object.fromEntries(['BUD1','BUD2'].filter(code=>Number.isFinite(Number(row.hub?.[code]))).map(code=>[code,Number(row.hub[code])]))}));
+      if(absences.status==='fulfilled'&&absences.value?.note)safe.note=absences.value.note;
+      return jsonResponse({date,generatedAt:new Date().toISOString(),roster:rosterSafe,shifts:shiftsSafe,absences:safe});
+    }
     if (url.pathname === '/api/daily-tasks') {
       if (request.method !== 'GET') return jsonResponse({error: 'Csak olvasási kérés támogatott.'}, 405);
       const access = await requireDashboardUser(request, env);
@@ -5539,7 +5574,7 @@ async function hubFetch(request, env, executionContext) {
       if (request.method !== 'POST') return jsonResponse({error: 'Csak POST kérés támogatott.'}, 405);
       const access = await requireDashboardUser(request, env);
       if (access.error) return access.error;
-      if (!['admin', 'superadmin', 'supercoordinator'].includes(access.user.role.toLowerCase()) ||
+      if (!['admin', 'superadmin', 'supercoordinator', 'teamlead'].includes(access.user.role.toLowerCase()) ||
           request.headers.get('origin') !== url.origin) {
         return jsonResponse({error: 'Reklamációkezelő jogosultság szükséges.'}, 403);
       }
@@ -5550,7 +5585,7 @@ async function hubFetch(request, env, executionContext) {
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);
       if(access.error)return access.error;
-      if(!['admin','superadmin','supercoordinator'].includes(access.user.role.toLowerCase()))return jsonResponse({error:'Reklamációkezelő jogosultság szükséges.'},403);
+      if(!['admin','superadmin','supercoordinator','teamlead'].includes(access.user.role.toLowerCase()))return jsonResponse({error:'Reklamációkezelő jogosultság szükséges.'},403);
       const month=url.searchParams.get('month')||'';
       if(!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(month))return jsonResponse({error:'Érvénytelen hónap.'},400);
       const start=month+'-01';
@@ -5833,11 +5868,11 @@ async function hubFetch(request, env, executionContext) {
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);
       if(access.error)return access.error;
-      if(!['admin','superadmin'].includes(access.user.role.toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      if(!['admin','superadmin'].includes(access.user.role.toLowerCase())&&!(isHubTeamLead(access.user)&&url.pathname==='/api/database-search'))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
       try {
         const {searchDatabase,databaseReceipt}=await import('./database-search-api.mjs');
         const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
-        const dependencies={read:supabaseFetch,loadRobot:loadScheduleSheet,midnight:budapestMidnightUtc,respond:jsonResponse};
+        const dependencies={read:supabaseFetch,loadRobot:loadScheduleSheet,midnight:budapestMidnightUtc,respond:jsonResponse,operationalOnly:isHubTeamLead(access.user)};
         return await (url.pathname.endsWith('-receipt')?databaseReceipt:searchDatabase)(url,sources,dependencies);
       } catch(error) {
         return jsonResponse({error:'Az adatforrás most nem tölthető be. Próbálj rövidebb időszakot, vagy frissíts később.'},502);
@@ -6026,7 +6061,7 @@ async function hubFetch(request, env, executionContext) {
       try{
         if(url.pathname.endsWith('-portrait'))return await courier360Portrait(request,env,access.user);
         if(url.pathname.endsWith('-document'))return await courier360Document(request,env,access.user);
-        const canManageQuality=['admin','superadmin','supercoordinator'].includes(String(access.user.role||'').toLowerCase());
+        const canManageQuality=['admin','superadmin','supercoordinator','teamlead'].includes(String(access.user.role||'').toLowerCase());
         return await courier360Data(request,env,undefined,canManageQuality);
       }
       catch(error){return jsonResponse({error:error instanceof Error?error.message:String(error)},error.status===400?400:500)}
@@ -6084,7 +6119,7 @@ export default {
   async fetch(request,env,ctx){
     let response=await hubFetch(request,env,ctx);
     const path=new URL(request.url).pathname;
-    const scopedUser=path.startsWith('/api/') ? isHubSuperCoordinator(await currentPwaUser(request,env)) : false;
+    const scopedUser=path.startsWith('/api/') ? isHubOperationalRole(await currentPwaUser(request,env)) : false;
     if(request.method==='GET' && response.ok && path.startsWith('/api/courier') && path!=='/api/courier-reki' && path!=='/api/courier360-portrait' && path!=='/api/courier360-document'){
       if(scopedUser){
         const content=await response.json();

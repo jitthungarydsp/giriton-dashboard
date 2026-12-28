@@ -89,6 +89,14 @@ function databaseCell(row,field){
   return databaseValue(field,row[field]);
 }
 function databaseSourceNames(ids){return (ids||[]).map(id=>id==='excel'?'Korábbi reklamációk':databaseSources[id]?.[0]||id).join(', ');}
+function configureDatabaseAccess(teamlead){
+  const form=document.querySelector('#database-form');if(!form)return;
+  const allowed=['all','log','bookings','hub','giriton','mp_bookings','routes','BUD1','BUD2'];
+  form.elements.source.innerHTML=Object.entries(databaseSources).filter(([key])=>!teamlead||allowed.includes(key)).map(([key,[label]])=>`<option value="${key}">${esc(label)}</option>`).join('');
+  const tip=document.querySelector('#database-metric option[value="tip_huf"]');if(tip){tip.hidden=teamlead;tip.disabled=teamlead;if(teamlead&&tip.selected)document.querySelector('#database-metric').value='count';}
+  const categories=document.querySelector('.data-center-categories');if(categories)categories.hidden=teamlead;
+  const hint=document.querySelector('.data-center-search .data-center-hint');if(hint)hint.textContent=teamlead?'Az operatív adatforrásokban kereshetsz. Egyszerre legfeljebb 32 nap választható.':'Az összes bekötött adatforrásban kereshetsz. Egyszerre legfeljebb 32 nap választható.';
+}
 function databaseMode(tab){
   databaseTab=tab;
   document.querySelectorAll('[data-db-tab]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.dbTab===tab)));
