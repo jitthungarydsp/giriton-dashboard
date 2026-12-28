@@ -698,7 +698,7 @@
   <script src="/database-search.js?v=teamlead-1"></script>
   <script src="/teamlead-operational.js?v=1"></script>
   <script src="/route-calculator.js?v=7"></script>
-  <script src="/vehicle-calendar.js?v=planning-3" defer></script>
+  <script src="/vehicle-calendar.js?v=planning-4" defer></script>
   <script src="/jobs.js?v=5" defer></script>
   <script>
     const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],nf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:2}),mf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:0});let data=null,chosen=null;const huf=v=>`${mf.format(Math.round(Number(v||0)))} Ft`,short=v=>{const n=Math.abs(Number(v||0));return n>=1e6?`${(n/1e6).toLocaleString('hu-HU',{maximumFractionDigits:2})} M Ft`:huf(n)},hours=v=>`${nf.format(Number(v||0))} óra`,days=v=>`${nf.format(Number(v||0)/24)} nap`,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c])),monthLabel=c=>new Date(`${c}-01T12:00:00`).toLocaleDateString('hu-HU',{year:'numeric',month:'long'}),metrics=()=>data?.processMetrics||null,stage=k=>metrics()?.[k]||{},mv=k=>Number(metrics()?.[k]||0),tot=()=>data?.totals||{};
@@ -921,7 +921,6 @@
       window.hubTeamLead=String(user?.role||'').toLowerCase()==='teamlead';
       window.hubSuperCoordinator=window.hubTeamLead||String(user?.role||'').toLowerCase()==='supercoordinator';
       document.body.classList.toggle('hub-supercoordinator',window.hubSuperCoordinator);
-      document.querySelector('[data-car-view="planner"]').hidden=window.hubSuperCoordinator&&!window.hubTeamLead;
       $$('.nav button[data-board]').forEach(button=>button.hidden=window.hubSuperCoordinator&&!(window.hubTeamLead?['attendance','reki','schedule','car360','jobs','database','daily','couriers','calculator']:['attendance','reki','car360']).includes(button.dataset.board));
       $$('[data-c360-overview]').forEach(button=>button.hidden=window.hubSuperCoordinator&&!(window.hubTeamLead?['attendance','reki','schedule','car360']:['attendance','reki','car360']).includes(button.dataset.c360Overview));
       showApp();

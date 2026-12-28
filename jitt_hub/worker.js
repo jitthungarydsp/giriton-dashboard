@@ -153,7 +153,7 @@ function hubSuperCoordinatorEndpointAllowed(path, method) {
     '/api/courier360-document': ['GET'],
     '/api/courier-attendance': ['GET'], '/api/courier360-route-search':['GET'],
     '/api/courier360-courier-routes':['GET'], '/api/courier360-vehicle-search':['GET'],
-    '/api/hub-vehicle-day':['GET'],
+    '/api/hub-vehicle-day':['GET','POST'],
   };
   return Boolean(allowed[path]?.includes(method));
 }
