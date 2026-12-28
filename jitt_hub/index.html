@@ -111,7 +111,7 @@
         <p id="car360-hub-status" role="status" aria-live="polite"></p>
         <div id="car360-hub-summary" class="car360-hub-summary"></div>
         <div class="car360-hub-layout"><div class="car360-hub-table-wrap"><div class="car360-table-title"><h3>Futár- és autóbeosztás <span id="car360-row-count"></span></h3><label>Rendezés: <select id="car360-sort"><option value="name">Futár (A–Z)</option><option value="time">Műszak kezdete</option></select></label></div><div class="car360-table-scroll"><table><thead><tr><th>Futár</th><th>Hub-műszak</th><th>Raktár</th><th>Beosztott autó</th><th>Napi túraautó</th><th>Állapot</th></tr></thead><tbody id="car360-hub-rows"></tbody></table></div><div class="car360-pagination"><span id="car360-page-info"></span><div><button type="button" id="car360-prev" aria-label="Előző oldal">‹</button><span id="car360-page-number"></span><button type="button" id="car360-next" aria-label="Következő oldal">›</button></div></div></div><aside id="car360-hub-detail" aria-live="polite"></aside></div>
-        <p class="car360-hub-note">A túraautó a futár adott napi túraadataiból származik; nem minden esetben köthető egy adott műszakhoz.</p>
+        <p class="car360-hub-note">A túraautó a friss élő Hub-jelzésből vagy a napi túrastatisztikából származik; nem minden esetben köthető egy adott műszakhoz. Az élő jelzés önmagában nem igazolja az autó fizikai átvételét.</p>
       </div>
     </section>
     <section class="board" data-view="invoice-templates" hidden>
@@ -548,7 +548,7 @@
   <script src="/status-dialog.js?v=work-start-1-efo"></script>
   <script src="/trends.js"></script>
   <script src="/finance-impact.js"></script>
-  <script src="/courier360.js?v=redesign-1"></script>
+  <script src="/courier360.js?v=live-car-1"></script>
   <script src="/invoice_raw.js?v=review-workbook-removal"></script>
   <script src="/invoice-wizard.js"></script>
   <script defer src="/courier-attendance.js?v=courier-id-search"></script>
@@ -564,7 +564,7 @@
   <script src="/schedule-day-draft.js?v=standby-cards"></script>
   <script src="/schedule-booking.js?v=slot-availability"></script>
   <script src="/database-search.js?v=tax-check-3"></script>
-  <script src="/vehicle-calendar.js?v=hub-car-day-4" defer></script>
+  <script src="/vehicle-calendar.js?v=live-car-1" defer></script>
   <script src="/jobs.js?v=5" defer></script>
   <script>
     const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],nf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:2}),mf=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:0});let data=null,chosen=null;const huf=v=>`${mf.format(Math.round(Number(v||0)))} Ft`,short=v=>{const n=Math.abs(Number(v||0));return n>=1e6?`${(n/1e6).toLocaleString('hu-HU',{maximumFractionDigits:2})} M Ft`:huf(n)},hours=v=>`${nf.format(Number(v||0))} óra`,days=v=>`${nf.format(Number(v||0)/24)} nap`,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c])),monthLabel=c=>new Date(`${c}-01T12:00:00`).toLocaleDateString('hu-HU',{year:'numeric',month:'long'}),metrics=()=>data?.processMetrics||null,stage=k=>metrics()?.[k]||{},mv=k=>Number(metrics()?.[k]||0),tot=()=>data?.totals||{};

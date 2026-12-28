@@ -37,3 +37,29 @@ test('current MűszakPro snapshot replaces old import, including removals and ch
  snapshot={...snapshot,rows_json:[]};result=await hubVehicleDay('2026-12-21',{},read);assert.equal(result.rows[0].plate,'');
  snapshot={headers_json:['invalid'],rows_json:[]};result=await hubVehicleDay('2026-12-21',{},read);assert.equal(result.rows[0].plate,'OLD123');assert.equal(result.boxSource,'import');
 });
+
+test('today uses a fresh live vehicle for the same courier and warehouse, ahead of older route statistics',async()=>{
+ const now=new Date('2026-12-28T07:10:00Z');
+ const shift={id:'a',work_date:'2026-12-28',courier_id:9862,warehouse_code:'BUD1',slot_from:'08:45',active:true};
+ let live=[{courier_id:9862,warehouse_code:'BUD1',vehicle_plate:'NEW-152',fetched_at:'2026-12-28T07:05:22Z'},
+   {courier_id:9862,warehouse_code:'BUD2',vehicle_plate:'BAD-999',fetched_at:'2026-12-28T07:09:00Z'}];
+ const seen=[];const read=async(_env,_schema,table,params)=>{seen.push({table,params});return ({courier_hub_shift_bookings_raw:[shift],courier_hub_route_statistics:[{courier_id:9862,warehouse_code:'BUD1',vehicle_plate:'OLD-123'}],courier_hub_live_monitoring_courier_snapshot_latest:live}[table]||[])};
+ let result=await hubVehicleDay('2026-12-28',{},read,now);
+ assert.deepEqual(result.rows[0].actual,['NEW152']);assert.equal(result.rows[0].actualSource,'live');assert.equal(result.rows[0].actualObservedAt,'2026-12-28T07:05:22Z');
+ assert.match(seen.find(item=>item.table==='courier_hub_live_monitoring_courier_snapshot_latest').params.fetched_at,/^gte\.2026-12-28T06:50/);
+ live=[{...live[0],fetched_at:'2026-12-28T06:49:00Z'}];result=await hubVehicleDay('2026-12-28',{},read,now);assert.deepEqual(result.rows[0].actual,['OLD123']);assert.equal(result.rows[0].actualSource,'route_statistics');
+ seen.length=0;await hubVehicleDay('2026-12-27',{},read,now);assert.equal(seen.some(item=>item.table==='courier_hub_live_monitoring_courier_snapshot_latest'),false);
+});
+
+test('live source failure is explicit while historical route data remains usable',async()=>{
+ const now=new Date('2026-12-28T07:10:00Z');const read=async(_env,_schema,table)=>{
+  if(table==='courier_hub_live_monitoring_courier_snapshot_latest')throw Error('offline');
+  return ({courier_hub_shift_bookings_raw:[{id:'a',work_date:'2026-12-28',courier_id:1,warehouse_code:'BUD1',active:true}],courier_hub_route_statistics:[{courier_id:1,warehouse_code:'BUD1',vehicle_plate:'ABC123'}]}[table]||[]);
+ };
+ const result=await hubVehicleDay('2026-12-28',{},read,now);assert.equal(result.liveAvailable,false);assert.deepEqual(result.rows[0].actual,['ABC123']);assert.equal(result.rows[0].actualSource,'route_statistics');
+});
+test('a fresh observation from the previous Budapest day is not attributed after midnight',async()=>{
+ const now=new Date('2026-12-27T23:05:00Z');
+ const read=async(_env,_schema,table)=>({courier_hub_shift_bookings_raw:[{id:'a',work_date:'2026-12-28',courier_id:1,warehouse_code:'BUD1',active:true}],courier_hub_live_monitoring_courier_snapshot_latest:[{courier_id:1,warehouse_code:'BUD1',vehicle_plate:'OLD123',fetched_at:'2026-12-27T22:55:00Z'}]}[table]||[]);
+ const result=await hubVehicleDay('2026-12-28',{},read,now);assert.deepEqual(result.rows[0].actual,[]);assert.equal(result.rows[0].actualSource,'');
+});
