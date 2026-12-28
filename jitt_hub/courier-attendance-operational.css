@@ -26,7 +26,9 @@
 .attendance-operational-badge[data-state=route]{background:#3d2768;color:#dec6ff}
 .attendance-operational-badge[data-state=upcoming]{background:#1b492e;color:#a6e8bd}
 .attendance-operational-badge[data-state=missing]{background:#54292e;color:#ffb5af}
-.attendance-detail{display:grid;grid-template-columns:220px minmax(0,1fr) auto;gap:22px;margin-top:18px;padding:20px;border:1px solid #72569f;border-left:4px solid #ad78ff;border-radius:12px;background:#151529}
+.attendance-detail{display:grid;grid-template-columns:220px minmax(0,1fr) auto;gap:22px;margin:0;padding:20px;border:1px solid #72569f;border-left:4px solid #ad78ff;border-radius:12px;background:#151529}
+.attendance-board .attendance-table .attendance-inline-detail-row>td{padding:8px 12px 14px}
+.attendance-detail-person p{margin:0;color:#b8aed0;font-size:12px}
 .attendance-detail[hidden]{display:none}.attendance-detail-person{display:grid;align-content:start;gap:9px;border-right:1px solid #39314f;padding-right:15px}.attendance-detail-person small{color:#a7a1c2}.attendance-detail-person button{margin-top:8px}
 .attendance-detail h3{margin:0;color:#f5f2ff}.attendance-detail-close{width:30px;height:30px;font-size:20px}
 .attendance-detail .c360-day-timeline{display:flex;gap:12px;overflow-x:auto;padding:12px 0;list-style:none}

@@ -15,22 +15,25 @@ test('operational overview merges sources, filters, and loads only the selected 
    window.openCourier360=(id)=>window.opened=id;window.calls=[];
    window.api=async url=>{calls.push(url);
     if(url.includes('scope=timeline'))return {date:'2026-12-28',courier:{id:'1'},operational:{routeEvents:[{}]},sources:[]};
-    if(url.includes('courier360-active'))return {couriers:[{courierId:'1',courierName:'Első',status:'Rakodik',warehouse:'BUD2',at:'2026-12-28T11:00:00Z',routeId:'42',queueAt:'2026-12-28T10:00:00Z',source:'Kifli Hub',stale:false},{courierId:'2',courierName:'Második',status:'Túrán',warehouse:'BUD1',at:'2026-12-28T11:00:00Z',source:'Kifli Hub',stale:true}]};
+    if(url.includes('courier360-active'))return {couriers:[{courierId:'1',courierName:'Első',status:'Rakodik',warehouse:'BUD2',at:'2026-12-28T11:00:00Z',routeId:'42',queueAt:'2026-12-28T10:00:00Z',source:'Kifli Hub',stale:false,loadingDetails:{ramp:'3',items:[{label:'Láda',value:'4'}]}},{courierId:'2',courierName:'Második',status:'Túrán',warehouse:'BUD1',at:'2026-12-28T11:00:00Z',source:'Kifli Hub',stale:true},{courierId:'3',courierName:'Harmadik',status:'Túrára vár',warehouse:'BUD1',at:'2026-12-28T11:00:00Z',source:'Kifli Hub',stale:false}]};
     return {date:'2026-12-28',attendanceFresh:true,syncedAt:'2026-12-28T11:00:00Z',couriers:[{courierId:'1',courierName:'Első',status:'arrived',checkin:'09:10',shifts:[{start:'09:30',warehouse:'BUD2'}]}]};
    };
   });
   await page.addScriptTag({content:fs.readFileSync('jitt_hub/courier-attendance.js','utf8')});
   await page.evaluate(()=>openAttendance());
   await page.getByText('Rakodik',{exact:true}).first().waitFor();
-  assert.equal(await page.locator('#attendance-rows tr').count(),2);
+  assert.equal(await page.locator('#attendance-rows tr').count(),3);
   assert.match(await page.locator('#attendance-rows').innerText(),/09:10/);
   assert.match(await page.locator('#attendance-rows').innerText(),/Nincs friss adat/);
   assert.equal(await page.evaluate(()=>calls.filter(x=>x.includes('scope=timeline')).length),0);
   await page.locator('.attendance-state-filters [data-attendance-filter=loading]').click();assert.equal(await page.locator('#attendance-rows tr').count(),1);
   await page.locator('[data-attendance-expand="1"]').click();await page.getByText('Idővonal: 1').waitFor();
+  assert.equal(await page.locator('[data-attendance-expand="1"]').evaluate(e=>e.closest('tr').nextElementSibling.className),'attendance-inline-detail-row');
+  assert.match(await page.locator('#attendance-detail').innerText(),/Rámpa: 3/);assert.match(await page.locator('#attendance-detail').innerText(),/Láda: 4/);
   assert.equal(await page.evaluate(()=>calls.filter(x=>x.includes('scope=timeline')).length),1);
   await page.locator('[data-attendance-courier="1"]').click();assert.equal(await page.evaluate(()=>window.opened),'1');
   await page.locator('[data-attendance-close]').click();assert.equal(await page.locator('#attendance-detail').isVisible(),false);
+  await page.locator('.attendance-state-filters [data-attendance-filter=queue]').click();assert.match(await page.locator('#attendance-rows').innerText(),/Harmadik/);assert.match(await page.locator('#attendance-rows').innerText(),/Túrára vár/);
   await page.evaluate(()=>closeAttendance());
  }finally{await browser.close()}
 });

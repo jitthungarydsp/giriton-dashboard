@@ -3226,6 +3226,23 @@ function courier360MonitorStatus(state, shiftState, routeActive, working) {
   return '';
 }
 
+function courier360LoadingDetails(entry) {
+  const objects=[entry,entry?.loading,entry?.loadingDetails,entry?.loadingInfo].filter(value=>value&&typeof value==='object'&&!Array.isArray(value));
+  const scalar=value=>typeof value==='number'&&Number.isFinite(value)?String(value):typeof value==='string'?value.trim().slice(0,100):'';
+  const first=(names)=>{for(const object of objects)for(const name of names){const value=object[name];const result=scalar(value)||scalar(value?.name)||scalar(value?.number);if(result)return result;}return '';};
+  const ramp=first(['ramp','rampNumber','rampName','rampId','loadingRamp','loadingRampNumber','loadingDock','dockNumber']);
+  const items=[];
+  for(const [label,names] of [['Ládák',['crates','crateCount','numberOfCrates']],['Dobozok',['boxes','boxCount','numberOfBoxes']],['Zsákok',['bags','bagCount','numberOfBags']],['Hűtött',['chilled','chilledCount','chilledBoxes']],['Fagyasztott',['frozen','frozenCount','frozenBoxes']],['Száraz',['ambient','ambientCount','ambientBoxes']]]){
+    const value=first(names);if(value)items.push({label,value});
+  }
+  for(const object of objects){
+    const list=object.loadingItems||object.packingItems;
+    if(!Array.isArray(list))continue;
+    for(const item of list.slice(0,30)){if(!item||typeof item!=='object')continue;const label=scalar(item.name)||scalar(item.label)||scalar(item.type);const value=scalar(item.quantity)||scalar(item.count);if(label&&value)items.push({label,value});}
+  }
+  return ramp||items.length?{ramp:ramp||null,items}:null;
+}
+
 async function courier360ActiveCouriers(env, now = new Date(), includeAll = false) {
   const date = budapestDay(now);
   const recent = includeAll ? budapestMidnightUtc(date) : new Date(+now - 20 * 60000).toISOString();
@@ -3285,11 +3302,17 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
       }
     } catch { attendanceUnavailable = true; }
   }
-  const departureLoading=new Map();
+  const departureLoading=new Map(),departureWaiting=new Map(),departureDetails=new Map();
   for(const snapshot of departures){if(snapshot.status_code!==200||!courier360Fresh(snapshot.fetched_at,now))continue;
     const payload=courier360Json(snapshot.response_json),routes=Array.isArray(payload.routes)?payload.routes:[];
     for(const entry of routes){const id=key(entry.courierId||entry.courier_id||entry.driverId),state=key(entry.departureStatus||entry.status).toUpperCase();
+      if(/^\d{1,12}$/.test(id))departureDetails.set(id,{snapshot,entry});
       if(/^\d{1,12}$/.test(id)&&state==='LOADING'){departureLoading.set(id,snapshot);const item=record(id);if(!item.signals.length)item.signals.push({courier_id:id,courier_name:entry.courierName||entry.name,warehouse_code:snapshot.warehouse_code,status:'LOADING',fetched_at:snapshot.fetched_at});}
+    }
+    for(const entry of Array.isArray(payload.couriersWithoutRoute)?payload.couriersWithoutRoute:[]){
+      const id=key(entry.courierId||entry.courier_id);if(!/^\d{1,12}$/.test(id))continue;
+      departureWaiting.set(id,snapshot);const item=record(id);
+      if(!item.signals.length)item.signals.push({courier_id:id,courier_name:entry.courierName||entry.name,warehouse_code:snapshot.warehouse_code,status:'WAITING_FOR_ROUTE',fetched_at:snapshot.fetched_at});
     }
   }
   const couriers = [];
@@ -3311,19 +3334,23 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
     const {working} = courier360Working({state,routeActive,fresh:Boolean(signal),attended,attendanceFresh});
     const departureState=key(signal?.departure_status||info.departureStatus).toUpperCase();
     const loadingSnapshot=departureLoading.get(id),dashboardLoading=loadingSnapshot&&(!signal||Date.parse(loadingSnapshot.fetched_at)>=Date.parse(signal.fetched_at));
+    const waitingSnapshot=departureWaiting.get(id),dashboardWaiting=waitingSnapshot&&(!signal||Date.parse(waitingSnapshot.fetched_at)>=Date.parse(signal.fetched_at)||(['IDLE','WAITING_FOR_ROUTE',''].includes(state)&&!routeActive));
     const effectiveStatus=departureState==='LOADING'||dashboardLoading?'LOADING':state;
-    const status = courier360MonitorStatus(effectiveStatus,shiftState,routeActive,working);
-    if ((!includeAll && working !== true && status !== 'Rakodik') || (!status && !signal)) continue;
+    const status = dashboardWaiting?'Túrára vár':courier360MonitorStatus(effectiveStatus,shiftState,routeActive,working);
+    if ((!includeAll && working !== true && status !== 'Rakodik' && status !== 'Túrára vár') || (!status && !signal)) continue;
     const name = sources.signals[0]?.courier_name || sources.attendance[0]?.courier_name;
+    const loadingRecord=departureDetails.get(id),loadingRouteId=key(loadingRecord?.entry?.routeId||loadingRecord?.entry?.cargoRouteId||loadingRecord?.entry?.routeExternalId);
+    const matchingLoading=loadingRecord&&(!signal||Date.parse(loadingRecord.snapshot.fetched_at)>=Date.parse(signal.fetched_at)||(routeId&&loadingRouteId===routeId));
     const optionalNumber = value => value == null || value === '' ? null : metricNumber(value);
     couriers.push({courierId:id,courierName:signal?.courier_name || name || 'Futár',status:status || 'Nincs aktív jelzés',
-      working:working === true||status==='Rakodik'||status==='Sorban vár',routeActive:status==='Rakodik'?false:routeActive,routeId:routeId || null,warehouse:signal?.warehouse_code||null,
+      working:working === true||status==='Rakodik'||status==='Sorban vár'||status==='Túrára vár',routeActive:['Rakodik','Túrára vár'].includes(status)?false:routeActive,routeId:dashboardWaiting?null:routeId || null,warehouse:(dashboardWaiting?waitingSnapshot.warehouse_code:dashboardLoading?loadingSnapshot.warehouse_code:signal?.warehouse_code)||null,
+      loadingDetails:!dashboardWaiting&&matchingLoading?courier360LoadingDetails(loadingRecord.entry):null,
       queueAt:info.queuedAt||info.availableForShiftSince||null,
-      stale:!(signal ? fresh : attendanceFresh),
+      stale:dashboardWaiting||dashboardLoading?false:!(signal ? fresh : attendanceFresh),
       delayMinutes:optionalNumber(signal?.delay_minutes ?? info.delayMinutes),
       completedStops:optionalNumber(info.deliveriesCompleted),totalStops:optionalNumber(info.stopsTotal),
-      at:dashboardLoading?loadingSnapshot.fetched_at:signal?.fetched_at || attended?.updated_at || null,
-      source:dashboardLoading?'Kifli Hub · indulási tábla':signal?.direct ? 'Kifli Hub · közvetlen' : signal ? 'Kifli Hub · mentett pillanatkép' : 'Giriton'});
+      at:dashboardWaiting?waitingSnapshot.fetched_at:dashboardLoading?loadingSnapshot.fetched_at:signal?.fetched_at || attended?.updated_at || null,
+      source:dashboardWaiting||dashboardLoading?'Kifli Hub · indulási tábla':signal?.direct ? 'Kifli Hub · közvetlen' : signal ? 'Kifli Hub · mentett pillanatkép' : 'Giriton'});
   }
   couriers.sort((a, b) => Number(b.status === 'Túrán') - Number(a.status === 'Túrán') ||
     a.courierName.localeCompare(b.courierName, 'hu') || a.courierId.localeCompare(b.courierId));
