@@ -6,6 +6,15 @@
   const packing=row=>loadDetails(row)?.items?.length?loadDetails(row).items.map(item=>item.label+': '+item.value).join(' · '):'Nincs adat';
   function button(row,compact=false,arriving=false,waitingSignal=false){
     const live=row.live,id=String(row.courierId),label=waitingSignal&&!['Sorban vár','Túrára vár'].includes(live.status)?'Túrára vár · eltérő jelzés':!live.stale&&live.status==='Rakodik'?'Rakodik':live.departureAssignment?(!live.stale&&live.routeActive?'Túra kiosztva · eltérő jelzés':'Túra kiosztva'):live.status;
+    if(!compact){
+      const details=loadDetails(row),plate=live.departureAssignment?.vehiclePlate||live.vehiclePlate||'Nincs adat',ramp=details?.ramp||'Nem ismert';
+      const items=(details?.items||[]).map(item=>'<span>'+esc(item.label)+': '+esc(item.value)+'</span>').join('');
+      const numbers=[...(details?.counts||[]),...(details?.times||[])].map(item=>'<span>'+esc(item.label)+': '+esc(item.value)+'</span>').join('');
+      return '<button type="button" class="warehouse-courier warehouse-scene-vehicle '+(arriving?'arriving':'')+'" data-warehouse-courier="'+esc(id)+'" aria-pressed="'+(selected===id)+'" aria-label="'+esc(row.courierName||'Futár')+' · '+esc(label)+' · részletek">'+
+        '<img src="/warehouse-van.png" alt="" class="warehouse-scene-van">'+
+        '<span class="warehouse-vehicle-tooltip" role="tooltip"><strong>'+esc(row.courierName||'Futár')+'</strong><span>Állapot: '+esc(label)+'</span><span>Rendszám: '+esc(plate)+'</span><span>Rámpaszakasz: '+esc(ramp)+'</span>'+
+        (items||'<span>Rakodnivaló: Nincs adat</span>')+numbers+'<small>Kattints a részletes adatokhoz</small></span></button>';
+    }
     return '<button type="button" class="warehouse-courier '+(compact?'compact ':'')+(arriving?'arriving':'')+'" data-warehouse-courier="'+esc(id)+'" aria-pressed="'+(selected===id)+'">'+van+'<span><strong>'+esc(row.courierName||'Futár')+'</strong><small>'+esc(compact?(live.departureAssignment?.vehiclePlate||live.vehiclePlate||'Rendszám nem ismert'):packing(row))+'</small></span><b data-state="'+(!live.stale&&live.status==='Rakodik'?'loading':'waiting')+'">'+esc(label)+'</b></button>';
   }
   window.renderWarehouseMap=function(){

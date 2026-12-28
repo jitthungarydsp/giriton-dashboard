@@ -15,17 +15,23 @@
 .warehouse-ramp-scene{position:relative;min-height:clamp(320px,34vw,510px);overflow:hidden;border:1px solid #4d436b;border-radius:12px;background:#181b36 url('/warehouse-ramp-background.png') center 40% / cover no-repeat}
 .warehouse-ramp-brand{position:absolute;top:17%;left:50%;transform:translateX(-50%);padding:7px 20px;border:1px solid #7355a7;border-radius:9px;background:#15102ce8;font-size:clamp(13px,1.3vw,20px);font-weight:800;white-space:nowrap}
 .warehouse-docks{position:absolute;top:31%;left:24%;right:12%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
-.warehouse-dock{min-width:0;display:grid;align-content:start;justify-items:center;gap:5px;text-align:center}
+.warehouse-dock{position:relative;min-width:0;display:grid;align-content:start;justify-items:center;gap:5px;text-align:center}
+.warehouse-dock:hover,.warehouse-dock:focus-within{z-index:5}
 .warehouse-dock-title{padding:4px 8px;border:1px solid #7660a1;border-radius:5px;background:#211a3de8;font-size:12px;white-space:nowrap}
 .warehouse-dock-title.warehouse-dock-unknown{max-width:100%;border-color:#d6ad66;color:#ffe0a2;white-space:normal}
 .warehouse-dock-empty{margin-top:11px;padding:4px;border-radius:5px;background:#12142cd9;color:#c6c2d4;font-size:10px}
-.warehouse-dock-couriers{max-height:210px;max-width:100%;overflow:auto}
-.warehouse-dock-couriers .warehouse-courier{display:grid;justify-items:center;gap:2px;padding:4px;background:#211a3deb}
+.warehouse-dock-couriers{max-width:100%;overflow:visible}
+.warehouse-dock-couriers .warehouse-scene-vehicle{position:relative;display:block;width:clamp(115px,12vw,200px);max-width:100%;padding:0;border:0;border-radius:0;background:transparent;overflow:visible}
+.warehouse-dock-couriers .warehouse-scene-vehicle:hover,.warehouse-dock-couriers .warehouse-scene-vehicle[aria-pressed=true]{border:0;background:transparent;box-shadow:none}
+.warehouse-scene-vehicle .warehouse-scene-van{display:block;width:100%;height:auto;filter:drop-shadow(0 8px 7px #000a);transition:transform .18s ease,filter .18s ease}
+.warehouse-scene-vehicle:hover .warehouse-scene-van,.warehouse-scene-vehicle:focus-visible .warehouse-scene-van{transform:scale(1.05);filter:drop-shadow(0 0 9px #b395ff)}
+.warehouse-scene-vehicle:focus-visible{outline:2px solid #d5bdff;outline-offset:3px}
+.warehouse-scene-vehicle .warehouse-vehicle-tooltip{position:absolute;z-index:10;top:82%;left:50%;display:grid;gap:5px;width:min(270px,75vw);max-height:240px;padding:13px;border:1px solid #9074bb;border-radius:10px;background:#17142df5;color:#f8f5ff;text-align:left;box-shadow:0 12px 30px #000a;opacity:0;visibility:hidden;transform:translate(-50%,5px);pointer-events:none;transition:opacity .15s,transform .15s,visibility .15s;overflow:auto}
+.warehouse-scene-vehicle:hover .warehouse-vehicle-tooltip,.warehouse-scene-vehicle:focus-visible .warehouse-vehicle-tooltip{opacity:1;visibility:visible;transform:translate(-50%,0);pointer-events:auto}
+.warehouse-scene-vehicle .warehouse-vehicle-tooltip strong{font-size:14px}.warehouse-scene-vehicle .warehouse-vehicle-tooltip span{display:block;color:#ded6ef;font-size:11px;line-height:1.35}.warehouse-scene-vehicle .warehouse-vehicle-tooltip small{display:block;color:#c1a8e8;font-size:10px}
 .warehouse-dock-couriers .warehouse-courier.arriving{animation:warehouse-arrival .45s ease-out}
 @keyframes warehouse-arrival{from{transform:translateY(25px);opacity:0}to{transform:translateY(0);opacity:1}}
 @media(prefers-reduced-motion:reduce){.warehouse-dock-couriers .warehouse-courier{animation:none}}
-.warehouse-dock-couriers .warehouse-van{width:clamp(65px,8vw,130px)}
-.warehouse-dock-couriers .warehouse-courier span small{display:block;font-size:10px}
 .warehouse-ramp-scene-note{position:absolute;bottom:8px;left:12px;right:12px;margin:0;padding:5px;border-radius:5px;background:#10132abd;color:#d1cee1;font-size:11px}
 .warehouse-ramp-lists{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 .warehouse-ramp-lists>section,.warehouse-extra-docks,#warehouse-courier-detail{min-width:0;padding:15px;border:1px solid #4b3b6b;border-radius:12px;background:#17172e}
