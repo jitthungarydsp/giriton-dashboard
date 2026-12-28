@@ -64,6 +64,23 @@
 .payment-primary{border:0;border-radius:9px;background:#465fce;color:#fff;font:inherit;font-size:13px;font-weight:700;padding:11px 16px;cursor:pointer}
 .payment-primary:hover{background:#374eb4}
 .payment-primary:disabled{opacity:.5;cursor:not-allowed}
+.status-dialog:has(.payment-view){background:#101229;color:#f4f0ff;border:1px solid #7952bd;box-shadow:0 24px 80px #040413ad}
+.status-dialog:has(.payment-view)::backdrop{background:#070716c9}
+.status-dialog:has(.payment-view) .status-dialog-header{background:#171632;border-color:#494067;color:#f7f3ff}
+.status-dialog:has(.payment-view) .status-dialog-header p{color:#b4aaca}
+.status-dialog:has(.payment-view) .status-dialog-close{background:#242043;border-color:#66568c;color:#fff}
+.payment-view{color:#f0ebfb}
+.payment-view .payment-bank,.payment-view .payment-invoice,.payment-view .payment-record-form,.payment-view .payment-reopen-form{background:#1b1938;border-color:#514675;color:#f5f0ff}
+.payment-view .payment-meta,.payment-view .payment-muted,.payment-view .payment-values dt,.payment-view .payment-bank-grid dt{color:#b7adc9}
+.payment-view .payment-steps{color:#aba1c3}.payment-view .payment-steps .is-done{color:#9fe0b0}
+.payment-view .payment-document,.payment-view .payment-copy{color:#c3a0ff}
+.payment-view .payment-file,.payment-view .payment-match,.payment-view .payment-transfer-total,.payment-view .payment-footer{border-color:#4a4165}
+.payment-view .payment-ready{color:#a7e9bc}.payment-view .payment-match{color:#f5ca7a}.payment-view .payment-match.match,.payment-view .payment-match.not_required{color:#a7e9bc}.payment-view .payment-match.mismatch{color:#ff9eaa}
+.payment-view .payment-primary{background:linear-gradient(115deg,#7040c9,#8e50e8);color:#fff}.payment-view .payment-primary:hover{background:#7542cf}
+.payment-view .c360-button{background:#282142;border:1px solid #765ba5;color:#f4edff}
+.payment-view input:not([type=checkbox]),.payment-view textarea,.payment-view select{background:#13152d;color:#fff;border:1px solid #6c5a91;border-radius:7px;padding:10px;font:inherit}
+.payment-view .payment-record-form label{margin:14px 0 7px}.payment-view .payment-record-form input[name=companyInvoiceReason]{display:block;width:min(100%,520px);box-sizing:border-box;margin-top:8px}
+.payment-workflow-return{margin:18px 0;padding:20px;background:#1b1938;border:1px solid #514675;border-radius:13px}.payment-return-form{display:grid;grid-template-columns:minmax(200px,1fr) minmax(240px,2fr) auto;gap:12px;align-items:end}.payment-return-form label{display:grid;gap:7px;font-size:13px}.payment-return-form textarea{resize:vertical;min-height:44px}.payment-return-form p{grid-column:1/-1}.payment-return-form .payment-save-message:empty{display:none}@media(max-width:700px){.payment-return-form{grid-template-columns:1fr}}
 .payment-record-form{background:#fff;border:1px solid #dce3ed;border-radius:12px;padding:20px;margin-top:18px}
 .payment-record-form label{display:block;font-size:13px;margin:16px 0 6px}
 .payment-record-form textarea{box-sizing:border-box;display:block;width:100%;padding:10px;border:1px solid #c9d3e3;border-radius:8px;font:inherit;resize:vertical;min-height:90px}

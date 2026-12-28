@@ -3135,6 +3135,21 @@ async function courier360ReopenPayment(request,env,user) {
   catch(error){return jsonResponse({error:String(error?.message||'A visszanyitás nem sikerült.')},409)}
 }
 
+async function courier360ReturnWorkflow(request,env,user) {
+  if(request.headers.get('origin')!==new URL(request.url).origin)return jsonResponse({error:'Érvénytelen kérésforrás.'},403);
+  if(!request.headers.get('content-type')?.includes('application/json'))return jsonResponse({error:'JSON kérés szükséges.'},415);
+  const body=await request.json().catch(()=>null),courier=key(body?.courierId),month=key(body?.month),target=key(body?.target),note=key(body?.note),snapshot=key(body?.snapshotId);
+  if(!/^\d{1,12}$/.test(courier)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!/^[0-9a-f-]{36}$/i.test(snapshot)||!['settlement','tig','invoice_submit','invoice_check','invoice_payment'].includes(target)||!note||note.length>1000)return jsonResponse({error:'Adj meg érvényes futárt, hónapot, státuszt és indoklást.'},422);
+  const url=new URL('/api/courier360',request.url);url.searchParams.set('courier',courier);url.searchParams.set('month',month);url.searchParams.set('date',budapestDay(new Date()));
+  const response=await courier360Data(new Request(url),env),data=await response.json();
+  if(!response.ok)return jsonResponse(data,response.status);
+  if(data.payment?.closed)return jsonResponse({error:'Előbb külön nyisd vissza a lezárt kifizetést.'},409);
+  if(data.payment?.snapshotId!==snapshot)return jsonResponse({error:'Az elszámolás megváltozott. Frissítsd az ablakot.'},409);
+  if(data.payment?.efo&&['invoice_submit','invoice_check'].includes(target))return jsonResponse({error:'EFO esetén a számlázási lépések nem alkalmazhatók.'},409);
+  try {const result=await hubFinanceRpc(env,'hub_return_monthly_workflow',{p_courier:courier,p_period:month+'-01',p_snapshot:snapshot,p_target:target,p_reason:note,p_actor:String(user.username||'Hub').slice(0,100)});return result?.ok?jsonResponse({ok:true}):jsonResponse({error:'A visszaállítás nem igazolható.'},409)}
+  catch(error){const message=String(error?.message||'');const safe=['Az elszámolás megváltozott. Frissítsd az ablakot.','Előbb külön nyisd vissza a lezárt kifizetést.','Előbb publikáld vagy vesd el a munkapéldányt.','A korábbi folyamatlépések nem teljesek; válassz korábbi státuszt.'];return jsonResponse({error:safe.includes(message)?message:'A visszaállítás nem sikerült. Ellenőrizd az adatbázis-frissítést és próbáld újra.'},409)}
+}
+
 function normalizePaymentBankAccount(value) {
   const text=String(value??'').trim(),digits=text.replace(/[\s-]/g,'');
   if(!/^[0-9\s-]{8,40}$/.test(text)||![16,24,32].includes(digits.length))return null;
@@ -5091,10 +5106,10 @@ async function hubFetch(request, env, executionContext) {
       catch{return jsonResponse({error:'A fizetési előleg adatai most nem érhetők el.'},502);}
     }
 
-    if (['/api/courier360-payment-close','/api/courier360-payment-reopen','/api/courier360-bank-account','/api/courier360-complaint'].includes(url.pathname)) {
+    if (['/api/courier360-payment-close','/api/courier360-payment-reopen','/api/courier360-workflow-return','/api/courier360-bank-account','/api/courier360-complaint'].includes(url.pathname)) {
       if(request.method!=='POST')return jsonResponse({error:'Use POST.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
-      try{return url.pathname.endsWith('payment-reopen')?await courier360ReopenPayment(request,env,access.user):url.pathname.endsWith('complaint')?await courier360ComplaintAction(request,env,access.user,executionContext):url.pathname.endsWith('bank-account')?await courier360SaveBankAccount(request,env,access.user):await courier360ClosePayment(request,env,access.user)}
+      try{return url.pathname.endsWith('workflow-return')?await courier360ReturnWorkflow(request,env,access.user):url.pathname.endsWith('payment-reopen')?await courier360ReopenPayment(request,env,access.user):url.pathname.endsWith('complaint')?await courier360ComplaintAction(request,env,access.user,executionContext):url.pathname.endsWith('bank-account')?await courier360SaveBankAccount(request,env,access.user):await courier360ClosePayment(request,env,access.user)}
       catch{return jsonResponse({error:'A művelet nem menthető. Frissítsd az adatokat és ellenőrizd a források elérhetőségét.'},500)}
     }
 
