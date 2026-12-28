@@ -5,129 +5,113 @@ const attendanceWarehouse = $('#attendance-warehouse');
 const attendanceRows = $('#attendance-rows');
 const attendanceRefresh = $('#attendance-refresh');
 const attendanceStatus = $('#attendance-status');
+const attendanceDetail = $('#attendance-detail');
 const attendanceClock = new Intl.DateTimeFormat('hu-HU',{timeZone:'Europe/Budapest',hour:'2-digit',minute:'2-digit'});
-const attendanceFilters = {
-  all:'Összes futár', arrived:'Belépett', upcoming:'Várható', missing:'Nincs belépés',
-};
-const attendanceLabels = {
-  arrived:'Belépett a Giritonba', upcoming:'Várható', due:'30 percen belül kezd · nincs belépés',
-  overdue:'Elkezdődött a műszak · nincs belépés', unknown:'Jelenlét nem ellenőrizhető',
-};
-let attendanceData = null;
-let attendanceRequest = null;
-let attendanceTimer = null;
-let attendanceFilter = 'all';
+const attendanceFilters = {all:'Összes',arrived:'Belépett',queue:'Sorban vár',loading:'Rakodik',route:'Túrán',upcoming:'Várható',missing:'Nincs belépés',unknown:'Nincs friss adat'};
+let attendanceData=null, attendanceLive=null, attendanceRequest=null, attendanceTimer=null, attendanceFilter='all', attendanceSelected='', attendanceDetailRequest=0;
 
-function renderAttendance() {
+function attendanceMerged() {
+  const rows=new Map((attendanceData?.couriers||[]).map(row=>[String(row.courierId||'name:'+row.courierName),{...row,live:null}]));
+  for(const live of attendanceLive?.couriers||[]){
+    const id=String(live.courierId||'');if(!id)continue;
+    if(rows.has(id)) rows.get(id).live=live;
+    else rows.set(id,{courierId:id,courierName:live.courierName,shifts:[],checkin:'',status:'unknown',live});
+  }
+  return [...rows.values()];
+}
+function attendanceState(row) {
+  const live=row.live;
+  if(live&&!live.stale){
+    if(live.status==='Rakodik')return ['loading','Rakodik'];
+    if(live.status==='Sorban vár')return ['queue','Sorban vár'];
+    if(live.status==='Túrán'||live.routeActive)return ['route','Túrán'];
+    if(live.status&&live.status!=='Nincs aktív jelzés')return ['other',live.status];
+  }
+  if(row.status==='upcoming')return ['upcoming','Várható'];
+  if(row.status==='due'||row.status==='overdue')return ['missing','Nincs belépés'];
+  return ['unknown','Nincs friss adat'];
+}
+function attendanceMatch(row,filter){
+  if(filter==='all')return true;
+  if(filter==='arrived')return Boolean(row.checkin);
+  return attendanceState(row)[0]===filter;
+}
+function attendanceFiltered() {
   const hubId=c360HubId(attendanceSearch.value);
-  const query = (c360AdjustmentQuery(attendanceSearch.value)||c360DatedCourierQuery(attendanceSearch.value)) ? '' : c360SearchText(attendanceSearch.value).replace(/^#/,'');
-  const liveFilter = c360ActiveQuery(query);
-  const liveIds = liveFilter ? new Set(c360SearchState(attendanceSearch.form).liveRows.map(row=>String(row.courierId))) : null;
-  const warehouse = attendanceWarehouse.value;
-  const couriers = (attendanceData?.couriers || []).filter(row =>
-    (!warehouse || row.shifts.some(shift=>shift.warehouse===warehouse)) &&
-    (liveIds ? liveIds.has(String(row.courierId)) :
-      hubId ? String(row.courierId)===hubId :
-        c360SearchText([row.courierName,row.courierId,...row.shifts.map(shift=>shift.start)].join(' ')).includes(query)));
-  const group = row=>['due','overdue'].includes(row.status)?'missing':row.status;
-  for (const button of attendanceBoard.querySelectorAll('[data-attendance-filter]')) {
-    const filter = button.dataset.attendanceFilter;
-    const count = filter === 'all' ? couriers.length : couriers.filter(row=>group(row)===filter).length;
+  const query=(c360AdjustmentQuery(attendanceSearch.value)||c360DatedCourierQuery(attendanceSearch.value))?'':c360SearchText(attendanceSearch.value).replace(/^#/,'');
+  const liveFilter=c360ActiveQuery(query);
+  const liveIds=liveFilter?new Set(c360SearchState(attendanceSearch.form).liveRows.map(row=>String(row.courierId))):null;
+  const warehouse=attendanceWarehouse.value;
+  return attendanceMerged().filter(row=>(!warehouse||row.shifts.some(s=>s.warehouse===warehouse)||row.live?.warehouse===warehouse)&&
+    (liveIds?liveIds.has(String(row.courierId)):hubId?String(row.courierId)===hubId:
+      c360SearchText([row.courierName,row.courierId,...row.shifts.map(s=>s.start)].join(' ')).includes(query)));
+}
+function renderAttendance() {
+  const couriers=attendanceFiltered();
+  for(const button of attendanceBoard.querySelectorAll('[data-attendance-filter]')){
+    const filter=button.dataset.attendanceFilter,count=couriers.filter(row=>attendanceMatch(row,filter)).length;
     button.setAttribute('aria-pressed',String(filter===attendanceFilter));
-    button.textContent = attendanceFilters[filter] + (attendanceData ? ' · '+count : '');
+    const strong=button.querySelector('strong');
+    if(strong)strong.textContent=attendanceData?String(count):'—';
+    else button.textContent=attendanceFilters[filter]+(attendanceData?' ('+count+')':'');
   }
-  if (!attendanceData) {
-    attendanceRows.innerHTML='';
-    return;
-  }
-  const rows = couriers.filter(row=>attendanceFilter==='all'||group(row)===attendanceFilter);
-  attendanceRows.innerHTML = rows.map(row=>{
-    const name = esc(row.courierName || ('Futár #'+row.courierId));
-    const profile = row.courierId
-      ? '<button type="button" class="attendance-profile" data-attendance-courier="'+esc(row.courierId)+'">'+name+'</button>'
-      : '<strong>'+name+'</strong>';
-    const starts = row.shifts.map(shift=>esc(shift.start)+(shift.warehouse?' · '+esc(shift.warehouse):'')).join('<br>');
-    return '<tr data-attendance-status="'+esc(row.status)+'"><td>'+profile+
-      (row.courierId?'<small>#'+esc(row.courierId)+'</small>':'')+
-      '</td><td>'+ (starts || '—') +'</td><td><span class="attendance-state">'+esc(attendanceLabels[row.status])+
-      '</span></td><td>'+esc(row.checkin || '—')+'</td><td>'+esc(row.checkout || '—')+'</td></tr>';
-  }).join('') || '<tr><td colspan="5" class="attendance-empty">Nincs futár ebben a nézetben.</td></tr>';
+  if(!attendanceData){attendanceRows.innerHTML='';return;}
+  const rows=couriers.filter(row=>attendanceMatch(row,attendanceFilter));
+  attendanceRows.innerHTML=rows.map(row=>{
+    const id=String(row.courierId||''),live=row.live,[state,label]=attendanceState(row);
+    const warehouses=[...new Set([...row.shifts.map(s=>s.warehouse),live?.warehouse].filter(Boolean))].join(' · ');
+    const times=row.shifts.map(s=>esc(s.start)).join(' · ')||'—';
+    const queue=live&&!live.stale&&live.queueAt?c360Time(live.queueAt):'—';
+    const updated=live?.at?c360Time(live.at):'—';
+    const name=esc(row.courierName||('Futár #'+id));
+    return '<tr class="attendance-operational-row" data-selected="'+(id&&id===attendanceSelected)+'"><td>'+
+      (id?'<button type="button" class="attendance-row-toggle" data-attendance-expand="'+esc(id)+'" aria-expanded="'+(id===attendanceSelected)+'" aria-label="'+name+' részletei">›</button>':'')+
+      '<span class="attendance-person"><strong>'+name+'</strong>'+(id?'<small>#'+esc(id)+'</small>':'')+'</span></td>'+
+      '<td>'+esc(warehouses||'—')+'</td><td>'+times+'</td><td>'+esc(row.checkin||'—')+'</td><td>'+esc(queue)+'</td>'+
+      '<td><span class="attendance-operational-badge" data-state="'+state+'">'+esc(label)+'</span></td><td>'+esc(live?.routeId?'#'+live.routeId:'—')+'</td><td>'+esc(updated)+'</td></tr>';
+  }).join('')||'<tr><td colspan="8" class="attendance-empty">Nincs futár ebben a nézetben.</td></tr>';
 }
-
 async function loadAttendance() {
-  if (attendanceRequest) return;
-  const controller = new AbortController();
-  attendanceRequest = controller;
-  attendanceRefresh.disabled = true;
-  if (!attendanceData) attendanceStatus.textContent = 'A mai jelenlét betöltése…';
-  try {
-    const data = await api('/api/courier-attendance',{signal:controller.signal,cache:'no-store'});
-    if (attendanceRequest !== controller) return;
-    attendanceData = data;
-    $('#attendance-date').textContent = new Intl.DateTimeFormat('hu-HU',{timeZone:'UTC',dateStyle:'full'})
-      .format(new Date(data.date+'T00:00:00Z'));
-    const sync = data.syncedAt ? attendanceClock.format(new Date(data.syncedAt)) : '';
-    attendanceStatus.textContent = [
-      sync ? 'Giriton utolsó szinkronja '+sync : 'Ma még nincs Giriton-szinkron.',
-      sync && !data.attendanceFresh ? 'A jelenléti adatok elavultak.' : '',
-      data.partial ? 'Egyes adatforrások hiányosak.' : '',
-      data.unmatchedShifts ? 'Azonosítatlan műszakok: '+data.unmatchedShifts : '',
-    ].filter(Boolean).join(' · ');
-    if (c360ActiveQuery(attendanceSearch.value)) c360RenderSearch(attendanceSearch,{expand:false});
-    else renderAttendance();
-  } catch {
-    if (attendanceRequest !== controller) return;
-    attendanceData = null;
-    renderAttendance();
-    attendanceStatus.textContent = 'A jelenléti frissítés sikertelen. Próbáld újra a Frissítés gombbal.';
-  } finally {
-    if (attendanceRequest === controller) {
-      attendanceRequest = null;
-      attendanceRefresh.disabled = false;
-    }
-  }
+  if(attendanceRequest)return;
+  const controller=attendanceRequest=new AbortController();attendanceRefresh.disabled=true;
+  if(!attendanceData)attendanceStatus.textContent='A mai adatok betöltése…';
+  try{
+    const [day,live]=await Promise.allSettled([api('/api/courier-attendance',{signal:controller.signal,cache:'no-store'}),api('/api/courier360-active?scope=all',{signal:controller.signal,cache:'no-store'})]);
+    if(attendanceRequest!==controller)return;
+    if(day.status!=='fulfilled')throw Error('A jelenléti adatok nem érhetők el.');
+    attendanceData=day.value;attendanceLive=live.status==='fulfilled'?live.value:null;
+    $('#attendance-date').textContent=new Intl.DateTimeFormat('hu-HU',{timeZone:'UTC',dateStyle:'full'}).format(new Date(attendanceData.date+'T00:00:00Z'));
+    const sync=attendanceData.syncedAt?attendanceClock.format(new Date(attendanceData.syncedAt)):'nincs adat';
+    const latest=(attendanceLive?.couriers||[]).filter(r=>r.at&&!r.stale&&String(r.source||'').startsWith('Kifli Hub')).map(r=>Date.parse(r.at)).filter(Number.isFinite).sort((a,b)=>b-a)[0];
+    attendanceStatus.textContent='Giriton: '+sync+(attendanceData.attendanceFresh?'':' · elavult')+' · Hub: '+(latest?attendanceClock.format(new Date(latest)):'nincs friss adat')+(attendanceData.partial||attendanceLive?.partial?' · egyes források hiányosak':'')+(live.status==='rejected'?' · Hub nem elérhető':'');
+    if(c360ActiveQuery(attendanceSearch.value))c360RenderSearch(attendanceSearch,{expand:false});else renderAttendance();
+    if(attendanceSelected)loadAttendanceDetail(attendanceSelected);
+  }catch{if(attendanceRequest===controller){attendanceLive=null;renderAttendance();attendanceStatus.textContent='A jelenléti frissítés sikertelen. Próbáld újra.';}}
+  finally{if(attendanceRequest===controller){attendanceRequest=null;attendanceRefresh.disabled=false;}}
 }
-
-function openAttendance() {
-  loadAttendance();
-  attendanceTimer ||= setInterval(()=>{
-    if (!document.hidden && !$('#app').classList.contains('courier360-open')) loadAttendance();
-  },30000);
+async function loadAttendanceDetail(id){
+  const row=attendanceMerged().find(item=>String(item.courierId)===id);if(!row)return;
+  const request=++attendanceDetailRequest,date=attendanceData.date;
+  attendanceDetail.hidden=false;
+  attendanceDetail.innerHTML='<div class="attendance-detail-person"><strong>'+esc(row.courierName)+'</strong><small>#'+esc(id)+'</small><button type="button" class="c360-button" data-attendance-courier="'+esc(id)+'">Futár 360 megnyitása ↗</button></div><div><h3>Eseményidővonal · mai nap</h3><div data-attendance-timeline role="status">Események betöltése…</div></div><button type="button" class="attendance-detail-close" data-attendance-close aria-label="Részletek bezárása">×</button>';
+  try{
+    const result=await api('/api/courier360?'+new URLSearchParams({courier:id,date,month:date.slice(0,7),scope:'timeline'}));
+    if(request!==attendanceDetailRequest||attendanceSelected!==id||result.date!==date||String(result.courier?.id)!==id)return;
+    attendanceDetail.querySelector('[data-attendance-timeline]').innerHTML=c360DailyRoutes({date,operational:result.operational,sources:result.sources});
+  }catch{if(request===attendanceDetailRequest&&attendanceSelected===id)attendanceDetail.querySelector('[data-attendance-timeline]').textContent='Az események most nem érhetők el.';}
 }
-
-function closeAttendance() {
-  clearInterval(attendanceTimer);
-  attendanceTimer = null;
-  attendanceRequest?.abort();
-  attendanceRequest = null;
-  attendanceData = null;
-  const searchState = c360SearchState(attendanceSearch.form);
-  searchState.sequence++;
-  searchState.liveRows = [];
-  c360DismissSearch(attendanceSearch.form);
-  attendanceRefresh.disabled = false;
-  renderAttendance();
-}
-
-function attendanceSearchOptions() {
-  return (attendanceData?.couriers || []).map(row=>({...row,searchTerms:row.shifts.map(shift=>shift.start).join(' ')}));
-}
-
-function openAttendanceCourier(id, tab = 'live') {
-  return openCourier360(id,{
-    date:tab==='cars'?c360DefaultDayForMonth(c360OperationalMonth()):attendanceData?.date||c360Today(),tab,backLabel:'Vissza a mai jelenléthez',
-  });
-}
-
+function openAttendance(){loadAttendance();attendanceTimer ||= setInterval(()=>{if(!document.hidden&&!$('#app').classList.contains('courier360-open'))loadAttendance()},30000);}
+function closeAttendance(){clearInterval(attendanceTimer);attendanceTimer=null;attendanceRequest?.abort();attendanceRequest=null;attendanceData=null;attendanceLive=null;attendanceSelected='';attendanceDetailRequest++;attendanceDetail.hidden=true;const searchState=c360SearchState(attendanceSearch.form);searchState.sequence++;searchState.liveRows=[];c360DismissSearch(attendanceSearch.form);attendanceRefresh.disabled=false;renderAttendance();}
+function attendanceSearchOptions(){return attendanceMerged().map(row=>({...row,searchTerms:row.shifts.map(s=>s.start).join(' ')}));}
+function openAttendanceCourier(id,tab='live'){return openCourier360(id,{date:tab==='cars'?c360DefaultDayForMonth(c360OperationalMonth()):attendanceData?.date||c360Today(),tab,backLabel:'Vissza a mai jelenléthez'});}
 attendanceSearch.form.addEventListener('c360-search-change',renderAttendance);
 attendanceWarehouse.addEventListener('change',renderAttendance);
 attendanceRefresh.addEventListener('click',loadAttendance);
 attendanceBoard.addEventListener('click',event=>{
-  const filter = event.target.closest('[data-attendance-filter]');
-  if (filter) {
-    attendanceFilter = filter.dataset.attendanceFilter;
-    renderAttendance();
-  }
-  const courier = event.target.closest('[data-attendance-courier]');
-  if (courier) openAttendanceCourier(courier.dataset.attendanceCourier);
+  const route=event.target.closest('[data-c360-monthly-route]');
+  if(route&&attendanceSelected){event.stopPropagation();const row=attendanceMerged().find(item=>String(item.courierId)===attendanceSelected);c360OpenRoute(route.dataset.c360MonthlyRoute,route.dataset.routeDate,attendanceSelected,{routeName:row?.courierName});return;}
+  const filter=event.target.closest('[data-attendance-filter]');if(filter){attendanceFilter=filter.dataset.attendanceFilter;renderAttendance();return;}
+  const toggle=event.target.closest('[data-attendance-expand]');if(toggle){const id=toggle.dataset.attendanceExpand;attendanceSelected=attendanceSelected===id?'':id;attendanceDetailRequest++;attendanceDetail.hidden=!attendanceSelected;renderAttendance();if(attendanceSelected)loadAttendanceDetail(id);return;}
+  if(event.target.closest('[data-attendance-close]')){attendanceSelected='';attendanceDetailRequest++;attendanceDetail.hidden=true;renderAttendance();return;}
+  const courier=event.target.closest('[data-attendance-courier]');if(courier)openAttendanceCourier(courier.dataset.attendanceCourier);
 });

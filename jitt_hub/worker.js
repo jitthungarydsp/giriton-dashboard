@@ -1177,7 +1177,7 @@ function courierAttendanceBoard({date,now,hub,attendance,directory}) {
       continue;
     }
     const id = explicitId || (names?.size === 1 ? [...names][0] : name && 'name:'+name);
-    const courier = byId.get(id);
+    const courier = byId.get(id) || (validId(id) ? getCourier(id,row.courier_name) : null);
     if (!courier) continue;
     const checkout = scheduleTime(row.checkin_end);
     if (!courier.checkin || checkin < courier.checkin) courier.checkin = checkin;
@@ -1194,7 +1194,7 @@ function courierAttendanceBoard({date,now,hub,attendance,directory}) {
     courier.shifts.sort((a,b)=>a.start.localeCompare(b.start)||a.warehouse.localeCompare(b.warehouse));
     const [startHour,startMinute] = (courier.shifts[0]?.start || '').split(':').map(Number);
     const untilStart = startHour*60 + startMinute - currentMinute;
-    const status = courier.checkin ? 'arrived' : untilStart > 30 ? 'upcoming' :
+    const status = courier.checkin ? 'arrived' : !courier.shifts.length ? 'unknown' : untilStart > 30 ? 'upcoming' :
       !attendanceFresh || uncertain ? 'unknown' : untilStart <= 0 ? 'overdue' : 'due';
     return {...courier,status};
   });
@@ -3219,6 +3219,7 @@ function courier360MonitorStatus(state, shiftState, routeActive, working) {
   if (state === 'NO_SHOW' || shiftState === 'NO_SHOW') return 'Nem jelent meg';
   if (['SLIPPING','LATE'].includes(state)) return 'Csúszik';
   if (state === 'LOADING' || shiftState === 'LOADING') return 'Rakodik';
+  if (['WAITING','IN_QUEUE','QUEUED','QUEUE'].includes(state) || ['WAITING','IN_QUEUE','QUEUED','QUEUE'].includes(shiftState)) return 'Sorban vár';
   if (state === 'IDLE') return 'Tétlen';
   if (routeActive) return 'Túrán';
   if (working) return 'Műszakban';
@@ -3316,7 +3317,8 @@ async function courier360ActiveCouriers(env, now = new Date(), includeAll = fals
     const name = sources.signals[0]?.courier_name || sources.attendance[0]?.courier_name;
     const optionalNumber = value => value == null || value === '' ? null : metricNumber(value);
     couriers.push({courierId:id,courierName:signal?.courier_name || name || 'Futár',status:status || 'Nincs aktív jelzés',
-      working:working === true||status==='Rakodik',routeActive:status==='Rakodik'?false:routeActive,routeId:routeId || null,warehouse:signal?.warehouse_code||null,
+      working:working === true||status==='Rakodik'||status==='Sorban vár',routeActive:status==='Rakodik'?false:routeActive,routeId:routeId || null,warehouse:signal?.warehouse_code||null,
+      queueAt:info.queuedAt||info.availableForShiftSince||null,
       stale:!(signal ? fresh : attendanceFresh),
       delayMinutes:optionalNumber(signal?.delay_minutes ?? info.delayMinutes),
       completedStops:optionalNumber(info.deliveriesCompleted),totalStops:optionalNumber(info.stopsTotal),
