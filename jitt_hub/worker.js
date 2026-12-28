@@ -5251,6 +5251,22 @@ async function hubFetch(request, env, executionContext) {
       try{return await hubFinanceWorkbench(request,env,access.user);}catch(error){return jsonResponse({error:error.message},409);}
     }
 
+    if(url.pathname==='/api/courier360-finance-forecast'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      if(!['admin','superadmin'].includes(key(access.user.role).toLowerCase()))return jsonResponse({error:'Admin jogosultság szükséges.'},403);
+      const month=url.searchParams.get('month')||'',courier=url.searchParams.get('courier')||'';
+      if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||!/^\d{1,12}$/.test(courier))return jsonResponse({error:'Érvénytelen hónap vagy futár.'},400);
+      try{
+        const source=await (await monthlyFinancialOverview(env,month,true,'api',courier)).json();
+        const row=source.rows.find(item=>String(item.courierId)===courier)||null;
+        const {calculateFinanceForecast}=await import('./hub-finance-forecast.mjs');
+        const {financeForecastDailySyncStatus}=await import('./functions/jobs-api.mjs');
+        const sync=await financeForecastDailySyncStatus(env);
+        return jsonResponse({month,courier,source:'API-szinkron',updatedAt:source.updatedAt,sync,row,...calculateFinanceForecast({row,month,updatedAt:source.updatedAt})});
+      }catch(error){console.warn('Finance forecast failed',error.name);return jsonResponse({error:'Az előrejelzés pénzügyi forrásai most nem érhetők el.'},503);}
+    }
+
     if(url.pathname==='/api/pwa-finance-preview'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasás támogatott.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;

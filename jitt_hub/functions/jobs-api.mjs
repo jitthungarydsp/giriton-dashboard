@@ -76,6 +76,21 @@ export async function monthlyFinanceRefresh(env, month, requestId) {
   await githubRequest(token,path+'/dispatches',{ref:'main',inputs:{request_id:id,year,month:String(Number(number))}});
   return {requestId:id,status:'queued'};
 }
+let financeDailyStatusCache;
+export async function financeForecastDailySyncStatus(env, now=Date.now()) {
+  const token=String(env.JITT_HUB_GITHUB_TOKEN||'').trim();
+  if(!token)return {state:'unknown',reason:'A napi job állapota nem érhető el.'};
+  if(financeDailyStatusCache&&financeDailyStatusCache.until>now)return financeDailyStatusCache.value;
+  try{
+    const {workflow_runs:runs=[]}=await githubRequest(token,'/actions/workflows/daily-courier-financial-overview.yml/runs?branch=main&event=schedule&per_page=10');
+    const ordered=runs.filter(run=>run.event==='schedule').sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const latest=ordered[0],success=ordered.find(run=>run.status==='completed'&&run.conclusion==='success');
+    let state=!latest?'unknown':latest.status!=='completed'?'running':latest.conclusion==='success'?'success':'failed';
+    if(state==='success'&&(!latest.updated_at||!Number.isFinite(Date.parse(latest.updated_at))||now-Date.parse(latest.updated_at)>36*3600000))state='stale';
+    const value={state,lastSuccessAt:success?.updated_at||null,lastRunAt:latest?.created_at||null,conclusion:latest?.conclusion||null};
+    financeDailyStatusCache={until:now+120000,value};return value;
+  }catch{return {state:'unknown',reason:'A napi job állapota nem ellenőrizhető.'};}
+}
 const launchAcknowledged = new Map();
 let overviewCache;
 

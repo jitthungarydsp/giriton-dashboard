@@ -52,7 +52,7 @@ test('all courier sections stay stacked and finance content survives navigation'
    for(const name of ['c360Live','c360Cars','c360Routes','c360Statistics','c360Finance','c360Complaints','c360Logs','c360Profile','c360Header','c360TabHeading'])window[name]=()=>'<p>'+name+'</p>';
    window.c360Performance=()=>'';window.c360PerformancePayload=p=>p;window.c360PerformanceMessage=()=>'';window.c360LoadMonthlyTab=(_p,tab)=>{(window.loaded||=[]).push(tab)};window.c360LoadCalendar=()=>{};window.c360LoadFinanceDetails=()=>{};window.c360LoadHubExcelFinance=()=>{};window.c360LoadFinanceWorkflow=()=>{};window.c360ObserveFinanceSticky=()=>{};window.c360LoadPortrait=()=>{};window.c360RefreshLive=()=>{};
    window.IntersectionObserver=class{observe(){} unobserve(){} disconnect(){}};Element.prototype.scrollIntoView=function(){window.lastScroll=this.id};});
-  const src=fs.readFileSync('jitt_hub/courier360.js','utf8');await page.addScriptTag({content:src.slice(src.indexOf('const c360TabContent ='),src.indexOf('let c360PerformanceRefreshPending='))});
+  const src=fs.readFileSync('jitt_hub/courier360.js','utf8');await page.addScriptTag({content:src.slice(src.indexOf('function c360CanSeeTab('),src.indexOf('let c360PerformanceRefreshPending='))});
   await page.evaluate(()=>renderCourier360());
   assert.deepEqual(await page.locator('[data-c360-section]').evaluateAll(nodes=>nodes.map(node=>node.dataset.c360Section)),['live','cars','routes','statistics','finance','complaints','logs']);
   assert.equal(await page.locator('.c360-section-nav').count(),7);assert.equal(await page.locator('#c360-section-cars .c360-section-link[aria-current=location]').innerText(),'▱ Autók');

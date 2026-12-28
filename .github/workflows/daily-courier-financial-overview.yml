@@ -30,7 +30,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -101,6 +101,16 @@ jobs:
 
           echo "Running financial overview sync."
           "${CMD[@]}"
+
+      # Only the scheduled, full import runs these shared read-model refreshes.
+      # A manual warehouse-only or dry-run remains unchanged.
+      - name: Refresh vehicle data for financial forecast
+        if: github.event_name == 'schedule'
+        run: python scripts/sync_courier_hub_vehicles.py --warehouse-ids "1,2" --dsp-id 8 --page-size 2000
+
+      - name: Refresh route statistics for financial forecast
+        if: github.event_name == 'schedule'
+        run: python scripts/build_courier_hub_statistics.py --year "${{ steps.period.outputs.year }}" --month "${{ steps.period.outputs.month }}" --skip-google-routes --apply
 
       - name: Upload Courier Hub auth debug artifacts
         if: always()
