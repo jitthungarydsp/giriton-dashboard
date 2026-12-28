@@ -2193,7 +2193,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
   const person=(id,name)=>{
     const keyId=key(id);
     if(!couriers.has(keyId))couriers.set(keyId,{courierId:keyId,courierName:key(name),total:0,completed:0,
-      baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,unpricedCompleted:0,
+      baseFeeHuf:null,vehicleUsageFeeHuf:null,netBaseFeeHuf:null,unpricedCompleted:0,unpricedRoutes:[],
       delayBonusHuf:null,complianceBonusHuf:null,missingDelayBonus:0,missingComplianceBonus:0,
       atmEffectHuf:excelMode?null:0,extraBonusHuf:excelMode?null:0,deviceFeeHuf:excelMode?null:0,otherEffectHuf:0,
       ...(excelMode?{correctionIncomeHuf:0,correctionDeductionHuf:0}:{}),
@@ -2215,7 +2215,7 @@ async function monthlyFinancialCouriers(env,first,next,routes,sourceMode='api',e
       if(route.baseFeeHuf!=null)row.baseFeeHuf=(row.baseFeeHuf??0)+route.baseFeeHuf;
       if(route.vehicleUsageFeeHuf!=null)row.vehicleUsageFeeHuf=(row.vehicleUsageFeeHuf??0)+route.vehicleUsageFeeHuf;
       if(route.netBaseFeeHuf!=null)row.netBaseFeeHuf=(row.netBaseFeeHuf??0)+route.netBaseFeeHuf;
-      else if(route.day>='2026-11-01')row.unpricedCompleted++;
+      else if(route.day>='2026-11-01'){row.unpricedCompleted++;row.unpricedRoutes.push({day:route.day,routeId:route.routeId,vehiclePlate:route.vehiclePlate,pricingRouteType:route.pricingRouteType});}
     }
     if(route.tipHuf==null)row.missingTips++;
     else row.tipHuf=(row.tipHuf??0)+route.tipHuf;

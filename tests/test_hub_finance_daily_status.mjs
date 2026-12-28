@@ -20,3 +20,6 @@ test('daily scheduled source sync precedes vehicle and route-statistics stages w
  assert.match(workflow,/if: github\.event_name == 'schedule'\s+run: python scripts\/sync_courier_hub_vehicles/);
  assert.match(workflow,/if: github\.event_name == 'schedule'\s+run: python scripts\/build_courier_hub_statistics/);
 });
+test('daily sync accepts the established username/password authentication without requiring a static authorization header',()=>{
+ const workflow=fs.readFileSync('.github/workflows/daily-courier-financial-overview.yml','utf8');assert.match(workflow,/browser-actions\/setup-chrome@v1/);assert.match(workflow,/\[ -z "\$COURIER_HUB_COOKIE" \] && \[ -z "\$COURIER_HUB_AUTHORIZATION" \]/);assert.match(workflow,/COURIER_HUB_AUTH_CACHE_FILE: \/tmp\/daily-finance-hub-auth\.json/);assert.doesNotMatch(workflow,/test -n "\$COURIER_HUB_AUTHORIZATION" \|\|/);
+});
