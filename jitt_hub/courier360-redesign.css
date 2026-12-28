@@ -93,3 +93,120 @@
 @media(max-width:1450px){#courier360-page .c360-live-layout {grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:850px){#courier360-page .c360-stat-grid {grid-template-columns:repeat(2,minmax(0,1fr))}#courier360-page .c360-routes-layout,#courier360-page .c360-cars-layout {grid-template-columns:1fr}#courier360-page[data-c360-view="live"] .c360-dashboard {grid-template-columns:1fr}#courier360-page[data-c360-view="live"] .c360-profile {grid-column:1;grid-row:1}#courier360-page[data-c360-view="live"] .c360-content,#courier360-page[data-c360-view="live"] #c360-live-content {grid-column:1;grid-row:2}}
 @media(max-width:600px){#courier360-page .c360-tabs {flex-wrap:nowrap;overflow-x:auto}#courier360-page .c360-tab {flex:none}#courier360-page .c360-view-heading {margin:15px 0;padding:13px}#courier360-page .c360-metrics,#courier360-page .c360-live-layout {grid-template-columns:1fr}#courier360-page .c360-stat-grid {grid-template-columns:1fr}#courier360-page .c360-document-row {grid-template-columns:auto minmax(0,1fr)}#courier360-page .c360-document-row a {grid-column:2;justify-self:start}}
+/* Compact, stacked Futár 360 layout matching the approved design. */
+#courier360-page .c360-tabs{align-items:center;gap:6px;padding:8px 12px;border:1px solid #6e48bd;background:#100e26;box-shadow:0 0 0 1px #32175c;border-radius:10px}
+#courier360-page .c360-nav-brand{display:flex;align-items:center;gap:8px;padding:0 18px 0 3px;margin-right:8px;border-right:1px solid #51466f;font-weight:800;color:#f5f2ff;white-space:nowrap}
+#courier360-page .c360-nav-brand span{color:#a76cff;font-size:26px}
+#courier360-page .c360-tab{font-size:12px;padding:9px 11px}
+#courier360-page .c360-tab.active{background:#5b2ab3;border-color:#bc75ff;box-shadow:0 0 0 1px #9a55e6}
+#courier360-page .c360-view-heading{padding:0;margin:18px 2px 8px;border:0;background:transparent;gap:8px}
+#courier360-page .c360-view-icon{width:26px;height:26px;font-size:16px;border-radius:6px}
+#courier360-page .c360-view-heading h2{font-size:16px;letter-spacing:0}
+#courier360-page .c360-view-heading p{display:none}
+#courier360-page .c360-section-stack>section{padding:12px;border:1px solid #a34cef;border-radius:11px;background:#100d24;box-shadow:inset 0 0 0 1px #3a205e;margin-bottom:16px}
+#courier360-page .c360-section-stack>section>.c360-view-heading{margin:0 0 10px}
+#courier360-page[data-c360-view="live"] .c360-dashboard{grid-template-columns:minmax(175px,1fr) minmax(0,6fr);gap:10px}
+#courier360-page[data-c360-view="live"] #c360-section-live .c360-profile{position:static;max-height:none;overflow:visible;padding:12px;background:#15132c}
+#courier360-page .c360-profile-section{padding:0;border:0;margin:0}
+#courier360-page .c360-profile-section h3{font-size:13px;margin:0 0 12px}
+#courier360-page .c360-profile-person{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 8px;text-align:left;justify-items:start;margin:0 0 10px}
+#courier360-page .c360-profile-person .c360-initials{width:34px;height:34px;grid-row:span 2;font-size:12px}
+#courier360-page .c360-profile-person strong{font-size:13px}
+#courier360-page .c360-profile-person small{display:inline;font-size:11px}
+#courier360-page .c360-profile-action{font-size:10px}
+#courier360-page .c360-profile .c360-pair{padding:8px 0;font-size:11px}
+#courier360-page .c360-profile-more{margin-top:10px;color:#c5afff;font-size:11px}
+#courier360-page .c360-profile-more summary,#courier360-page .c360-live-performance summary{cursor:pointer;font-weight:700}
+#courier360-page .c360-live-layout{grid-template-columns:1.05fr 1.15fr .8fr 1.05fr;gap:10px}
+#courier360-page .c360-live-layout>.panel{padding:12px;background:#15132c;border-color:#514478;border-radius:8px}
+#courier360-page .c360-live-layout h3{font-size:13px}
+#courier360-page .c360-live-shift-list li{padding:7px 0}
+#courier360-page .c360-live-next{padding:9px;margin-top:8px}
+#courier360-page .c360-daily-route-list{display:grid;gap:4px;margin-top:9px}
+#courier360-page .c360-daily-route{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;gap:7px;align-items:center;width:100%;padding:8px;border:0;border-bottom:1px solid #37304f;background:transparent;color:#f4f1ff;text-align:left;cursor:pointer}
+#courier360-page .c360-daily-route:hover{background:#33205a}
+#courier360-page .c360-daily-route small{overflow-wrap:anywhere;color:#bab3d2}
+#courier360-page .c360-daily-route b{font-size:10px;padding:4px 6px;border-radius:5px;color:#b1eac2;background:#16522e}
+#courier360-page .c360-live-calendar .c360-calendar-head{gap:4px;flex-wrap:nowrap}
+#courier360-page .c360-live-calendar .c360-calendar-head strong{font-size:12px;white-space:nowrap}
+#courier360-page .c360-live-calendar .c360-calendar-head [role=group]{display:flex;flex-wrap:nowrap;gap:2px}
+#courier360-page .c360-live-calendar .c360-calendar-head .c360-button{padding:4px 6px}
+#courier360-page .c360-live-calendar .c360-calendar-grid{gap:2px}
+#courier360-page .c360-live-calendar .c360-calendar-grid button{min-width:0;padding:5px 1px}
+#courier360-page .c360-live-day-summary .c360-pair{padding:7px 0}
+#courier360-page .c360-live-ring{display:grid;place-items:center;width:72px;height:72px;margin:12px auto 0;border-radius:50%;background:conic-gradient(#4bdd77 var(--progress),#413761 0)}
+#courier360-page .c360-live-ring>span{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#15132c;font-weight:800}
+#courier360-page .c360-live-ring small{font-size:8px;font-weight:400;color:#bab3d2}
+#courier360-page .c360-live-performance{margin-top:10px;padding:10px;font-size:12px}
+#courier360-page .c360-live-performance[open] #c360-performance-data{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px}
+#courier360-page .c360-routes-current #c360-inline-route{display:grid;grid-template-columns:minmax(200px,.8fr) minmax(0,1.5fr);gap:10px}
+#courier360-page .c360-routes-current #c360-inline-route>.c360-gap{margin-top:0}
+#courier360-page .c360-routes-layout{grid-template-columns:minmax(230px,1fr) minmax(0,2.4fr)}
+@media(max-width:1450px){#courier360-page .c360-live-layout{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){#courier360-page[data-c360-view="live"] .c360-dashboard{grid-template-columns:1fr}#courier360-page .c360-routes-layout,#courier360-page .c360-routes-current #c360-inline-route{grid-template-columns:1fr}#courier360-page .c360-nav-brand{width:100%;border:0}}
+@media(max-width:600px){#courier360-page .c360-nav-brand{display:none}#courier360-page .c360-live-layout{grid-template-columns:1fr}}
+#courier360-page .c360-cars-layout{grid-template-columns:1fr 1fr 1.6fr;gap:10px}
+#courier360-page .c360-cars-layout>.panel{background:#15132c;border-color:#514478;border-radius:8px;padding:12px}
+#courier360-page .c360-current-plates{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:24px 0}
+#courier360-page .c360-current-plates strong{padding:8px 15px;border:1px solid #d5cdec;border-radius:6px;color:#fff;font-size:18px;letter-spacing:.04em}
+#courier360-page .c360-car-shift-grid{grid-template-columns:1fr}
+@media(max-width:850px){#courier360-page .c360-cars-layout{grid-template-columns:1fr}}
+/* The section headers mirror the approved Futár 360 design. */
+#courier360-page .c360-section-nav{display:flex;align-items:center;gap:12px;margin:0 -12px 10px;padding:7px 12px;border-bottom:1px solid #554277;background:#120d29;min-width:0}
+#courier360-page .c360-section-brand{display:flex;align-items:center;gap:8px;white-space:nowrap;font-weight:800;border-right:1px solid #51466f;padding-right:15px}
+#courier360-page .c360-section-brand b{font-size:27px;color:#a468ff;line-height:1}
+#courier360-page .c360-section-links{display:flex;gap:4px;align-items:center;flex:1;overflow-x:auto;min-width:0}
+#courier360-page .c360-section-link{flex:none;padding:7px 9px;border:1px solid transparent;border-radius:6px;color:#f1edfc;background:transparent;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+#courier360-page .c360-section-link span{font-size:15px}
+#courier360-page .c360-section-link.active{background:#6226b8;border-color:#c069ff;box-shadow:0 0 0 1px #8f4ad8}
+#courier360-page .c360-section-link:hover{background:#38205f}
+#courier360-page .c360-section-person{flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;border-left:1px solid #51466f;padding:5px 0 5px 12px;background:none;color:#f6f2ff;font-weight:700;font-size:11px;cursor:pointer}
+#courier360-page .c360-routes-list{display:grid;align-content:start;gap:10px}
+#courier360-page .c360-route-date{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700}
+#courier360-page .c360-route-date input{width:60%;padding:5px 8px;border:1px solid #574578;border-radius:5px;background:#100e25;color:#fff;color-scheme:dark}
+#courier360-page .c360-route-choice{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;text-align:left;width:100%;padding:9px;border:1px solid transparent;border-bottom-color:#39304f;background:transparent;color:#f4f1ff;cursor:pointer}
+#courier360-page .c360-route-choice strong small{display:block;color:#b9b0cb;margin-top:3px;font-size:10px;font-weight:400}
+#courier360-page .c360-route-choice b{font-size:10px;padding:4px 7px;border-radius:5px;background:#234b30;color:#b7efc1}
+#courier360-page .c360-route-choice[aria-pressed="true"]{background:#49217e;border-color:#bd6dff;border-radius:6px}
+#courier360-page .c360-route-others,#courier360-page .c360-route-more{font-size:11px;color:#c3b1e5;margin-top:10px}
+#courier360-page .c360-route-others summary,#courier360-page .c360-route-more summary{cursor:pointer}
+#courier360-page .c360-routes-current #c360-inline-route>.panel{background:#15132c;border-color:#514478;border-radius:8px;padding:12px}
+#courier360-page .c360-routes-current .c360-table-wrap .table{min-width:650px}
+#courier360-page .c360-routes-current .c360-pair{padding:7px 0}
+@media(max-width:850px){#courier360-page .c360-section-brand{font-size:11px}#courier360-page .c360-section-person{display:none}}
+/* Card headers, paired shift panels and vehicle illustration follow the reference. */
+#courier360-page .c360-live-layout{align-items:stretch}
+#courier360-page .c360-live-shifts,#courier360-page .c360-car-middle{display:grid;align-content:start;gap:10px;min-width:0}
+#courier360-page .c360-live-shifts>.panel,#courier360-page .c360-car-middle>.panel{background:#15132c;border:1px solid #514478;border-radius:8px;padding:12px;min-width:0}
+#courier360-page .c360-live-next{margin:0}
+#courier360-page :is(.c360-live-layout>.panel,.c360-current-shift,.c360-live-next,.c360-profile-section,.c360-cars-layout>.panel,.c360-car-middle>.panel,.c360-routes-list>.panel,#c360-inline-route>.panel)>h3:first-child{margin:-12px -12px 10px;padding:9px 12px;border-bottom:1px solid #4d406e;border-radius:7px 7px 0 0;background:#201936;color:#f5f2ff;font-size:13px;font-weight:750}
+#courier360-page .c360-profile-section>h3:first-child{margin:-12px -12px 10px}
+#courier360-page .c360-live-next strong{display:block;font-size:13px;margin:9px 0 2px}
+#courier360-page .c360-current-vehicle{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center}
+#courier360-page .c360-current-plates{padding:10px 0 0}
+#courier360-page .c360-vehicle-illustration{display:block;width:min(100%,180px);height:auto;margin:8px auto 0}
+#courier360-page .c360-current-vehicle .c360-pair{padding:8px 0;font-size:11px}
+#courier360-page .c360-car-shift-grid{margin-top:8px}
+#courier360-page .c360-car-shift{padding:9px;border-radius:6px}
+#courier360-page .c360-car-last p{font-size:12px;line-height:2}
+#courier360-page .c360-calendar-grid button{border:0!important;background:transparent!important;color:#e8e4f4!important}
+#courier360-page .c360-calendar-grid button[data-has-shift="true"]{color:#9df2b1!important}
+#courier360-page .c360-calendar-grid button[data-operational-day="true"]{background:#6c38bd!important;color:#fff!important;border-radius:5px}
+#courier360-page .c360-calendar-grid button:hover{background:#4b2b79!important}
+/* Stretch cards to fill each row, keeping the paired cards balanced. */
+#courier360-page[data-c360-view="live"] .c360-dashboard{align-items:stretch}
+#courier360-page[data-c360-view="live"] #c360-live-content{height:100%}
+#courier360-page .c360-live-layout{height:100%;align-items:stretch}
+#courier360-page .c360-live-layout>.panel{height:100%}
+#courier360-page .c360-live-layout>.c360-live-shifts{height:100%;grid-template-rows:minmax(0,1.35fr) minmax(0,1fr);align-content:stretch}
+#courier360-page .c360-live-shifts>.panel{height:100%}
+#courier360-page .c360-cars-layout{align-items:stretch}
+#courier360-page .c360-cars-layout>.panel{height:100%}
+#courier360-page .c360-car-middle{height:100%;grid-template-rows:minmax(0,1fr) minmax(0,1fr);align-content:stretch}
+#courier360-page .c360-car-middle>.panel{height:100%}
+#courier360-page .c360-routes-layout{align-items:stretch}
+#courier360-page .c360-routes-current,#courier360-page .c360-routes-current #c360-inline-route{height:100%}
+#courier360-page .c360-routes-current #c360-inline-route>.panel{height:100%}
+#courier360-page .c360-routes-list{grid-template-rows:auto minmax(0,1fr)}
+@media(max-width:850px){#courier360-page .c360-live-layout,#courier360-page .c360-cars-layout,#courier360-page .c360-routes-layout,#courier360-page .c360-routes-current,#courier360-page .c360-routes-current #c360-inline-route{height:auto}#courier360-page .c360-live-layout>.c360-live-shifts,#courier360-page .c360-car-middle{height:auto;grid-template-rows:auto}#courier360-page .c360-routes-list{grid-template-rows:auto}}
+#courier360-page[data-c360-view="live"] #c360-section-live .c360-profile{align-self:stretch;height:100%}
