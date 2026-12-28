@@ -174,3 +174,6 @@
 .car360-planner-grid [role="button"]:focus-visible,.car360-planner-car:focus-visible {outline:2px solid #c3a9ff;outline-offset:2px}
 @media(max-width:800px){.car360-planner-grid{grid-template-columns:1fr}.car360-planner-cars{display:flex;max-height:none;overflow-x:auto}.car360-planner-car{flex:none;min-width:150px}.car360-planner-rows{max-height:none}}
 @media(max-width:480px){.car360-planner-row{grid-template-columns:1fr}}
+
+.car360-planner-group { display: inline-flex; align-items: center; gap: .55rem; margin-top: .65rem; color: #d7d1ef; cursor: pointer; }
+.car360-planner-group input { width: 1rem; height: 1rem; accent-color: #8255db; }
