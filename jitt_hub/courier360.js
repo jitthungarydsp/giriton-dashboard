@@ -964,6 +964,7 @@ function c360AdjustmentCourierId(query,form){
 async function c360OpenAdjustment(id){
   const request=++c360RouteRequest;
   const dialog=$('#c360-route-dialog'),body=$('#c360-route-data');
+  dialog.dataset.mode='adjustment';
   $('#c360-route-title').textContent='Bónusz- vagy malusztétel';
   body.innerHTML='<p role="status">Tétel betöltése…</p>';
   if(!dialog.open)dialog.showModal();
@@ -1204,10 +1205,23 @@ async function c360RefreshLive() {
   }
 }
 
+function c360RouteModalMarkup(route,courier,date,name){
+  const card=(icon,label,value)=>`<div class="c360-route-metric"><span aria-hidden="true">${icon}</span><div><small>${label}</small><strong>${value}</strong></div></div>`;
+  const nameLink=`<button type="button" class="c360-route-person" data-c360-route-profile="${esc(courier)}" data-route-date="${esc(date)}">${esc(name||'Futár')} · #${esc(courier)} ↗</button>`;
+  const done=route.completedStops,total=route.totalStops;
+  const known=Number.isFinite(Number(done))&&done!=null&&Number.isFinite(Number(total))&&total!=null&&Number(total)>0;
+  const percent=known?Math.min(100,Math.max(0,Math.round(Number(done)/Number(total)*100))):null;
+  const statusLabels={COMPLETED:'Teljesítve',CURRENT:'Aktuális',PENDING:'Hátralévő',UNKNOWN:'Nem ismert',REJECTED:'Elutasítva'};
+  const stops=Array.isArray(route.stops)?route.stops:[];
+  const rows=stops.map(row=>{const state=Object.hasOwn(statusLabels,row.state)?row.state:'UNKNOWN';return `<tr><td>${esc(row.position??'—')}</td><td class="c360-route-address"><span aria-hidden="true">⌖</span> ${esc(row.address||'Cím nincs rögzítve')}</td><td><span class="c360-route-status" data-state="${state}">${statusLabels[state]}</span></td><td>${c360Time(row.windowFrom)}–${c360Time(row.windowTo)}</td><td>${c360Time(row.estimatedArrival||row.plannedArrival)}</td><td>${c360Time(row.actualArrival)}</td><td>${esc(row.orderId||'—')}</td></tr>`}).join('');
+  const more=c360Pair('Típus',esc(route.type||'Nincs adat'))+c360Pair('Távolság',route.distanceKm==null?'Nincs adat':nf.format(route.distanceKm)+' km')+c360Pair('Túraidő',route.durationMinutes==null?'Nincs adat':nf.format(route.durationMinutes)+' perc')+c360Pair('Tervezett visszaérkezés',c360Time(route.plannedReturn))+c360Pair('Visszaérkezés',c360Time(route.returnedAt))+(window.hubSuperCoordinator?'':c360Pair('Borravaló',route.tipHuf==null?'Nincs adat':huf(route.tipHuf)));
+  return `<div class="c360-route-modal-layout"><div class="c360-route-metrics">${card('♙','Futár',nameLink)}${card('⌂','Raktár',esc(route.warehouse||'Nincs adat'))}${card('▱','Jármű',esc(route.vehiclePlate||'Nincs adat'))}${card('◷','Indulás',c360Time(route.departedAt))}</div><div class="c360-route-progress"><span class="c360-route-progress-icon" aria-hidden="true">✓</span><div><small>Teljesített címek</small><strong>${done==null?'—':esc(done)} / ${total==null?'—':esc(total)}</strong></div><div class="c360-route-progress-track" ${percent==null?'':'role="progressbar" aria-label="Teljesített címek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+percent+'"'}><i style="width:${percent??0}%"></i></div><b>${percent==null?'Nincs adat':percent+'%'}</b></div><section class="c360-route-stop-panel" aria-label="Címek és rendelésazonosítók"><div class="c360-route-stop-scroll" tabindex="0"><table><thead><tr><th>Sorrend</th><th>Cím</th><th>Állapot</th><th>Időablak</th><th>Tervezett / becsült</th><th>Tényleges</th><th>Rendelés</th></tr></thead><tbody>${rows||'<tr><td colspan="7">Nincs megjeleníthető cím.</td></tr>'}</tbody></table></div></section><details class="c360-route-extra"><summary>› &nbsp; További túraadatok</summary><div>${more}</div></details></div>`;
+}
 let c360RouteRequest=0;
 async function c360OpenRoute(id,date,courier=courier360State.id,summary={}) {
   const request=++c360RouteRequest;
   const dialog=$('#c360-route-dialog'),body=$('#c360-route-data');
+  dialog.dataset.mode='route';
   const {sequence}=courier360State;
   const month=date.slice(0,7);
   $('#c360-route-title').textContent='Túra #'+id+' · '+c360Date(date,false);
@@ -1222,15 +1236,7 @@ async function c360OpenRoute(id,date,courier=courier360State.id,summary={}) {
     if(sequence!==courier360State.sequence||!dialog.open||!dialog.isConnected||request!==c360RouteRequest)return;
     const route=result.route;
     if(result.courierId!==courier||result.date!==date||route?.id!==id)throw Error('Eltérő túraadatok érkeztek.');
-    body.innerHTML=profile+`<div class="c360-route-stats">
-      ${c360Pair('Raktár',esc(route.warehouse||'—'))}${c360Pair('Jármű',esc(route.vehiclePlate||'—'))}
-      ${c360Pair('Típus',esc(route.type||'—'))}${c360Pair('Távolság',route.distanceKm==null?'—':nf.format(route.distanceKm)+' km')}
-      ${c360Pair('Túraidő',route.durationMinutes==null?'—':nf.format(route.durationMinutes)+' perc')}
-      ${c360Pair('Indulás',c360Time(route.departedAt))}${c360Pair('Tervezett visszaérkezés',c360Time(route.plannedReturn))}
-      ${c360Pair('Visszaérkezés',c360Time(route.returnedAt))}
-      ${c360Pair('Teljesített / összes cím',`${route.completedStops??'—'} / ${route.totalStops??'—'}`)}
-      ${window.hubSuperCoordinator?'':c360Pair('Borravaló',route.tipHuf==null?'—':huf(route.tipHuf))}
-      </div><section class="c360-gap"><h3>Címek és rendelésazonosítók</h3>${c360RouteStops(route)}</section>`;
+    body.innerHTML=c360RouteModalMarkup(route,courier,date,name);
   } catch(error) {
     if(sequence===courier360State.sequence&&dialog.open&&request===c360RouteRequest)body.innerHTML=profile+`<p role="alert">${esc(error.message)}</p>`;
   }

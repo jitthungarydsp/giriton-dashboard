@@ -1,0 +1,48 @@
+/* Tour details dialog; adjustment search continues using its original styling. */
+dialog#c360-route-dialog[data-mode="route"]{box-sizing:border-box;width:min(1280px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:0;border:1px solid #aa5cf6;border-radius:16px;background:#100e26;color:#f6f2ff;box-shadow:0 20px 70px #000b;color-scheme:dark;overflow:hidden}
+dialog#c360-route-dialog[data-mode="route"][open]{display:flex;flex-direction:column}
+dialog#c360-route-dialog[data-mode="route"]::backdrop{background:#050611c9}
+#c360-route-dialog[data-mode="route"]>header{display:flex;align-items:center;justify-content:space-between;gap:20px;flex:none;margin:0;padding:20px 28px;border-bottom:1px solid #494064;background:#15112d}
+#c360-route-dialog[data-mode="route"]>header h2{display:flex;align-items:center;gap:14px;color:#faf8ff;font-size:clamp(20px,2.4vw,32px);font-weight:800;letter-spacing:-.03em}
+#c360-route-dialog[data-mode="route"]>header h2::before{content:'▱';display:grid;place-items:center;flex:none;width:50px;height:50px;border-radius:12px;background:#352256;color:#d4a0ff;font-size:27px}
+#c360-route-dialog[data-mode="route"]>header form{margin:0;flex:none}
+#c360-route-dialog[data-mode="route"]>header button{padding:11px 20px;border:1px solid #bd79ff;border-radius:10px;background:#7c2ce2;color:#fff;font-size:14px;font-weight:750;cursor:pointer}
+#c360-route-dialog[data-mode="route"]>header button::before{content:'×';font-size:20px;vertical-align:-1px;margin-right:10px}
+#c360-route-dialog[data-mode="route"] #c360-route-data{min-height:0;overflow:auto;padding:20px 28px 26px}
+#c360-route-dialog .c360-route-modal-layout{display:grid;gap:18px}
+#c360-route-dialog .c360-route-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+#c360-route-dialog .c360-route-metric{display:flex;align-items:center;gap:14px;min-width:0;padding:14px 16px;border:1px solid #6c538b;border-left:4px solid #c46aff;border-radius:10px;background:#211a3a}
+#c360-route-dialog .c360-route-metric>span{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:10px;background:#382253;color:#d68dff;font-size:25px}
+#c360-route-dialog .c360-route-metric div{min-width:0}
+#c360-route-dialog .c360-route-metric small,#c360-route-dialog .c360-route-progress small{display:block;color:#ded6ef;font-size:12px}
+#c360-route-dialog .c360-route-metric strong{display:block;margin-top:4px;color:#fff;font-size:17px;overflow-wrap:anywhere}
+#c360-route-dialog .c360-route-person{padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer}
+#c360-route-dialog .c360-route-person:hover{text-decoration:underline;color:#d0adff}
+#c360-route-dialog .c360-route-progress{display:grid;grid-template-columns:auto minmax(100px,160px) minmax(60px,1fr) auto;align-items:center;gap:18px;padding:14px 18px;border:1px solid #8e56bd;border-radius:10px;background:#211a3a}
+#c360-route-dialog .c360-route-progress-icon{display:grid;place-items:center;width:40px;height:40px;border:2px solid #cb89fa;border-radius:50%;color:#cb89fa;font-size:22px}
+#c360-route-dialog .c360-route-progress strong{display:block;margin-top:2px;font-size:22px}
+#c360-route-dialog .c360-route-progress-track{height:13px;border-radius:20px;background:#493964;overflow:hidden}
+#c360-route-dialog .c360-route-progress-track i{display:block;height:100%;border-radius:20px;background:linear-gradient(90deg,#bd59ff,#873aee)}
+#c360-route-dialog .c360-route-stop-panel{overflow:hidden;border:1px solid #62507f;border-radius:10px;background:#15122c}
+#c360-route-dialog .c360-route-stop-scroll{max-height:min(37vh,390px);overflow:auto;overscroll-behavior:contain}
+#c360-route-dialog .c360-route-stop-scroll table{border-collapse:collapse;min-width:940px;width:100%;table-layout:auto;font-size:13px;text-align:left}
+#c360-route-dialog .c360-route-stop-scroll :is(th,td){padding:12px 14px;border-bottom:1px solid #3b3151;white-space:nowrap;vertical-align:middle}
+#c360-route-dialog .c360-route-stop-scroll thead{position:sticky;top:0;z-index:1;background:#272040}
+#c360-route-dialog .c360-route-stop-scroll th{color:#e6dff0;font-weight:700}
+#c360-route-dialog .c360-route-stop-scroll td{color:#f3eefb}
+#c360-route-dialog .c360-route-stop-scroll tr:last-child td{border-bottom:0}
+#c360-route-dialog .c360-route-address{min-width:260px;white-space:normal!important}
+#c360-route-dialog .c360-route-address>span{color:#cb91ff;font-size:18px;margin-right:7px}
+#c360-route-dialog .c360-route-status{display:inline-block;padding:6px 10px;border-radius:8px;background:#383153;color:#dfdbed;font-size:12px;font-weight:700}
+#c360-route-dialog .c360-route-status[data-state="COMPLETED"]{background:#14542d;color:#b1f6c0}
+#c360-route-dialog .c360-route-status[data-state="CURRENT"]{background:#522896;color:#ead6ff}
+#c360-route-dialog .c360-route-status[data-state="REJECTED"]{background:#5b2a34;color:#ffc2c4}
+#c360-route-dialog .c360-route-extra{border:1px solid #715091;border-radius:10px;background:#211a3a;overflow:hidden}
+#c360-route-dialog .c360-route-extra summary{padding:13px 18px;color:#fff;font-size:16px;font-weight:750;cursor:pointer;list-style:none}
+#c360-route-dialog .c360-route-extra summary::-webkit-details-marker{display:none}
+#c360-route-dialog .c360-route-extra[open] summary{border-bottom:1px solid #59416c}
+#c360-route-dialog .c360-route-extra>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 20px;padding:6px 18px 12px}
+#c360-route-dialog .c360-route-extra .c360-pair{border-color:#493a60;color:#f6f1ff}
+#c360-route-dialog .c360-route-extra .c360-pair span{color:#c3b9d1}
+@media(max-width:850px){#c360-route-dialog .c360-route-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#c360-route-dialog .c360-route-extra>div{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){dialog#c360-route-dialog[data-mode="route"]{width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}#c360-route-dialog[data-mode="route"]>header{padding:12px;gap:8px}#c360-route-dialog[data-mode="route"]>header h2::before{width:35px;height:35px;font-size:20px}#c360-route-dialog[data-mode="route"]>header button{padding:8px 10px;font-size:12px}#c360-route-dialog[data-mode="route"] #c360-route-data{padding:12px}#c360-route-dialog .c360-route-metrics{gap:8px}#c360-route-dialog .c360-route-metric{padding:9px;gap:6px}#c360-route-dialog .c360-route-metric>span{width:28px;height:28px;font-size:17px}#c360-route-dialog .c360-route-metric strong{font-size:13px}#c360-route-dialog .c360-route-progress{grid-template-columns:auto 1fr auto;gap:8px}#c360-route-dialog .c360-route-progress-track{grid-column:1/-1;grid-row:2}#c360-route-dialog .c360-route-extra>div{grid-template-columns:1fr}}
