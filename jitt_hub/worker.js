@@ -2521,7 +2521,7 @@ async function courier360RouteDetail(env,courierId,date,routeId) {
   const same={courier_id:`eq.${courierId}`,route_id:`eq.${routeId}`};
   const window={and:`(fetched_at.gte.${budapestMidnightUtc(date)},fetched_at.lt.${budapestMidnightUtc(nextDay)})`};
   const [statistics,history,stops,raw]=await Promise.allSettled([
-    supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_route_statistics',{...same,work_date:`eq.${date}`,select:'warehouse_code,departed_at,returned_at,planned_return_at,vehicle_plate,stops,tip_huf,route_type_label,actual_km,actual_route_minutes',order:'source_updated_at.desc.nullslast',limit:1}),
+    supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_route_statistics',{...same,work_date:`eq.${date}`,select:'warehouse_code,departed_at,returned_at,planned_return_at,vehicle_plate,stops,tip_huf,route_type_label,planned_km,planned_route_minutes,actual_km,actual_route_minutes',order:'source_updated_at.desc.nullslast',limit:1}),
     supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_live_monitoring_courier_snapshots',{...same,...window,select:'warehouse_code,departed_at,status,deliveries_completed,stops_total,vehicle_plate,fetched_at',order:'fetched_at.desc',limit:1}),
     supabaseFetch(env,PUBLIC_SCHEMA,'courier_hub_live_map_stop_latest',{...same,...window,select:'route_id,order_id,sequence,address,planned_arrival_at,actual_arrival_at,state,delay_minutes,stop_json,fetched_at',order:'sequence.asc',limit:2000}),
     supabaseFetch(env,PUBLIC_SCHEMA,'courier_route_performance_detail_raw',{...same,year:`eq.${Number(date.slice(0,4))}`,month:`eq.${Number(date.slice(5,7))}`,status_code:'eq.200',select:'response_json',order:'fetched_at.desc',limit:4}),
@@ -2540,7 +2540,7 @@ async function courier360RouteDetail(env,courierId,date,routeId) {
     vehiclePlate:stat?.vehicle_plate||signal?.vehicle_plate,status:signal?.status,
     totalStops:signal?.stops_total??stat?.stops??(addresses.length||null),
     completedStops:signal?.deliveries_completed??(addresses.length?addresses.filter(stop=>stop.state==='COMPLETED').length:null),
-    tipHuf:stat?.tip_huf??null,type:stat?.route_type_label,distanceKm:stat?.actual_km,durationMinutes:stat?.actual_route_minutes,updatedAt:signal?.fetched_at,stops:addresses,
+    tipHuf:stat?.tip_huf??null,type:stat?.route_type_label,plannedDistanceKm:stat?.planned_km??rawRoute?.shift?.plannedKm??rawRoute?.plannedKm??null,plannedDurationMinutes:stat?.planned_route_minutes??null,distanceKm:stat?.actual_km,durationMinutes:stat?.actual_route_minutes,updatedAt:signal?.fetched_at,stops:addresses,
   }});
 }
 
