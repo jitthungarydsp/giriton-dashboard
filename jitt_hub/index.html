@@ -218,10 +218,10 @@
         <label>Ügyfélértékelés / kör (Ft)<select name="rating"><option value="500">500 Ft</option><option value="300">300 Ft</option><option value="150">150 Ft</option><option value="0">0 Ft</option></select></label><label>Lojalitási összeg / kör<select name="loyalty"><option value="0">0 Ft</option><option value="500">500 Ft</option><option value="1000">1 000 Ft</option></select></label>
         <label class="wide rc-check"><input type="checkbox" name="loyaltyEnabled"> Lojalitási bónusszal számolok</label>
         <label class="wide rc-check"><input type="checkbox" name="addressEligible" checked> Jogosult a címbónuszra: nincs műszakkésés vagy meg nem jelenés</label>
-        <label>Egyéb eszközhasználat / kör (nettó Ft)<input type="number" name="phone" value="0" min="0" max="100000" step="1" required></label><label>Eszközhasználat ÁFÁ-ja (%)<input type="number" name="vat" value="27" min="0" max="100" step="0.01" required></label>
+        <label>Telefondíj / kör (nettó Ft)<input type="number" name="phone" value="300" min="0" max="100000" step="1" required></label><label>Autó- és telefonhasználat ÁFÁ-ja (%)<input type="number" name="vat" value="27" min="0" max="100" step="0.01" required></label>
         <label class="wide rc-check"><input type="checkbox" name="discount"> Kísérleti eszközdíj-kedvezmény: 35 körtől 10%, 70 körtől 20%</label>
         <button type="submit" class="rc-recalculate wide">⟳ Újraszámolás</button>
-      </form><p class="rc-note">Az autóhasználatot a kiválasztott kategória alapján vonjuk le. Az egyéb eszközhasználat külön tétel: saját mobilnál 0 Ft, céges mobilnál a dokumentum szerint 300 Ft / kör; az ÁFA és az esetleges kedvezmény állítható.</p></section>
+      </form><p class="rc-note">Az autóhasználat nettó díjára a megadott áfát számítjuk. A telefondíj külön tétel: céges mobilnál 300 Ft / kör, saját mobilnál 0 Ft; az áfa és a telefondíj kedvezménye állítható.</p></section>
       <div><div id="route-calculator-output" aria-live="polite"></div><p class="rc-note">Becslés, nem végleges elszámolás. Az alapok nem tartalmaznak lojalitást; a hozzáadott lojalitás jogosultsága és a minőségi bónusz külön ellenőrzendő. A kedvezmény egy korábban egyeztetett feltételezés, nem a díjazási PDF szabálya. Expressz, borravaló, adó és egyéb költség nincs benne. Az átlagos címszám becslés.</p></div></div>
     </section>
     <section class="board" data-view="teamlead-daily" hidden><div data-teamlead-operational="daily"><div class="head"><div><h2>Napi operatív feladatok</h2><p>Mai beosztási eltérések és hiányzások</p></div><button class="c360-button" type="button" data-teamlead-refresh>Frissítés</button></div><label>Futár keresése <input class="search" type="search" data-teamlead-search placeholder="Név vagy futár ID"></label><div data-teamlead-content></div></div></section>
@@ -697,7 +697,7 @@
   <script src="/schedule-booking.js?v=slot-availability"></script>
   <script src="/database-search.js?v=teamlead-1"></script>
   <script src="/teamlead-operational.js?v=1"></script>
-  <script src="/route-calculator.js?v=3"></script>
+  <script src="/route-calculator.js?v=5"></script>
   <script src="/vehicle-calendar.js?v=planning-2" defer></script>
   <script src="/jobs.js?v=5" defer></script>
   <script>

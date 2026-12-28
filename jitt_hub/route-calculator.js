@@ -13,10 +13,10 @@
     const tier=addresses>=750?2500:addresses>=650?2100:addresses>=575?1700:addresses>=500?1300:addresses>=350?900:0;
     const addressBonus=input.addressEligible?tier:0;
     const discount=input.discount?(routes>=70?0.2:routes>=35?0.1:0):0;
-    const routeBase=city*cityBase+region*regionBase,carRental=routes*rent,base=routeBase-carRental,qualityTotal=routes*(delay+compliance+rating),addressTotal=routes*addressBonus,loyaltyTotal=routes*loyalty;
+    const routeBase=city*cityBase+region*regionBase,carRental=routes*rent,carRentalVat=carRental*vat/100,carRentalGross=carRental+carRentalVat,base=routeBase-carRentalGross,qualityTotal=routes*(delay+compliance+rating),addressTotal=routes*addressBonus,loyaltyTotal=routes*loyalty;
     const total=base+qualityTotal+addressTotal+loyaltyTotal;
     const phoneBefore=routes*phone,phoneDiscount=phoneBefore*discount,phoneNet=phoneBefore-phoneDiscount,phoneVat=phoneNet*vat/100,phoneGross=phoneNet+phoneVat;
-    return {routes,addresses,tier,addressBonus,discount,cityBase,regionBase,rent,routeBase,carRental,base,qualityTotal,addressTotal,loyaltyTotal,total,phoneBefore,phoneDiscount,phoneNet,phoneVat,phoneGross,remaining:total-phoneGross,average:routes?total/routes:0};
+    return {routes,addresses,tier,addressBonus,discount,cityBase,regionBase,rent,routeBase,carRental,carRentalVat,carRentalGross,base,qualityTotal,addressTotal,loyaltyTotal,total,phoneBefore,phoneDiscount,phoneNet,phoneVat,phoneGross,remaining:total-phoneGross,average:routes?total/routes:0};
   }
   root.JittRouteCalculator={calculate};
   if(typeof module!=='undefined'&&module.exports)module.exports={calculate};
@@ -29,10 +29,9 @@
       const x=calculate(inputs),fraction=x.routes?Number(inputs.city)/x.routes:1;
       const line=(label,value)=>'<div><span>'+label+'</span><strong>'+value+'</strong></div>';
       const scenarios=[1,10,25,30,40].map(n=>{const city=Math.round(n*fraction),r=calculate({...inputs,city,region:n-city});return '<tr><td>'+n+'</td><td>'+city+' / '+(n-city)+'</td><td>'+new Intl.NumberFormat('hu-HU',{maximumFractionDigits:1}).format(r.addresses)+'</td><td>'+fmt(r.total)+'</td><td>'+fmt(r.remaining)+'</td></tr>'}).join('');
-      out.innerHTML='<div class="rc-summary"><article><span>Becsült túradíj</span><strong>'+fmt(x.total)+'</strong><small>Autóhasználati levonás után, egyéb eszközdíj előtt</small></article><article><span>Eszközdíj után</span><strong>'+fmt(x.remaining)+'</strong><small>Adózás és egyéb kiadások előtt</small></article><article><span>Átlag egy körre</span><strong>'+fmt(x.average)+'</strong><small>Egyéb eszközdíj előtt</small></article></div><div class="rc-results"><section class="rc-card"><h3>Számítás részletei</h3>'+line('Körök / becsült címek',x.routes+' / '+new Intl.NumberFormat('hu-HU',{maximumFractionDigits:1}).format(x.addresses))+line('Alapdíj · nettó, lojalitás nélkül',fmt(x.routeBase))+line('Autóhasználat · '+fmt(x.rent)+' / kör','−'+fmt(x.carRental))+line('Megmaradó alapdíj',fmt(x.base))+line('Késedelmi bónusz',fmt(x.routes*Number(inputs.delay)))+line('Túramegfelelési bónusz',fmt(x.routes*Number(inputs.compliance)))+line('Ügyfélértékelési bónusz',fmt(x.routes*Number(inputs.rating)))+line('Címbónusz · '+fmt(x.addressBonus)+' / kör',fmt(x.addressTotal))+line('Lojalitási bónusz',fmt(x.loyaltyTotal))+'<h3 class="rc-subtitle">Egyéb eszközhasználat részletei</h3>'+line('Nettó díj · '+fmt(Number(inputs.phone))+' / kör',fmt(x.phoneBefore))+line('Kedvezmény · '+Math.round(x.discount*100)+'%','−'+fmt(x.phoneDiscount))+line('Nettó díj kedvezmény után',fmt(x.phoneNet))+line('ÁFA · '+Number(inputs.vat)+'%',fmt(x.phoneVat))+line('Fizetendő eszközdíj · bruttó','−'+fmt(x.phoneGross))+'</section><section class="rc-card"><h3>Összehasonlítás</h3><p>A City / Régió arány a megadott megoszlást követi, egész körre kerekítve.</p><div class="rc-table"><table><thead><tr><th>Kör</th><th>City / Régió</th><th>Cím</th><th>Túradíj</th><th>Eszközdíj után</th></tr></thead><tbody>'+scenarios+'</tbody></table></div></section></div>';
+      out.innerHTML='<div class="rc-summary"><article><span>Becsült túradíj</span><strong>'+fmt(x.total)+'</strong><small>Autóhasználati levonás után, egyéb eszközdíj előtt</small></article><article><span>Eszközdíj után</span><strong>'+fmt(x.remaining)+'</strong><small>Adózás és egyéb kiadások előtt</small></article><article><span>Átlag egy körre</span><strong>'+fmt(x.average)+'</strong><small>Egyéb eszközdíj előtt</small></article></div><div class="rc-results"><section class="rc-card"><h3>Számítás részletei</h3>'+line('Körök / becsült címek',x.routes+' / '+new Intl.NumberFormat('hu-HU',{maximumFractionDigits:1}).format(x.addresses))+line('Alapdíj · nettó, lojalitás nélkül',fmt(x.routeBase))+line('Autóhasználat nettó · '+fmt(x.rent)+' / kör','−'+fmt(x.carRental))+line('Autóhasználat áfája · '+Number(inputs.vat)+'%','−'+fmt(x.carRentalVat))+line('Autóhasználat bruttó','−'+fmt(x.carRentalGross))+line('Megmaradó alapdíj',fmt(x.base))+line('Késedelmi bónusz',fmt(x.routes*Number(inputs.delay)))+line('Túramegfelelési bónusz',fmt(x.routes*Number(inputs.compliance)))+line('Ügyfélértékelési bónusz',fmt(x.routes*Number(inputs.rating)))+line('Címbónusz · '+fmt(x.addressBonus)+' / kör',fmt(x.addressTotal))+line('Lojalitási bónusz',fmt(x.loyaltyTotal))+'<h3 class="rc-subtitle">Telefondíj részletei</h3>'+line('Nettó díj · '+fmt(Number(inputs.phone))+' / kör',fmt(x.phoneBefore))+line('Kedvezmény · '+Math.round(x.discount*100)+'%','−'+fmt(x.phoneDiscount))+line('Nettó díj kedvezmény után',fmt(x.phoneNet))+line('ÁFA · '+Number(inputs.vat)+'%',fmt(x.phoneVat))+line('Fizetendő telefondíj · bruttó','−'+fmt(x.phoneGross))+line('Autó- és telefondíj összesen · bruttó','−'+fmt(x.carRentalGross+x.phoneGross))+'</section><section class="rc-card"><h3>Összehasonlítás</h3><p>A City / Régió arány a megadott megoszlást követi, egész körre kerekítve.</p><div class="rc-table"><table><thead><tr><th>Kör</th><th>City / Régió</th><th>Cím</th><th>Túradíj</th><th>Eszközdíj után</th></tr></thead><tbody>'+scenarios+'</tbody></table></div></section></div>';
     }catch(error){out.textContent=error.message;}};
-    form.addEventListener('input',render);
-    form.addEventListener('change',event=>{
+    const update=event=>{
       if(event.target===form.elements.vehicle){const own=event.target.value==='own';form.querySelector('[data-own-rates]').hidden=!own;for(const input of form.querySelectorAll('[data-own-rates] input')){input.disabled=!own;input.required=own;}}
       if(event.target===form.elements.loyalty)form.elements.loyaltyEnabled.checked=Number(form.elements.loyalty.value)>0;
       if(event.target===form.elements.loyaltyEnabled){
@@ -40,7 +39,9 @@
         else if(Number(form.elements.loyalty.value)===0)form.elements.loyalty.value='1000';
       }
       render();
-    });
+    };
+    form.addEventListener('input',update);
+    form.addEventListener('change',update);
     form.addEventListener('submit',event=>{event.preventDefault();if(form.reportValidity())render();});render();
   });
 })(globalThis);
