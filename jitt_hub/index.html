@@ -121,7 +121,7 @@
   <link rel="stylesheet" href="/warehouse-ramp-view.css?v=3">
   <link rel="stylesheet" href="/finance-parameters.css?v=1">
   <link rel="stylesheet" href="/data-center.css?v=1">
-  <link rel="stylesheet" href="/route-calculator.css?v=2">
+  <link rel="stylesheet" href="/route-calculator.css?v=4">
   <link rel="stylesheet" href="/invoice-wizard.css">
   <link rel="stylesheet" href="/schedule.css?v=month-filters">
   <link rel="stylesheet" href="/jobs.css?v=4">
@@ -208,17 +208,20 @@
       </dialog>
     </section>
     <section class="board route-calc" data-view="calculator" hidden>
-      <p class="rc-intro">L1 passzív · City és Régió · 2026. 11. 01-től érvényes díjszabás alapján</p>
+      <p class="rc-intro">City és Régió · a 2026. 11. 01-től érvényes díjszabás alapján</p>
       <div class="rc-layout"><section class="rc-card"><h3>Számítás beállításai</h3><form id="route-calculator-form" class="rc-form">
+        <label class="wide">Járműkategória<select name="vehicle"><option value="l1_passive">L1 passzív · saját kisautó</option><option value="l1_active">L1 aktív · megbízótól bérelt</option><option value="l2_passive_small">L2 passzív · 1 000 l alatt</option><option value="l2_active_small">L2 aktív · 1 000 l alatt</option><option value="l2_active_large">L2 aktív · legalább 1 000 l</option><option value="own">Jóváhagyott saját autó · egyedi díj</option></select></label>
+        <fieldset class="wide rc-own-rates" data-own-rates hidden><legend>Saját autó egyedi nettó alapdíja, lojalitás nélkül</legend><label>City / kör (Ft)<input type="number" name="ownCity" min="0" max="100000" step="1" disabled></label><label>Régió / kör (Ft)<input type="number" name="ownRegion" min="0" max="100000" step="1" disabled></label></fieldset>
         <label>City körök<input type="number" name="city" value="25" min="0" max="1000" step="1" required></label><label>Régió körök<input type="number" name="region" value="0" min="0" max="1000" step="1" required></label>
         <label class="wide">Átlagos cím / kör<input type="number" name="addresses" value="15" min="0" max="100" step="0.1" required></label>
         <label>Késedelmi bónusz / kör (Ft)<select name="delay"><option value="3000">3 000 Ft</option><option value="1000">1 000 Ft</option><option value="500">500 Ft</option><option value="0">0 Ft</option></select></label><label>Túramegfelelési bónusz / kör (Ft)<select name="compliance"><option value="3000">3 000 Ft</option><option value="1000">1 000 Ft</option><option value="500">500 Ft</option><option value="0">0 Ft</option></select></label>
         <label>Ügyfélértékelés / kör (Ft)<select name="rating"><option value="500">500 Ft</option><option value="300">300 Ft</option><option value="150">150 Ft</option><option value="0">0 Ft</option></select></label><label>Lojalitási összeg / kör<select name="loyalty"><option value="0">0 Ft</option><option value="500">500 Ft</option><option value="1000">1 000 Ft</option></select></label>
         <label class="wide rc-check"><input type="checkbox" name="loyaltyEnabled"> Lojalitási bónusszal számolok</label>
         <label class="wide rc-check"><input type="checkbox" name="addressEligible" checked> Jogosult a címbónuszra: nincs műszakkésés vagy meg nem jelenés</label>
-        <label>Eszközdíj / kör (nettó)<input type="number" name="phone" value="0" min="0" max="100000" step="1" required></label><label>Eszközdíj ÁFÁ-ja (%)<input type="number" name="vat" value="27" min="0" max="100" step="0.01" required></label>
+        <label>Egyéb eszközhasználat / kör (nettó Ft)<input type="number" name="phone" value="0" min="0" max="100000" step="1" required></label><label>Eszközhasználat ÁFÁ-ja (%)<input type="number" name="vat" value="27" min="0" max="100" step="0.01" required></label>
         <label class="wide rc-check"><input type="checkbox" name="discount"> Kísérleti eszközdíj-kedvezmény: 35 körtől 10%, 70 körtől 20%</label>
-      </form><p class="rc-note">A kategória táblázata 5 200 Ft / kör autóhasználati levonást tartalmaz. Saját mobilnál az eszközdíj 0 Ft; céges mobilnál a dokumentum 300 Ft / kört ír. A nettó eszközdíj ÁFÁ-ja külön állítható.</p></section>
+        <button type="submit" class="rc-recalculate wide">⟳ Újraszámolás</button>
+      </form><p class="rc-note">Az autóhasználatot a kiválasztott kategória alapján vonjuk le. Az egyéb eszközhasználat külön tétel: saját mobilnál 0 Ft, céges mobilnál a dokumentum szerint 300 Ft / kör; az ÁFA és az esetleges kedvezmény állítható.</p></section>
       <div><div id="route-calculator-output" aria-live="polite"></div><p class="rc-note">Becslés, nem végleges elszámolás. Az alapok nem tartalmaznak lojalitást; a hozzáadott lojalitás jogosultsága és a minőségi bónusz külön ellenőrzendő. A kedvezmény egy korábban egyeztetett feltételezés, nem a díjazási PDF szabálya. Expressz, borravaló, adó és egyéb költség nincs benne. Az átlagos címszám becslés.</p></div></div>
     </section>
     <section class="board" data-view="teamlead-daily" hidden><div data-teamlead-operational="daily"><div class="head"><div><h2>Napi operatív feladatok</h2><p>Mai beosztási eltérések és hiányzások</p></div><button class="c360-button" type="button" data-teamlead-refresh>Frissítés</button></div><label>Futár keresése <input class="search" type="search" data-teamlead-search placeholder="Név vagy futár ID"></label><div data-teamlead-content></div></div></section>
@@ -694,7 +697,7 @@
   <script src="/schedule-booking.js?v=slot-availability"></script>
   <script src="/database-search.js?v=teamlead-1"></script>
   <script src="/teamlead-operational.js?v=1"></script>
-  <script src="/route-calculator.js?v=1"></script>
+  <script src="/route-calculator.js?v=3"></script>
   <script src="/vehicle-calendar.js?v=planning-2" defer></script>
   <script src="/jobs.js?v=5" defer></script>
   <script>

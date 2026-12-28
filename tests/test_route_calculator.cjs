@@ -8,5 +8,11 @@ assert.equal(calculate({...base,city:35,phone:300,discount:true}).phoneGross,35*
 assert.equal(calculate({...base,city:70,phone:300,discount:true}).discount,.2);
 assert.equal(calculate({...base,city:1,loyalty:1000,loyaltyEnabled:true}).total,11800);
 assert.equal(calculate({...base,city:1,loyalty:0,loyaltyEnabled:true}).total,10800);
+for(const [vehicle,remaining,rent] of [['l1_passive',4300,5200],['l1_active',3500,6000],['l2_passive_small',5000,4500],['l2_active_small',5000,5000],['l2_active_large',5000,5500]]){
+ const result=calculate({...base,city:1,region:1,vehicle});assert.equal(result.base,remaining*2+1500);assert.equal(result.carRental,rent*2);
+}
+const own=calculate({...base,city:1,region:1,vehicle:'own',ownCity:9500,ownRegion:11000});assert.equal(own.base,20500);assert.equal(own.carRental,0);
+assert.throws(()=>calculate({...base,city:1,vehicle:'own',ownCity:'',ownRegion:''}));
+const fees=calculate({...base,city:35,phone:300,discount:true});assert.equal(fees.phoneBefore,10500);assert.equal(fees.phoneDiscount,1050);assert.equal(fees.phoneNet,9450);assert.equal(fees.phoneVat,2551.5);assert.equal(fees.phoneGross,12001.5);
 assert.throws(()=>calculate({...base,city:-1}));
 console.log('Route calculator: tiers, bonuses, eligibility, costs and discounts verified.');

@@ -1,0 +1,22 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+test('loyalty choices and recalculate button produce consistent results',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{
+  const page=await browser.newPage();const html=fs.readFileSync('jitt_hub/index.html','utf8');
+  const form=html.match(/<form id="route-calculator-form"[\s\S]*?<\/form>/)[0];
+  await page.setContent(form+'<div id="route-calculator-output"></div>');
+  await page.addScriptTag({content:fs.readFileSync('jitt_hub/route-calculator.js','utf8')});
+  await page.evaluate(()=>document.dispatchEvent(new Event('DOMContentLoaded')));
+  await page.locator('[name=city]').fill('30');await page.locator('[name=addresses]').fill('17');
+  const total=page.locator('.rc-summary strong').first();assert.match(await total.innerText(),/363\s*000/);
+  await page.locator('[name=loyalty]').selectOption('1000');assert.equal(await page.locator('[name=loyaltyEnabled]').isChecked(),true);assert.match(await total.innerText(),/393\s*000/);
+  await page.getByRole('button',{name:'Újraszámolás'}).click();assert.match(await total.innerText(),/393\s*000/);
+  await page.locator('[name=loyalty]').selectOption('0');assert.equal(await page.locator('[name=loyaltyEnabled]').isChecked(),false);assert.match(await total.innerText(),/363\s*000/);
+  await page.locator('[name=loyaltyEnabled]').check();assert.equal(await page.locator('[name=loyalty]').inputValue(),'1000');assert.match(await total.innerText(),/393\s*000/);
+  await page.locator('[name=loyaltyEnabled]').uncheck();assert.equal(await page.locator('[name=loyalty]').inputValue(),'0');assert.match(await total.innerText(),/363\s*000/);
+  await page.locator('[name=vehicle]').selectOption('l2_active_small');assert.match(await total.innerText(),/384\s*000/);
+  assert.match(await page.locator('#route-calculator-output').innerText(),/Autóhasználat/);
+  await page.locator('[name=vehicle]').selectOption('own');assert.equal(await page.locator('[data-own-rates]').isVisible(),true);
+  await page.locator('[name=ownCity]').fill('9500');await page.locator('[name=ownRegion]').fill('11000');assert.match(await total.innerText(),/519\s*000/);
+ }finally{await browser.close()}
+});
