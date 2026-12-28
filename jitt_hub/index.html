@@ -918,7 +918,7 @@
       window.hubTeamLead=String(user?.role||'').toLowerCase()==='teamlead';
       window.hubSuperCoordinator=window.hubTeamLead||String(user?.role||'').toLowerCase()==='supercoordinator';
       document.body.classList.toggle('hub-supercoordinator',window.hubSuperCoordinator);
-      $$('.nav button[data-board]').forEach(button=>button.hidden=window.hubSuperCoordinator&&!(window.hubTeamLead?['attendance','reki','schedule','car360','jobs','database','daily','couriers']:['attendance','reki']).includes(button.dataset.board));
+      $$('.nav button[data-board]').forEach(button=>button.hidden=window.hubSuperCoordinator&&!(window.hubTeamLead?['attendance','reki','schedule','car360','jobs','database','daily','couriers','calculator']:['attendance','reki']).includes(button.dataset.board));
       $$('[data-c360-overview]').forEach(button=>button.hidden=window.hubSuperCoordinator&&!(window.hubTeamLead?['attendance','reki','schedule','car360']:['attendance','reki']).includes(button.dataset.c360Overview));
       showApp();
       if(typeof configureDatabaseAccess==='function')configureDatabaseAccess(window.hubTeamLead);
@@ -954,7 +954,7 @@
     };
     let courierOverviewView = 'attendance';
     function openHubBoard(board) {
-      if(window.hubSuperCoordinator&&!(window.hubTeamLead?['attendance','reki','schedule','car360','jobs','database','daily','couriers']:['attendance','reki']).includes(board))return;
+      if(window.hubSuperCoordinator&&!(window.hubTeamLead?['attendance','reki','schedule','car360','jobs','database','daily','couriers','calculator']:['attendance','reki']).includes(board))return;
       if ($('#app').classList.contains('courier360-open')) closeCourier360();
       const overview = board === 'attendance';
       const view = overview ? courierOverviewView : window.hubTeamLead&&['daily','couriers'].includes(board)?'teamlead-'+board:board;

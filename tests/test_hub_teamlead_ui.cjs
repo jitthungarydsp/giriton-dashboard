@@ -13,3 +13,10 @@ test('teamlead operational views and database filters hide financial data',async
   await page.getByText('Teszt Futár').waitFor();assert.match(await page.locator('[data-teamlead-operational=daily]').innerText(),/Hub–MűszakPro eltérések/);
  }finally{await browser.close()}
 });
+test('teamlead menu allows calculator without exposing settlement menus',()=>{
+ const html=fs.readFileSync('jitt_hub/index.html','utf8');
+ const lists=[...html.matchAll(/window\.hubTeamLead\?\[([^\]]+)\]:\['attendance','reki'\]/g)].map(match=>match[1].split(',').map(s=>s.trim().replaceAll("'",'')));
+ const menu=lists.filter(list=>list.includes('jobs'));
+ assert.equal(menu.length,2);
+ for(const list of menu){assert.ok(list.includes('calculator'));for(const forbidden of ['finance','monthly-finance','process','invoice-templates'])assert.ok(!list.includes(forbidden));}
+});
