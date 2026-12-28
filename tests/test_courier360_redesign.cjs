@@ -32,3 +32,42 @@ test('redesigned routes and navigation remain usable on narrow screens',async()=
   assert.equal(tabs.overflow,'auto');assert(tabs.scroll>=tabs.client);
  }finally{await browser.close()}
 });
+test('live view uses separate real-data cards without inventing shift duration',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{
+  const page=await browser.newPage();await page.setContent('<main id="courier360-page" data-c360-view="live"><div id="content"></div></main>');
+  await page.evaluate(()=>{window.esc=v=>String(v??'');window.nf={format:String};window.c360Date=v=>v||'—';window.c360Time=v=>String(v||'—').slice(0,5);window.c360Missing=v=>v;window.c360DailyRoutes=()=>'<div>Rögzített túrák</div>';window.c360Calendar=()=>'<button data-c360-day="2026-12-29">29</button>';window.c360Pair=(a,b)=>'<div>'+a+': '+b+'</div>';window.c360Source=()=>'';});
+  const src=fs.readFileSync('jitt_hub/courier360.js','utf8');await page.addScriptTag({content:src.slice(src.indexOf('function c360Live('),src.indexOf('const c360PerformanceTitles='))});
+  await page.evaluate(()=>document.querySelector('#content').innerHTML=c360Live({date:'2026-12-29',periodStart:'2026-12-01',complaints:[],operational:{shifts:[{date:'2026-12-29',start:'08:45',end:'09:00',warehouse:'BUD1',source:'Hub'}],nextShift:null,route:{id:'10',warehouse:'BUD1',active:true,completedStops:2,totalStops:5}}}));
+  assert.equal(await page.locator('.c360-live-shifts,.c360-live-route-card,.c360-live-calendar,.c360-live-day-summary').count(),4);
+  assert.match(await page.locator('.c360-live-shifts').innerText(),/08:45–09:00/);assert.match(await page.locator('.c360-live-shifts').innerText(),/indulási idősávok/);
+  assert.equal(await page.locator('[data-c360-day]').count(),1);assert.equal(await page.locator('[data-c360-monthly-route="10"]').count(),1);
+ }finally{await browser.close()}
+});
+test('all courier sections stay stacked and finance content survives navigation',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{
+  const page=await browser.newPage();await page.setContent('<main id="courier360-page"></main>');
+  await page.evaluate(()=>{window.$=s=>document.querySelector(s);window.$$=s=>[...document.querySelectorAll(s)];window.esc=v=>String(v??'');window.hubSuperCoordinator=false;window.c360Today=()=> '2026-12-29';window.c360OperationalMonth=()=> '2026-12';window.c360PinnedCouriers=new Map();window.c360DayOpener=null;
+   window.courier360State={tab:'live',date:'2026-12-29',month:'2026-12',payload:{courier:{id:'1',name:'Futár'},periodStart:'2026-12-01',date:'2026-12-29',sources:[],operational:{fresh:true},legacyAliases:[],payment:{}}};
+   window.c360Tabs=[['live','Élő helyzet'],['cars','Autók'],['routes','Túrák'],['statistics','Statisztika'],['finance','Pénzügy'],['complaints','Reklamáció'],['logs','Napló']];
+   for(const name of ['c360Live','c360Cars','c360Routes','c360Statistics','c360Finance','c360Complaints','c360Logs','c360Profile','c360Header','c360TabHeading'])window[name]=()=>'<p>'+name+'</p>';
+   window.c360LoadMonthlyTab=(_p,tab)=>{(window.loaded||=[]).push(tab)};window.c360LoadCalendar=()=>{};window.c360LoadFinanceDetails=()=>{};window.c360LoadHubExcelFinance=()=>{};window.c360LoadFinanceWorkflow=()=>{};window.c360ObserveFinanceSticky=()=>{};window.c360LoadPortrait=()=>{};window.c360RefreshLive=()=>{};
+   window.IntersectionObserver=class{observe(){} unobserve(){} disconnect(){}};Element.prototype.scrollIntoView=function(){window.lastScroll=this.id};});
+  const src=fs.readFileSync('jitt_hub/courier360.js','utf8');await page.addScriptTag({content:src.slice(src.indexOf('const c360TabContent ='),src.indexOf('let c360PerformanceRefreshPending='))});
+  await page.evaluate(()=>renderCourier360());
+  assert.deepEqual(await page.locator('[data-c360-section]').evaluateAll(nodes=>nodes.map(node=>node.dataset.c360Section)),['live','cars','routes','statistics','finance','complaints','logs']);
+  await page.evaluate(()=>{document.querySelector('#c360-section-finance .c360-content').textContent='Megőrzött tervezet';c360SelectTab('cars');});
+  assert.equal(await page.locator('#c360-section-finance .c360-content').innerText(),'Megőrzött tervezet');assert.equal(await page.evaluate(()=>window.lastScroll),'c360-section-cars');
+  await page.evaluate(()=>{c360EnsureSection('statistics');c360EnsureSection('statistics')});assert.equal((await page.evaluate(()=>window.loaded)).filter(x=>x==='statistics').length,1);
+  await page.evaluate(()=>{window.hubSuperCoordinator=true;renderCourier360()});assert.equal(await page.locator('#c360-section-finance').count(),0);
+ }finally{await browser.close()}
+});
+test('route selection updates the inline panel and ignores an older response',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{
+  const page=await browser.newPage();await page.setContent('<button data-c360-inline-route="1" data-route-date="2026-12-29"></button><button data-c360-inline-route="2" data-route-date="2026-12-29"></button><div id="c360-inline-route"></div>');
+  await page.evaluate(()=>{window.$=s=>document.querySelector(s);window.esc=v=>String(v??'');window.courier360State={sequence:3,payload:{courier:{id:'10'},operational:{}}};window.pending={};window.api=url=>new Promise(resolve=>{window.pending[new URL(url,'https://example.test').searchParams.get('route')]=resolve});window.c360CurrentRoute=p=>'<p>Túra '+p.operational.route.id+'</p>';});
+  const src=fs.readFileSync('jitt_hub/courier360.js','utf8');await page.addScriptTag({content:src.slice(src.indexOf('let c360InlineRouteRequest='),src.indexOf('const c360FinanceCards='))});
+  await page.evaluate(()=>{const buttons=document.querySelectorAll('[data-c360-inline-route]');c360ShowInlineRoute(buttons[0]);c360ShowInlineRoute(buttons[1]);window.pending['2']({courierId:'10',date:'2026-12-29',route:{id:'2'}})});
+  await page.getByText('Túra 2',{exact:true}).waitFor();await page.evaluate(()=>window.pending['1']({courierId:'10',date:'2026-12-29',route:{id:'1'}}));
+  assert.equal(await page.locator('#c360-inline-route').innerText(),'Túra 2');assert.equal(await page.locator('[data-c360-inline-route="2"]').getAttribute('aria-pressed'),'true');
+ }finally{await browser.close()}
+});

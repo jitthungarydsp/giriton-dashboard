@@ -68,6 +68,7 @@ export async function hubVehicleDay(date,env,read,now=new Date()){
  } catch {boxSource='import';}
  const recentLive=liveResult.ok?liveResult.rows.filter(row=>{const at=Date.parse(row.fetched_at);return Number.isFinite(at)&&at>=now.getTime()-LIVE_MAX_AGE_MS&&at<=now.getTime()+60000&&localDay(new Date(at))===date;}):[];
  const result=buildHubVehicleDay(shifts,assignments,fleet,routes,people,boxes,identityResult.rows,sourceStatus,recentLive);
+ result.occupiedPlates=[...new Set(boxes.filter(row=>text(row.work_date)===date&&text(row.box_status).toUpperCase()==='FOGLALT').map(row=>normalize(row.plate_key)).filter(Boolean))];
  result.liveAvailable=liveResult.ok;
  result.boxSource=boxSource;
  if(boxSource==='muszakpro')result.sheetSyncedAt=text(snapshotResult.rows[0].last_synced_to_supa_at)||null;

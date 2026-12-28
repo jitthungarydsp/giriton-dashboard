@@ -74,6 +74,9 @@ test('Courier finance pins summary and totals and opens Excel route details and 
  await page.evaluate(()=>{
   document.querySelector('.hub-finance-groups').style.minHeight='';
   scrollTo(0,0);
+  const content=document.querySelector('.c360-content'),section=document.createElement('section');
+  section.id='c360-section-finance';section.dataset.loaded='true';content.before(section);section.append(content);
+  courier360State.tab='live';
  });
  await page.addScriptTag({content:`async function api(url,opt){
   if(url.startsWith('/api/courier360-expense-invoices?')){

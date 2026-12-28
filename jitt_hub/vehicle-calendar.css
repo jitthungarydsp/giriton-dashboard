@@ -152,3 +152,25 @@
 #car360-hub-detail { background:#12162c; padding:16px; }#car360-hub-detail h3 { font-size:19px; }#car360-hub-detail .car360-person { display:flex; align-items:center; gap:12px; background:#242044; border:1px solid #4e427f; border-radius:9px; padding:12px; }.car360-person > span { display:grid; place-items:center; border-radius:50%; width:44px; height:44px; background:#5942a1; font-size:22px; }.car360-person p { margin:4px 0 0; }#car360-hub-assign { border:0; padding:0; }#car360-hub-assign button { margin-top:12px; min-height:42px; background:#7849db; font-weight:700; }.car360-hub-detail-card { background:transparent; border:0; border-bottom:1px solid #373750; border-radius:0; padding:12px 0; }
 @media(max-width:1050px){.car360-hub-layout {grid-template-columns:1fr;} .car360-hub-filters {grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:650px){.car360-hub-page {padding:16px;} .car360-hub-page h2 {font-size:22px;} .car360-hub-summary {grid-template-columns:1fr 1fr;} .car360-hub-summary > div {padding:10px;gap:8px;} .car360-hub-summary i {width:36px;height:36px;} .car360-hub-summary strong {font-size:24px;} .car360-table-title {align-items:flex-start;flex-direction:column;} }
+
+.car360-view-switch {display:flex;flex-wrap:wrap;gap:7px;margin:0 0 16px}
+.car360-view-switch [aria-pressed="true"] {background:#6745b4;border-color:#ae8aff}
+.car360-planner-head {display:flex;justify-content:space-between;align-items:start;gap:15px;flex-wrap:wrap;margin:18px 0}
+.car360-planner-head h3,.car360-planner-grid h3 {margin:0;color:#f5f2ff;font-size:18px}
+.car360-planner-head p,.car360-planner-grid p {color:#b4b1ce;font-size:13px;line-height:1.5;margin:6px 0}
+.car360-plan-save {background:#7545db!important;border-color:#a17cf8!important}
+.car360-planner-notice {padding:11px 13px;border:1px solid #6f5c2f;border-radius:9px;background:#302a22;color:#f3d996;font-size:12px;line-height:1.5}
+.car360-planner-grid {display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:14px;margin-top:12px}
+.car360-planner-grid>section {min-width:0;padding:16px;border:1px solid #454064;border-radius:12px;background:#12162c}
+.car360-planner-grid h3 span {color:#bdaaf1;font-size:13px}
+.car360-planner-cars,.car360-planner-rows {display:grid;gap:8px;max-height:62vh;overflow:auto;margin-top:14px;padding:2px}
+.car360-planner-car {display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px;border:1px solid #4d5275;border-radius:9px;background:#20213d;color:#eeeaff;text-align:left;cursor:grab}
+.car360-planner-car[aria-pressed="true"] {border-color:#b89aff;background:#443274;box-shadow:0 0 0 1px #b89aff}
+.car360-planner-car small,.car360-planner-row small,.car360-planner-row span {color:#b7b2d1;font-size:12px}
+.car360-planner-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,.7fr);gap:12px;align-items:center;padding:13px;border:1px dashed #71639b;border-radius:9px;background:#1a1b32;cursor:pointer}
+.car360-planner-row:hover,.car360-planner-row:focus-visible {border-color:#c3a9ff;background:#262042}
+.car360-planner-row strong,.car360-planner-row small,.car360-planner-row span {display:block;overflow-wrap:anywhere}
+.car360-planner-row strong {margin:3px 0}.car360-planner-row [data-plan-remove] {margin-top:5px;font-size:11px}
+.car360-planner-grid [role="button"]:focus-visible,.car360-planner-car:focus-visible {outline:2px solid #c3a9ff;outline-offset:2px}
+@media(max-width:800px){.car360-planner-grid{grid-template-columns:1fr}.car360-planner-cars{display:flex;max-height:none;overflow-x:auto}.car360-planner-car{flex:none;min-width:150px}.car360-planner-rows{max-height:none}}
+@media(max-width:480px){.car360-planner-row{grid-template-columns:1fr}}

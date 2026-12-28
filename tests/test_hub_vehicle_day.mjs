@@ -31,9 +31,9 @@ test('current MűszakPro snapshot replaces old import, including removals and ch
  const headers=['work_date','warehouse','box_id','display_plate','booked_email','box_status','shifts_json'];
  const shift={id:'a',work_date:'2026-12-21',courier_id:7725,warehouse_code:'BUD1',slot_from:'08:00',active:true};
  const imported={work_date:'2026-12-21',warehouse:'BUD1',box_status:'FOGLALT',booked_email:'a@example.hu',plate_key:'OLD123',source_data:{shifts_json:'["BUD1_08:00"]'}};
- let snapshot={headers_json:headers,rows_json:[['2026-12-21','BUD1','1','NEW-123','a@example.hu','FOGLALT','["BUD1_08:00"]']],last_synced_to_supa_at:'2026-12-20T12:00:00Z'};
+ let snapshot={headers_json:headers,rows_json:[['2026-12-21','BUD1','1','NEW-123','a@example.hu','FOGLALT','["BUD1_08:00"]'],['2026-12-21','BUD1','2','BUSY-456','other@example.hu','FOGLALT','[]']],last_synced_to_supa_at:'2026-12-20T12:00:00Z'};
  const read=async(_env,_schema,table)=>({courier_hub_shift_bookings_raw:[shift],vehicle_box_schedule:[imported],courier_master:[{courier_id:7725,email:'a@example.hu'}],mp_sheet_snapshots:[snapshot]}[table]||[]);
- let result=await hubVehicleDay('2026-12-21',{},read);assert.equal(result.rows[0].plate,'NEW123');assert.equal(result.boxSource,'muszakpro');assert.equal(result.sheetSyncedAt,snapshot.last_synced_to_supa_at);
+ let result=await hubVehicleDay('2026-12-21',{},read);assert.equal(result.rows[0].plate,'NEW123');assert.deepEqual(result.occupiedPlates,['NEW123','BUSY456']);assert.equal(result.boxSource,'muszakpro');assert.equal(result.sheetSyncedAt,snapshot.last_synced_to_supa_at);
  snapshot={...snapshot,rows_json:[]};result=await hubVehicleDay('2026-12-21',{},read);assert.equal(result.rows[0].plate,'');
  snapshot={headers_json:['invalid'],rows_json:[]};result=await hubVehicleDay('2026-12-21',{},read);assert.equal(result.rows[0].plate,'OLD123');assert.equal(result.boxSource,'import');
 });
