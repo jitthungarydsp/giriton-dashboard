@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const {calculate}=require('../jitt_hub/route-calculator.js');
+const base={city:0,region:0,addresses:15,delay:3000,compliance:3000,rating:500,loyalty:1000,loyaltyEnabled:false,phone:0,vat:27,addressEligible:true,discount:false};
+for(const [city,total] of [[1,10800],[10,108000],[25,292500],[30,351000],[40,500000]])assert.equal(calculate({...base,city}).total,total);
+assert.equal(calculate({...base,region:40}).total,560000);
+assert.equal(calculate({...base,city:40,addressEligible:false}).total,432000);
+assert.equal(calculate({...base,city:35,phone:300,discount:true}).phoneGross,35*300*.9*1.27);
+assert.equal(calculate({...base,city:70,phone:300,discount:true}).discount,.2);
+assert.equal(calculate({...base,city:1,loyalty:1000,loyaltyEnabled:true}).total,11800);
+assert.throws(()=>calculate({...base,city:-1}));
+console.log('Route calculator: tiers, bonuses, eligibility, costs and discounts verified.');
