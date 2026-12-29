@@ -314,7 +314,7 @@ function courierCartInputs(supplied) {
     ({work_date,courier_id,approved_shifts}))),dry_run:'false'};
 }
 
-export async function jobsRequest(request, url, env, respond) {
+export async function jobsRequest(request, url, env, respond, {teamlead=false}={}) {
   const token = String(env.JITT_HUB_GITHUB_TOKEN || '').trim();
   const id = url.searchParams.get('job');
   const entry = catalogById.get(id);
@@ -364,6 +364,7 @@ export async function jobsRequest(request, url, env, respond) {
   const payload = await request.json().catch(() => null);
   const selected = catalogById.get(payload?.job);
   if (!selected || selected.unavailable) return respond({ error: 'Ez a job innen nem indítható.' }, 400);
+  if (teamlead && payload.scope !== undefined) return respond({error:'Csak a Jobok felület indításai engedélyezettek.'},403);
   const cart = payload.scope === 'courier-cart';
   const targeted = cart || payload.scope === 'courier-day';
   if ((payload.scope !== undefined && !targeted) || (targeted && selected.id !== 'pwa-auto-booking')) {

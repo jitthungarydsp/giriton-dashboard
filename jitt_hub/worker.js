@@ -164,7 +164,7 @@ function hubTeamLeadEndpointAllowed(path, method) {
     '/api/schedule-month-brief':['GET'],'/api/schedule-day-draft':['GET'],
     '/api/schedule-booking-preview':['GET'],'/api/schedule-booking-attempts':['GET'],
     '/api/schedule-month-brief/hub-refresh':['GET','POST'],'/api/hub-vehicle-day':['GET','POST'],
-    '/api/jobs':['GET'],'/api/database-search':['GET'],'/api/teamlead-daily':['GET'],
+    '/api/jobs':['GET','POST'],'/api/database-search':['GET'],'/api/teamlead-daily':['GET'],
   };
   return Boolean(allowed[path]?.includes(method));
 }
@@ -5106,12 +5106,11 @@ async function hubFetch(request, env, executionContext) {
       if (!['GET', 'POST'].includes(request.method)) return jsonResponse({ error: 'Csak GET vagy POST kérés támogatott.' }, 405);
       const access = await requireDashboardUser(request, env);
       if (access.error) return access.error;
-      if(isHubTeamLead(access.user)&&url.search)return jsonResponse({error:'A részletes jobnaplóhoz nincs jogosultság.'},403);
+      const teamlead=isHubTeamLead(access.user);
+      if(teamlead&&url.search&&(!url.searchParams.has('job')||!url.searchParams.has('run')||[...url.searchParams.keys()].some(k=>!['job','run'].includes(k))))return jsonResponse({error:'A részletes jobnaplóhoz nincs jogosultság.'},403);
       try {
         const { jobsRequest } = await import('./functions/jobs-api.mjs');
-        const result=await jobsRequest(request, url, env, jsonResponse);
-        if(isHubTeamLead(access.user)&&result.ok){const data=await result.json();return jsonResponse({connected:Boolean(data.connected),readOnly:true,jobs:(data.jobs||[]).filter(job=>['Foglalás','MűszakPro','Futártörzs'].includes(job.group)).map(job=>({...job,unavailable:'Teamlead nézetben a jobok csak megtekinthetők.'}))});}
-        return result;
+        return await jobsRequest(request, url, env, jsonResponse, {teamlead});
       } catch {
         return jsonResponse({ error: 'A Jobok felület most nem érhető el.' }, 502);
       }
