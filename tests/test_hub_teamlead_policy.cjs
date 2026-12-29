@@ -8,9 +8,12 @@ test('teamlead is separate and can access operational endpoints without financia
  for(const path of ['/api/settlement-dashboard','/api/database-search-receipt','/api/courier360-finance-details','/api/hub-finance-workbench','/api/pwa-finance-source','/api/courier360-payment-close'])assert.equal(c.hubTeamLeadEndpointAllowed(path,'GET'),false,path);
  assert.equal(c.hubTeamLeadEndpointAllowed('/api/database-search','GET'),true);
  assert.equal(c.hubTeamLeadEndpointAllowed('/api/teamlead-daily','GET'),true);
- assert.equal(c.hubTeamLeadEndpointAllowed('/api/jobs','POST'),false);
+ assert.equal(c.hubTeamLeadEndpointAllowed('/api/jobs','POST'),true);
  assert.equal(c.hubSuperCoordinatorEndpointAllowed('/api/schedule-week','GET'),false);
+ assert.equal(c.hubTeamLeadEndpointAllowed('/api/jobs','DELETE'),false);
+ assert.equal(c.hubSuperCoordinatorEndpointAllowed('/api/jobs','POST'),false);
  c.currentPwaUser=async()=>user;
+ assert.equal((await c.hubFetch(new Request('https://test.example/api/jobs?job=pwa-auto-booking&run=42&details=booking'),{})).status,403);
  for(const path of ['/api/settlement-dashboard','/api/courier360-finance-details','/api/hub-finance-workbench'])assert.equal((await c.hubFetch(new Request('https://test.example'+path),{})).status,403);
  const worker=vm.runInContext('worker',c);
  c.supabaseFetch=async(_env,_schema,table)=>table==='courier_master'?[{courier_id:3,courier_name:'Teszt',hub_profile_active:true,bank_account_number:'secret',payable_huf:123}]:[{courier_id:3,courier_name:'Teszt',comparison_reason:'Eltérés',payable_huf:123}];
@@ -20,4 +23,28 @@ test('teamlead is separate and can access operational endpoints without financia
  c.hubFetch=async()=>Response.json({courier:{id:'3',name:'Test',bank_account_number:'secret'},finance:{amount:50},operational:{route:{id:'4',tipHuf:42}}});
  const response=await worker.fetch(new Request('https://test.example/api/courier360'),{},{}),body=await response.json();
  assert.equal(body.finance,null);assert.equal(body.courier.bank_account_number,undefined);assert.equal(body.operational.route.tipHuf,undefined);
+});
+
+test('teamlead can launch catalog jobs and track runs without detailed logs',async()=>{
+ const c={URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,Intl,Date,AbortSignal,atob,btoa,console,crypto:require('node:crypto').webcrypto};
+ vm.createContext(c);
+ vm.runInContext(fs.readFileSync('jitt_hub/worker.js','utf8').replace('export default','const worker =').replaceAll("await import('./functions/jobs-api.mjs')","jobsModule"),c);
+ c.currentPwaUser=async()=>({role:'teamlead',username:'test'});
+ const calls=[];
+ c.jobsModule={jobsRequest:async(req,url,env,respond,options)=>{
+   assert.equal(options.teamlead,true);
+   calls.push(req.method);
+   if(req.method==='POST')return respond({run:{id:'42'}},202);
+   return respond(url.search?{run:{id:'42'}}:{connected:true,jobs:[{group:'Elszámolás'},{group:'Gmail-szinkronok'}]});
+ }};
+ const api=(suffix='',method='GET')=>c.hubFetch(new Request('https://test.example/api/jobs'+suffix,{method}),{});
+ assert.equal((await (await api()).json()).jobs.length,2);
+ assert.equal((await api('','POST')).status,202);
+ assert.equal((await (await api('?job=example&run=42')).json()).run.id,'42');
+ assert.equal((await api('?job=example&run=42&details=booking')).status,403);
+ assert.deepEqual(calls,['GET','POST','GET']);
+ const {jobsRequest}=await import('../jitt_hub/functions/jobs-api.mjs');
+ const url=new URL('https://test.example/api/jobs');
+ const req=new Request(url,{method:'POST',headers:{origin:url.origin,'content-type':'application/json'},body:JSON.stringify({job:'pwa-auto-booking',scope:'courier-cart'})});
+ assert.equal((await jobsRequest(req,url,{},c.jsonResponse,{teamlead:true})).status,403);
 });
