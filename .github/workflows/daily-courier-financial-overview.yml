@@ -94,6 +94,24 @@ jobs:
           echo "WAREHOUSE_ID=${WAREHOUSE_ID:-all}"
           echo "DRY_RUN=$DRY_RUN"
 
+      - name: Restore shared Courier Hub session
+        env:
+          SYNC_YEAR: ${{ steps.period.outputs.year }}
+          SYNC_MONTH: ${{ steps.period.outputs.month }}
+          SYNC_WAREHOUSE: ${{ steps.period.outputs.warehouse_id }}
+        run: |
+          python - <<'PY'
+          import os
+          from scripts.shared_courier_hub_session import restore
+          warehouse = os.environ.get('SYNC_WAREHOUSE') or '1'
+          year, month = os.environ['SYNC_YEAR'], os.environ['SYNC_MONTH']
+          probe = f'/services/courier-hub-service/external/warehouses/{warehouse}/dsps/8/financial-overview/courier-overview?year={year}&month={month}'
+          if restore(os.environ['COURIER_HUB_AUTH_CACHE_FILE'], probe, wait_on_unavailable=False):
+              print('Shared Courier Hub session restored.')
+          else:
+              print('Shared session unavailable; the configured refresh flow remains available.')
+          PY
+
       - name: Sync Courier Hub financial overview raw
         run: |
           CMD=(python scripts/sync_courier_financial_overview.py --year "${{ steps.period.outputs.year }}" --month "${{ steps.period.outputs.month }}")
@@ -120,6 +138,7 @@ jobs:
         run: python scripts/build_courier_hub_statistics.py --year "${{ steps.period.outputs.year }}" --month "${{ steps.period.outputs.month }}" --skip-google-routes --apply
 
       - name: Save courier performance and compliance snapshots
+        if: ${{ !cancelled() && steps.period.outcome == 'success' }}
         env:
           SYNC_YEAR: ${{ steps.period.outputs.year }}
           SYNC_MONTH: ${{ steps.period.outputs.month }}
