@@ -13,3 +13,8 @@ test('database projection excludes financial fields and does not invent delay da
  const result=databasePerformance({...q,type:'routes'},[{route_id:1,work_date:'2026-12-03',orders:4,customer_tips_huf:999}],[]);
  assert.equal(result.routes[0].avgDelayMinutes,null);assert.equal(result.routes[0].customer_tips_huf,undefined);
 });
+
+test('route detail uses stored performance values when available',()=>{
+ const result=databasePerformance({...q,type:'routes'},[{route_id:1,work_date:'2026-12-03',orders:4}],[],[{route_id:1,raw_route:{avgDelayMinutes:-14.5,finalDelayMinutes:9,deliveredCount:3}}]);
+ assert.equal(result.routes[0].avgDelayMinutes,-14.5);assert.equal(result.routes[0].finalDelayMinutes,9);assert.equal(result.routes[0].deliveredCount,3);
+});

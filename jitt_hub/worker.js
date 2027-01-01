@@ -5139,7 +5139,24 @@ async function hubFetch(request, env, executionContext) {
           return jsonResponse({couriers:[...result.values()],unmatched,fetchedAt:new Date().toISOString(),warehouse:query.warehouse});
         }catch(error){return jsonResponse({error:'A MűszakPro-foglalások nem tölthetők be.'},503);}
       }
-      if(query.type==='detail')return jsonResponse({error:'A részletes kategorizálás nincs eltárolva az adatbázisban.'},404);
+      if(query.type==='detail'){
+        try{
+          const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+          const rows=await supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_performance_detail',{courier_id:'eq.'+query.courier,warehouse_id:'eq.'+query.warehouse,dsp_id:'eq.8',requested_date:'lte.'+query.to,select:'requested_date,response_json,fetched_at',order:'requested_date.desc,fetched_at.desc',limit:1});
+          if(!rows.length)return jsonResponse({error:'Ehhez a futárhoz és időszakhoz még nincs mentett kategorizálás.'},404);
+          const {projectPerformance}=await import('./courier-performance.mjs');
+          return jsonResponse({...projectPerformance('detail',rows[0].response_json),requestedDate:rows[0].requested_date,fetchedAt:rows[0].fetched_at,source:'database'});
+        }catch(error){return jsonResponse({error:'A mentett kategorizálás nem érhető el.'},503);}
+      }
+      if(query.type==='summary'){
+        try{
+          const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+          const snapshots=await supabaseFetch(sources,PUBLIC_SCHEMA,'raw_jitt_invoice_perf_bud'+query.warehouse,{date_from:'eq.'+query.from,date_to:'eq.'+query.to,dsp_id:'eq.8',dsp_code:'eq.JIT',source_name:'eq.courier_hub_performance_couriers',status_code:'eq.200',select:'response_json,fetched_at',order:'fetched_at.desc',limit:1});
+          const snapshot=snapshots[0];if(snapshot&&Array.isArray(snapshot.response_json?.couriers)&&snapshot.response_json.couriers.length){
+            const {projectPerformance}=await import('./courier-performance.mjs');return jsonResponse({...projectPerformance('summary',snapshot.response_json),fetchedAt:new Date().toISOString(),sourceUpdatedAt:snapshot.fetched_at,warehouse:query.warehouse,source:'courier_hub_snapshot'});
+          }
+        }catch(error){ /* Fall back to the stored route and shift data. */ }
+      }
       try{
         const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
         const range={work_date:'gte.'+query.from,and:'(work_date.lte.'+query.to+')',warehouse_id:'eq.'+query.warehouse,dsp_id:'eq.8',limit:50001};
@@ -5147,8 +5164,9 @@ async function hubFetch(request, env, executionContext) {
         const tasks=[];
         if(query.type!=='shifts')tasks.push(supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_route_statistics',{...range,order:'work_date.asc,route_id.asc',select:'courier_id,courier_name,route_id,work_date,orders,stops,late_stop_count,vehicle_plate,departed_at,returned_at,updated_at'}));else tasks.push(Promise.resolve([]));
         if(query.type!=='routes')tasks.push(supabaseFetch(sources,PUBLIC_SCHEMA,'courier_shift_overview',{...range,order:'work_date.asc,shift_key.asc',select:'courier_id,courier_name,work_date,shift_start,shift_end,actual_start_at,evaluation,raw_shift,updated_at'}));else tasks.push(Promise.resolve([]));
-        const [routes,shifts]=await Promise.all(tasks);if(routes.length>50000||shifts.length>50000)throw Error('Túl sok adat: válassz rövidebb időszakot.');
-        const {databasePerformance}=await import('./courier-performance-db.mjs');return jsonResponse(databasePerformance(query,routes,shifts));
+        if(query.type==='routes')tasks.push(supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_performance_routes',{...range,order:'work_date.asc,route_id.asc',select:'route_id,work_date,raw_route'}));else tasks.push(Promise.resolve([]));
+        const [routes,shifts,performanceRoutes]=await Promise.all(tasks);if(routes.length>50000||shifts.length>50000||performanceRoutes.length>50000)throw Error('Túl sok adat: válassz rövidebb időszakot.');
+        const {databasePerformance}=await import('./courier-performance-db.mjs');return jsonResponse(databasePerformance(query,routes,shifts,performanceRoutes));
       }catch(error){return jsonResponse({error:'Az adatbázisból nem sikerült betölteni a statisztikát.'},503);}
     }
 

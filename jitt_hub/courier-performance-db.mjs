@@ -2,10 +2,14 @@ const n=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Numb
 const ratio=(a,b)=>a===null||b===null?null:b?a/b:0;
 const clean=value=>String(value??'').trim();
 const shiftValue=row=>row.raw_shift&&typeof row.raw_shift==='object'?row.raw_shift:{};
-export function databasePerformance(query,routes,shifts){
+export function databasePerformance(query,routes,shifts,performanceRoutes=[]){
   const bySlot=new Map();for(const row of shifts){const raw=shiftValue(row),id=[clean(row.courier_id),clean(row.work_date),clean(raw.plannedStart||row.shift_start),clean(raw.plannedEnd||row.shift_end)].join('|');const old=bySlot.get(id);if(!old||clean(row.updated_at)>clean(old.updated_at))bySlot.set(id,row);}shifts=[...bySlot.values()];
   const at=new Date().toISOString(),base={dateFrom:query.from,dateTo:query.to,fetchedAt:at,warehouse:query.warehouse,source:'database'};
-  if(query.type==='routes')return {...base,routes:routes.map(r=>({routeId:r.route_id,date:r.work_date,vehiclePlate:r.vehicle_plate,stopsTotal:r.stops,deliveredCount:r.orders,delayedCount:r.late_stop_count,avgDelayMinutes:null,finalDelayMinutes:null,warehouseDepartureActual:r.departed_at,warehouseArrivalActual:r.returned_at}))};
+  if(query.type==='routes'){
+    const byId=new Map(performanceRoutes.map(row=>[String(row.route_id),row]));
+    const known=new Set(routes.map(row=>String(row.route_id)));routes=[...routes,...performanceRoutes.filter(row=>!known.has(String(row.route_id))).map(row=>({route_id:row.route_id,work_date:row.work_date}))];
+    return {...base,routes:routes.map(r=>{const p=byId.get(String(r.route_id)),raw=p?.raw_route||{};return {routeId:r.route_id,date:r.work_date,vehiclePlate:raw.vehiclePlate||r.vehicle_plate,stopsTotal:raw.stopsTotal??r.stops,deliveredCount:raw.deliveredCount??r.orders,delayedCount:raw.delayedCount??r.late_stop_count,avgDelayMinutes:raw.avgDelayMinutes??null,finalDelayMinutes:raw.finalDelayMinutes??null,warehouseDepartureActual:raw.warehouseDepartureActual||r.departed_at,warehouseArrivalActual:raw.warehouseArrivalActual||r.returned_at};})};
+  }
   if(query.type==='shifts'){
     const data=shifts.map(row=>{const s=shiftValue(row);return {date:row.work_date,plannedStart:s.plannedStart||row.shift_start,plannedEnd:s.plannedEnd||row.shift_end,actualStart:s.actualStart||row.actual_start_at,evaluation:s.evaluation||row.evaluation||null};});
     const evaluated=data.filter(row=>row.evaluation&&row.evaluation!=='NOT_EVALUATED');
