@@ -153,6 +153,7 @@ function hubSuperCoordinatorEndpointAllowed(path, method) {
     '/api/courier360-document': ['GET'],
     '/api/courier-attendance': ['GET'], '/api/courier360-route-search':['GET'],
     '/api/courier360-courier-routes':['GET'], '/api/courier360-vehicle-search':['GET'],
+    '/api/courier-performance':['GET'],
     '/api/hub-vehicle-day':['GET','POST'],
   };
   return Boolean(allowed[path]?.includes(method));
@@ -3806,7 +3807,7 @@ async function confirmHubGoogleSubmission(env, id, actor) {
 
 async function hubQualityAction(request, env, user) {
   const body = await request.json().catch(() => null);
-  const operations = ['draft', 'approve', 'reply', 'close', 'record', 'confirm-google'];
+  const operations = ['draft', 'approve', 'reply', 'close', 'record', 'confirm-google', 'create'];
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const signal = /^signal:(note:[1-9][0-9]{0,18}|route:(?:[0-9]{1,20}|[0-9a-f-]{36}))$/i;
   const note = /^signal:note:([1-9][0-9]{0,18})$/.exec(body?.id || '');
@@ -5102,6 +5103,38 @@ async function hubFetch(request, env, executionContext) {
         return jsonResponse({error:'Ehhez a művelethez nincs jogosultság.'},403);
     }
 
+    if(url.pathname==='/api/courier-performance'){
+      if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
+      const access=await requireDashboardUser(request,env);if(access.error)return access.error;
+      const {performanceQuery,fetchPerformance}=await import('./courier-performance.mjs');
+      let query;try{query=performanceQuery(url.searchParams);}catch(error){return jsonResponse({error:error.message},400);}
+      if(query.type==='bookings'){
+        try{
+          const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+          const rows=await readScheduleMuszakpro(sources,{work_date:'gte.'+query.from,and:'(work_date.lte.'+query.to+')',warehouse:'ilike.BUD'+query.warehouse+'*',select:'id,work_date,courier_id,courier_name,email,warehouse,shift_text,booking_code,serial,status,cancelled_at',order:'id.asc',limit:50001});
+          if(rows.length>50000)throw Error('Túl sok foglalás: válassz rövidebb időszakot.');
+          const directory=await loadScheduleDirectory(sources,rows);
+          const result=new Map(),seen=new Set();let unmatched=0;
+          for(const row of rows){
+            if(row.cancelled_at||/^(cancelled|canceled|deleted|inactive|torolve|törölve|torolt|törölt)$/i.test(key(row.status)))continue;
+            const found=scheduleDirectoryMatch(directory,key(row.courier_id),scheduleEmail(row.email));
+            const id=key(row.courier_id)||found?.id||'';
+            if(!/^\d{1,12}$/.test(id)){unmatched++;continue;}
+            const start=(key(row.shift_text).match(/\b\d{1,2}:\d{2}/)||[])[0]||key(row.shift_text)||key(row.booking_code);
+            if(!key(row.work_date)||!start){unmatched++;continue;}
+            const identity=[row.work_date,id,key(row.warehouse).toUpperCase(),start].join('|');
+            if(seen.has(identity))continue;seen.add(identity);
+            const item=result.get(id)||{courierId:id,courierName:found?.name||key(row.courier_name),bookingCount:0};item.bookingCount++;result.set(id,item);
+          }
+          return jsonResponse({couriers:[...result.values()],unmatched,fetchedAt:new Date().toISOString(),warehouse:query.warehouse});
+        }catch(error){return jsonResponse({error:'A MűszakPro-foglalások nem tölthetők be.'},503);}
+      }
+      const candidates=await courier360SharedHeaders(env),cookie=key(env.COURIER_HUB_COOKIE),authorization=key(env.COURIER_HUB_AUTHORIZATION);
+      if(cookie||authorization)candidates.push({...(cookie?{cookie}:{}),...(authorization?{authorization}:{})});
+      try{return jsonResponse(await fetchPerformance(query,candidates));}
+      catch(error){return jsonResponse({error:error.name==='TimeoutError'?'A Courier Hub nem válaszolt időben.':error.message||'A Courier Hub nem érhető el.'},503);}
+    }
+
     if (url.pathname === '/api/jobs') {
       if (!['GET', 'POST'].includes(request.method)) return jsonResponse({ error: 'Csak GET vagy POST kérés támogatott.' }, 405);
       const access = await requireDashboardUser(request, env);
@@ -6120,7 +6153,7 @@ export default {
     let response=await hubFetch(request,env,ctx);
     const path=new URL(request.url).pathname;
     const scopedUser=path.startsWith('/api/') ? isHubOperationalRole(await currentPwaUser(request,env)) : false;
-    if(request.method==='GET' && response.ok && path.startsWith('/api/courier') && path!=='/api/courier-reki' && path!=='/api/courier360-portrait' && path!=='/api/courier360-document'){
+    if(request.method==='GET' && response.ok && path.startsWith('/api/courier') && path!=='/api/courier-reki' && path!=='/api/courier-performance' && path!=='/api/courier360-portrait' && path!=='/api/courier360-document'){
       if(scopedUser){
         const content=await response.json();
         if(path==='/api/courier360'&&Array.isArray(content.documents))

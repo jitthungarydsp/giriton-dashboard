@@ -23844,6 +23844,12 @@ async def hub_quality_complaint_action(request: Request):
         # bridge. It does not change the user's PWA session or general role.
         if role in {"supercoordinator", "teamlead"}:
             user = {"username": actor, "role": "admin"}
+        if operation == "create":
+            data = body.get("data") or {}
+            payload = QualityComplaintRequest(**data)
+            if str(payload.request_id) != identifier or not re.fullmatch(r"\d{1,12}", payload.courier or ""):
+                raise ValueError
+            return await run_in_threadpool(create_quality_complaint_for_user, payload, user)
         if operation == "record":
             prefix, kind, signal_id = identifier.split(":", 2)
             if prefix != "signal" or kind not in {"route", "note"}:
@@ -23885,7 +23891,10 @@ def create_quality_complaint(
     payload: QualityComplaintRequest,
     giriton_pwa_session: str | None = Cookie(default=None),
 ):
-    user = require_user(giriton_pwa_session)
+    return create_quality_complaint_for_user(payload, require_user(giriton_pwa_session))
+
+
+def create_quality_complaint_for_user(payload: QualityComplaintRequest, user: dict[str, Any]):
     manager = quality_complaint_manager(user)
     target_courier = str(payload.courier or "").strip()
     if target_courier and not manager:

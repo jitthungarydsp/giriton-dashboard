@@ -15,8 +15,9 @@ class QualityComplaintTest(unittest.TestCase):
     def function(self, db, user=None):
         tree = ast.parse((Path(__file__).resolve().parents[1] / 'pwa_api.py').read_text(encoding='utf-8'))
         node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'create_quality_complaint')
+        helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'create_quality_complaint_for_user')
         node.decorator_list = []
-        ns = dict(QualityComplaintRequest=Any, Cookie=lambda **k: None, date=date,
+        ns = dict(Any=Any, QualityComplaintRequest=Any, Cookie=lambda **k: None, date=date,
                   datetime=SimpleNamespace(now=lambda tz: datetime(2026, 12, 6, tzinfo=tz)), LOCAL_TIMEZONE=timezone.utc,
                   require_user=lambda _: user or {'username': 'courier', 'courierId': '6498'},
                   quality_complaint_manager=lambda u: u.get('role') in {'admin', 'superadmin'},
@@ -24,7 +25,7 @@ class QualityComplaintTest(unittest.TestCase):
                   courier_identity=lambda u: (u['courierId'], u['username']),
                   parse_month=lambda m: date.fromisoformat(m + '-01'),
                   HTTPException=ApiError, supabase_rest=db, QUALITY_COMPLAINT_MONTH=date(2026,10,1))
-        exec(compile(ast.Module(body=[node], type_ignores=[]), 'quality_complaints', 'exec'), ns)
+        exec(compile(ast.Module(body=[helper, node], type_ignores=[]), 'quality_complaints', 'exec'), ns)
         return ns['create_quality_complaint']
 
     def payload(self, **changes):

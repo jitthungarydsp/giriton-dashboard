@@ -131,6 +131,44 @@ function openRekiCase(row, refresh = loadReki, openForm = false){
   if(openForm)$('#reki-case').querySelector('[data-reki-google]')?.click();
 }
 
+function openRekiCreate(context, refresh=loadReki){
+  const {event,topic,courier,month}=context,dialog=$('#reki-dialog'),root=$('#reki-case');
+  const courierId=String(courier?.id||''),requestId=crypto.randomUUID();
+  if(!/^\d{1,12}$/.test(courierId)||!/^\d{4}-\d{2}$/.test(month)||String(event.date||'').slice(0,7)!==month)return;
+  const defaultCategory=['lateShift','noShow'].includes(topic)?'Műszak':'Túra alatti késés';
+  $('#reki-title').textContent=`${courier.name||'Futár'} · #${courierId}`;
+  root.innerHTML=`<h3>Reklamáció felvétele · ${esc(rekiTopics[topic]||'Minőségi esemény')}</h3>
+    <p>${esc(event.date)}${event.routeId?' · Route ID '+esc(event.routeId):''} · ${esc(event.label||'')} ${esc(event.note||'')}</p>
+    <p>A reklamáció a kiválasztott futár nevében készül; a rögzítő nevét naplózzuk.</p>
+    <form class="reki-management" data-reki-create>
+      <label>Kategória<select name="category">${Object.keys(rekiFormCategories).map(category=>`<option value="${esc(category)}" ${category===defaultCategory?'selected':''}>${esc(category)}</option>`).join('')}</select></label>
+      <label>Reklamáció indoka<textarea name="message" minlength="5" maxlength="5000" rows="4" required></textarea></label>
+      <button type="submit" class="c360-button">Reklamáció rögzítése</button>
+      <p data-reki-create-status role="status" aria-live="polite"></p>
+    </form>`;
+  const form=root.querySelector('[data-reki-create]'),status=form.querySelector('[data-reki-create-status]');let payload=null,busy=false;
+  form.onsubmit=async submit=>{
+    submit.preventDefault();if(busy||!form.reportValidity())return;
+    const message=form.elements.message.value.trim();if(message.length<5){status.textContent='Legalább 5 karakteres indoklás szükséges.';return;}
+    payload ||= {request_id:requestId,courier:courierId,topic,month,items:[{date:event.date,label:event.label||'',note:event.note||'',routeId:event.routeId||'',giritonLoginAt:event.giritonLoginAt||'',queueStartedAt:event.queueStartedAt||''}],message,category:form.elements.category.value};
+    busy=true;form.querySelector('button').disabled=true;form.elements.message.readOnly=true;form.elements.category.disabled=true;status.textContent='Reklamáció rögzítése…';
+    try{
+      const saved=await api('/api/hub-quality',{method:'POST',body:JSON.stringify({operation:'create',id:requestId,data:payload})});
+      if(!saved.ok||!saved.id)throw Error('A mentés nem igazolható.');
+      let row={id:saved.id,courier_id:courierId,courier_name:courier.name||'Futár',topic,status:'open',message:payload.message,created_at:saved.createdAt,affected_items:payload.items.map(item=>({...item,category:payload.category}))};
+      try{const data=await api('/api/courier-reki?month='+encodeURIComponent(month));row=rekiDataRows(data).find(item=>String(item.id)===String(saved.id))||row;}catch{}
+      if(dialog.open)openRekiCase(row,refresh);
+      void Promise.resolve(refresh()).catch(()=>{});
+    }catch(error){
+      const rejected=Number(error.status)>=400&&Number(error.status)<500&&Number(error.status)!==408;
+      if(rejected){payload=null;form.elements.message.readOnly=false;form.elements.category.disabled=false;}
+      status.textContent=(error.message||'A reklamáció mentése nem sikerült.')+(rejected?' Javíthatod az adatokat, majd újra próbálhatod.':' Azonos adatokkal újra próbálhatod.');
+    }
+    finally{busy=false;if(form.isConnected)form.querySelector('button').disabled=false;}
+  };
+  if(!dialog.open)dialog.showModal();
+}
+
 function rekiGoogleFormUrl(row, fields){
   const {category, route_id:routeId, license_plate:plate, description}=fields;
   const [label,courierEntry,nameEntry,descriptionEntry]=rekiFormCategories[category];

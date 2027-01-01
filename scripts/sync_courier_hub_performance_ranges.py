@@ -114,6 +114,17 @@ def read_courier_refs(year: int, month: int, courier_id: int | None, warehouse_i
     return sorted(refs, key=lambda item: (item["warehouse_id"], item["courier_id"]))
 
 
+def read_courier_refs_for_range(start_date: date, end_date: date, courier_id: int | None, warehouse_id: int | None) -> list[dict[str, Any]]:
+    """Include couriers appearing in any month of a cross-month interval."""
+    cursor = start_date.replace(day=1)
+    refs: dict[tuple[int, int], dict[str, Any]] = {}
+    while cursor <= end_date:
+        for item in read_courier_refs(cursor.year, cursor.month, courier_id, warehouse_id):
+            refs[(item["warehouse_id"], item["courier_id"])] = item
+        cursor = date(cursor.year + (cursor.month == 12), cursor.month % 12 + 1, 1)
+    return sorted(refs.values(), key=lambda item: (item["warehouse_id"], item["courier_id"]))
+
+
 def build_url(endpoint_type: str, courier_id: int, warehouse_id: int, date_from: date, date_to: date) -> str:
     return (
         f"{COURIER_HUB_BASE_URL}/external/performance/courier/{int(courier_id)}/{endpoint_type}"
@@ -166,22 +177,20 @@ def total_count(payload: Any, endpoint_type: str) -> int:
     return len(payload_items(payload, endpoint_type))
 
 
-def endpoint_already_synced(endpoint_type: str, courier_id: int, warehouse_id: int, date_from: date, date_to: date) -> bool:
+def endpoint_already_synced(endpoint_type: str, courier_id: int, warehouse_id: int, date_from: date, date_to: date, max_age_hours: float | None = None) -> bool:
     supabase_url = os.environ["SUPABASE_URL"].rstrip("/")
+    params = {
+        "select": "endpoint_type", "endpoint_type": f"eq.{endpoint_type}", "courier_id": f"eq.{courier_id}",
+        "warehouse_id": f"eq.{warehouse_id}", "dsp_id": f"eq.{COURIER_HUB_DSP_ID}",
+        "date_from": f"eq.{date_from.isoformat()}", "date_to": f"eq.{date_to.isoformat()}",
+        "status_code": "eq.200", "limit": "1",
+    }
+    if max_age_hours is not None:
+        params["fetched_at"] = "gte." + (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
     response = requests.get(
         f"{supabase_url}/rest/v1/courier_hub_performance_endpoint_raw",
         headers=supabase_headers(),
-        params={
-            "select": "endpoint_type",
-            "endpoint_type": f"eq.{endpoint_type}",
-            "courier_id": f"eq.{courier_id}",
-            "warehouse_id": f"eq.{warehouse_id}",
-            "dsp_id": f"eq.{COURIER_HUB_DSP_ID}",
-            "date_from": f"eq.{date_from.isoformat()}",
-            "date_to": f"eq.{date_to.isoformat()}",
-            "status_code": "eq.200",
-            "limit": "1",
-        },
+        params=params,
         timeout=30,
     )
     if response.status_code in (404, 406):
@@ -432,6 +441,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--force", action="store_true", help="A mar sikeresen mentett range-eket is ujrahuzza.")
+    parser.add_argument("--max-age-hours", type=float, help="A megadott oranal regebbi sikeres lekerdezeseket is frissiti.")
     parser.add_argument("--courier-id", type=int)
     parser.add_argument("--warehouse-id", type=int, choices=[1, 2])
     parser.add_argument("--year", type=int)
@@ -451,10 +461,12 @@ def main() -> int:
         start_date, end_date = month_bounds(args.year, args.month)
     if start_date > end_date:
         raise RuntimeError("A --date-from nem lehet kesobbi, mint a --date-to.")
+    if args.max_age_hours is not None and (not 0 < args.max_age_hours <= 8760):
+        raise RuntimeError("A --max-age-hours 0 es 8760 ora kozott legyen.")
     if not courier_hub_auth_configured():
         raise RuntimeError("Courier Hub auth nincs beallitva.")
 
-    refs = read_courier_refs(start_date.year, start_date.month, args.courier_id, args.warehouse_id)
+    refs = read_courier_refs_for_range(start_date, end_date, args.courier_id, args.warehouse_id)
     ranges = date_ranges(start_date, end_date, args.chunk_days)
     endpoint_types = ["routes", "shifts"] if args.only == "both" else [args.only]
     total_targets = len(refs) * len(ranges) * len(endpoint_types)
@@ -478,7 +490,7 @@ def main() -> int:
                 courier_id = int(ref["courier_id"])
                 warehouse_id = int(ref["warehouse_id"])
                 try:
-                    if not args.force and endpoint_already_synced(endpoint_type, courier_id, warehouse_id, range_from, range_to):
+                    if not args.force and endpoint_already_synced(endpoint_type, courier_id, warehouse_id, range_from, range_to, args.max_age_hours):
                         skipped += 1
                         continue
                     request_url, status_code, payload = fetch_endpoint(endpoint_type, courier_id, warehouse_id, range_from, range_to)

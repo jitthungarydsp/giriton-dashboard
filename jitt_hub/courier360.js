@@ -339,9 +339,12 @@ function c360Statistics(p){
   return `<div id="c360-monthly-statistics" aria-live="polite">Statisztika betöltése…</div>`;
 }
 
-function c360QualityComplaints(event){
+const c360QualityEvents = new Map();
+function c360QualityComplaints(event, context){
   const cases=event.complaints||[];
-  if(!cases.length)return event.complaintsComplete?'Nincs kapcsolódó reklamáció':'A reklamációk nem ellenőrizhetők teljes körűen';
+  const action=context&&event.complaintsComplete&&!cases.length&&/^\d{1,12}$/.test(String(context.courier?.id||''))&&/^\d{4}-\d{2}-\d{2}$/.test(String(event.date||''))&&(!['cleanedTimeWindowLate','uncleanedTimeWindowLate'].includes(context.topic)||/^\d+$/.test(String(event.routeId||'')))
+    ? `<button type="button" class="c360-button" data-c360-quality-create="${esc(context.key)}">Reklamáció felvétele</button>` : '';
+  if(!cases.length)return (event.complaintsComplete?'Nincs kapcsolódó reklamáció':'A reklamációk nem ellenőrizhetők teljes körűen')+(action?' '+action:'');
   return cases.map((row,index)=>{
     const decision=row.partnerDecision;
     const decisionLabel={accepted:'Kifli elfogadta',rejected:'Kifli elutasította',partially_accepted:'Kifli részben elfogadta'}[decision?.status];
@@ -352,11 +355,28 @@ function c360QualityComplaints(event){
     const current=decisionLabel||(row.closed_at||row.status==='closed'?'Lezárva':row.responded_at?'Megválaszolva':
       row.forwarded_at||row.status==='forwarded'?'Továbbítva':row.status==='open'?'Nyitott':row.status||'Rögzítve');
     return `<details class="c360-quality-case"><summary>${String(row.id).startsWith('excel:')?'Excel-reklamáció':`Reklamáció ${index+1}`} · ${esc(current)}</summary>
-      <ol class="c360-quality-timeline">${steps.map(([label,time])=>`<li data-recorded="${Boolean(time)}"><strong>${label}</strong><span>${time?c360Date(time):'Nincs rögzítve'}</span></li>`).join('')}</ol>${decision?`<div class="c360-answer"><strong>${esc(decisionLabel)}</strong>${decision.reason?`<p class="c360-message">${esc(decision.reason)}</p>`:''}${decision.reference?`<small>Panaszazonosító: ${esc(decision.reference)}</small>`:''}</div>`:''}${row.partnerDecisionWarning?`<p>${esc(row.partnerDecisionWarning)}</p>`:''}</details>`;
+      <ol class="c360-quality-timeline">${steps.map(([label,time])=>`<li data-recorded="${Boolean(time)}"><strong>${label}</strong><span>${time?c360Date(time):'Nincs rögzítve'}</span></li>`).join('')}</ol>${decision?`<div class="c360-answer"><strong>${esc(decisionLabel)}</strong>${decision.reason?`<p class="c360-message">${esc(decision.reason)}</p>`:''}${decision.reference?`<small>Panaszazonosító: ${esc(decision.reference)}</small>`:''}</div>`:''}${row.partnerDecisionWarning?`<p>${esc(row.partnerDecisionWarning)}</p>`:''}${context&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(row.id||''))?`<button type="button" class="c360-button" data-c360-quality-case="${esc(row.id)}" data-c360-quality-month="${esc(context.month)}">Megnyitás a Rekiben</button><span data-c360-quality-case-status role="status"></span>`:''}</details>`;
   }).join('')+(event.complaintsComplete?'':'<small>Az ellenőrzés részleges.</small>');
 }
+document.addEventListener('click',event=>{
+  const button=event.target.closest('[data-c360-quality-create]');if(!button)return;
+  const context=c360QualityEvents.get(button.dataset.c360QualityCreate);
+  if(context)openRekiCreate(context,()=>c360LoadMonthlyTab(courier360State.payload,'statistics'));
+});
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-c360-quality-case]');if(!button||button.disabled)return;
+  const status=button.parentElement.querySelector('[data-c360-quality-case-status]');button.disabled=true;status.textContent='Betöltés…';
+  try{
+    const data=await api('/api/courier-reki?month='+encodeURIComponent(button.dataset.c360QualityMonth));
+    const row=rekiDataRows(data).find(item=>String(item.id)===button.dataset.c360QualityCase);
+    if(!row)throw Error('A reklamáció nem található a Reki listában.');
+    status.textContent='';openRekiCase(row,()=>c360LoadMonthlyTab(courier360State.payload,'statistics'));
+  }catch(error){status.textContent=error.message||'A reklamáció nem tölthető be.';}
+  finally{button.disabled=false;}
+});
 
-function c360StatisticsCards(current,previous,month){
+function c360StatisticsCards(current,previous,month,profile){
+  c360QualityEvents.clear();
   const metrics=[
     ['Összes kör','Kivitt túrák','summary','routes',nf.format],
     ['Összes cím','Teljesített rendelések','summary','orders',nf.format],
@@ -393,9 +413,10 @@ function c360StatisticsCards(current,previous,month){
             <b>${count==null?'Nincs adat':nf.format(count)}</b>
             <span class="c360-quality-toggle" aria-hidden="true">⌄</span>
           </summary>
-          <div class="c360-quality-detail">${['lateShift','noShow'].includes(topic)&&rows.some(row=>row.complaints?.length)?'<p class="c360-source">Kapcsolódó reklamációk a futár, a nap és az eseménytípus alapján.</p>':''}${rows.length?c360Table(['Nap','Esemény','Megjegyzés','Reklamáció'],rows.map(row=>[
-            esc(row.date),esc(row.label||'—'),esc(row.note||'—'),c360QualityComplaints(row)
-          ])):c360Missing(count===0?'Nincs rögzített eset.':'Ehhez a mutatóhoz nincs rögzített részletezés.')}</div>
+          <div class="c360-quality-detail">${['lateShift','noShow'].includes(topic)&&rows.some(row=>row.complaints?.length)?'<p class="c360-source">Kapcsolódó reklamációk a futár, a nap és az eseménytípus alapján.</p>':''}${rows.length?c360Table(['Nap','Esemény','Megjegyzés','Reklamáció'],rows.map((row,index)=>{
+            const key=topic+':'+index,context={key,topic,courier:profile?.courier,month,event:row};c360QualityEvents.set(key,context);
+            return [esc(row.date),esc(row.label||'—'),esc(row.note||'—'),c360QualityComplaints(row,context)];
+          })):c360Missing(count===0?'Nincs rögzített eset.':'Ehhez a mutatóhoz nincs rögzített részletezés.')}</div>
         </details>`;
       }).join(''):c360Missing('A minőségi adatok nem érhetők el.')}</article>`;
 }
@@ -421,7 +442,7 @@ async function c360LoadMonthlyTab(p,tab){
       const before=new Date(month+'-01T12:00:00Z');
       before.setUTCMonth(before.getUTCMonth()-1);
       const [current,previous]=await Promise.all([read(month,'statistics'),read(before.toISOString().slice(0,7),'statistics').catch(()=>null)]);
-      markup=c360StatisticsCards(current,previous,month);
+      markup=c360StatisticsCards(current,previous,month,p);
     }
     if(sequence===courier360State.sequence&&target?.isConnected)target.innerHTML=markup;
   }catch(error){

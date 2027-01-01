@@ -40,3 +40,12 @@ test('supercoordinator can save a vehicle assignment through the validated endpo
  const response=await ctx.hubFetch(request,{SUPABASE_URL:'https://example.test',SUPABASE_SERVICE_ROLE_KEY:'test'});
  assert.equal(response.status,200);assert.equal(saved.p_plate,'AIHT643');assert.equal(saved.p_actor,'Teszt');
 });
+test('supercoordinator creation is forwarded through the signed quality bridge',async()=>{
+ const ctx={URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,Intl,Date,AbortSignal,atob,btoa,console,crypto:require('node:crypto').webcrypto};vm.createContext(ctx);
+ vm.runInContext(fs.readFileSync('jitt_hub/worker.js','utf8').replace('export default','const worker ='),ctx);
+ let sent;ctx.fetch=async(_url,options)=>{sent=JSON.parse(options.body);assert.ok(options.headers['x-jitt-quality-signature']);return Response.json({ok:true,id:'saved'});};
+ const id='00000000-0000-4000-8000-000000000001';
+ const request=new Request('https://example.test/api/hub-quality',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'create',id,data:{request_id:id,courier:'7244'}})});
+ const response=await ctx.hubQualityAction(request,{SUPABASE_SERVICE_ROLE_KEY:'secret',PWA_API_URL:'https://example.test'},{username:'Teszt',role:'supercoordinator'});
+ assert.equal(response.status,200);assert.equal(sent.actor,'Teszt');assert.equal(sent.role,'supercoordinator');assert.equal(sent.data.courier,'7244');
+});
