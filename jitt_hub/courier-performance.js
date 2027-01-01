@@ -16,7 +16,7 @@
   const time=value=>{if(!value)return '—';const s=String(value);if(!/(?:Z|[+-]\d\d:\d\d)$/.test(s))return s.match(/(?:T|^)(\d\d:\d\d)/)?.[1]||s;const d=new Date(s);return Number.isNaN(d.getTime())?'—':new Intl.DateTimeFormat('hu-HU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Budapest'}).format(d)};
   const duration=value=>numeric(value)===null?'—':(Number(value)>0?'+':'')+decimal.format(Number(value))+' perc';
   const shiftDate=(value,days)=>{const d=new Date(value+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)};
-  let state={bookings:null,rows:[],selected:null,tab:'routes',details:{},request:0,detailRequest:0,loadedQuery:'',sort:'courierName',ascending:true};
+  let state={bookings:null,rows:[],selected:null,tab:'overview',details:{},request:0,detailRequest:0,loadedQuery:'',sort:'courierName',ascending:true};
   const query=()=>{const f=$('#cp-form');return {from:f.elements.from.value,to:f.elements.to.value,warehouse:f.elements.warehouse.value}};
   const params=(type,courier)=>new URLSearchParams({...query(),type,...(courier?{courier}: {})});
   const cell=value=>`<td>${esc(value)}</td>`;
@@ -26,7 +26,7 @@
     const search=$('#cp-search').value.trim().toLocaleLowerCase('hu'),key=state.sort,dir=state.ascending?1:-1;
     const rows=state.rows.filter(row=>[row.courierName,row.courierId].join(' ').toLocaleLowerCase('hu').includes(search)).sort((a,b)=>{const av=a[key],bv=b[key];return dir*(typeof av==='number'&&typeof bv==='number'?av-bv:String(av??'').localeCompare(String(bv??''),'hu',{numeric:true}));});
     $('#cp-count').textContent=`${rows.length} futár`;
-    $('#cp-rows').innerHTML=rows.length?rows.map(row=>`<tr><td><strong>${esc(row.courierName||'Ismeretlen futár')}</strong><small>#${esc(row.courierId)}</small></td>${cell(fmt(row.shiftCount))}${cell(fmt(row.routeCount))}${cell(fmt(row.orderCount))}${cell(fmt(row.delayedOrderCount))}${cell(pct(row.pctOfDelayedOrders))}${cell(pct(row.pctLateEvaluation))}${cell(pct(row.pctDidNotComeEvaluation))}<td>—</td><td><button class="c360-button" type="button" data-cp-open="${esc(row.courierId)}">Megtekintés</button></td></tr>`).join(''):'<tr><td colspan="10" class="cp-empty">Nincs a keresésnek megfelelő futár.</td></tr>';
+    $('#cp-rows').innerHTML=rows.length?rows.map(row=>`<tr data-cp-row="${esc(row.courierId)}" tabindex="0"><td><strong>${esc(row.courierName||'Ismeretlen futár')}</strong><small>#${esc(row.courierId)}</small></td>${cell(fmt(row.shiftCount))}${cell(fmt(row.routeCount))}${cell(fmt(row.orderCount))}${cell(fmt(row.delayedOrderCount))}${cell(pct(row.pctOfDelayedOrders))}${cell(pct(row.pctLateEvaluation))}${cell(pct(row.pctDidNotComeEvaluation))}<td>—</td><td><button class="c360-button" type="button" data-cp-open="${esc(row.courierId)}">Megtekintés</button></td></tr>`).join(''):'<tr><td colspan="10" class="cp-empty">Nincs a keresésnek megfelelő futár.</td></tr>';
   }
   function renderBookings(){
     const target=$('#cp-mp-rows'),box=$('#cp-mp-metrics');if(!state.bookings){target.innerHTML='';box.innerHTML='';return;}
@@ -53,8 +53,16 @@
     const max=Math.max(1,...items.map(row=>Number(row[key]))),width=860,height=160,coords=items.map((row,i)=>({x:items.length===1?0:i*width/(items.length-1),y:height-Math.max(0,Number(row[key]))/max*(height-15),row}));
     return `<svg viewBox="0 0 860 190" width="100%" role="img" aria-label="${esc(label)}"><path d="${coords.map((p,i)=>(i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ')}" fill="none" stroke="#b879ff" stroke-width="3" vector-effect="non-scaling-stroke"/>${coords.map(p=>`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="#d5b5ff"><title>${esc(p.row.date)} · ${esc(directPct(p.row[key]))}</title></circle>`).join('')}<text x="0" y="185" fill="#b4adcb" font-size="13">${esc(items[0].date)}</text><text x="860" y="185" text-anchor="end" fill="#b4adcb" font-size="13">${esc(items.at(-1).date)}</text></svg>`;
   }
+  function renderProfile(){
+    const row=state.selected;if(!row)return;const booking=state.bookings?.couriers?.find(item=>String(item.courierId)===String(row.courierId));const booked=booking?numeric(booking.bookingCount):null,routes=numeric(row.routeCount),difference=booked===null||routes===null?null:booked-routes;
+    const cards=[['MűszakPro foglalások',fmt(booked)],['Hub-körök',fmt(routes)],['Arány',booked&&routes!==null?pct(routes/booked):'—'],['Különbözet',fmt(difference)]];
+    const performance=[['Műszakok',fmt(row.shiftCount)],['Rendelések',fmt(row.orderCount)],['Késett címek',fmt(row.delayedOrderCount)],['Címkésés',pct(row.pctOfDelayedOrders)],['Műszakkésés',pct(row.pctLateEvaluation)],['No-show',pct(row.pctDidNotComeEvaluation)]];
+    const build=items=>items.map(([label,value])=>`<div class="cp-metric"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');
+    $('#cp-profile-summary').innerHTML=`<section class="cp-profile-card"><div class="cp-profile-period">${esc(query().warehouse==='1'?'BUD1':'BUD2')} · ${esc(query().from)} – ${esc(query().to)}</div><div class="cp-metrics">${build(cards)}</div><p class="cp-note">Összesített különbözet, nem foglalásonként igazolt teljesülés.${!state.bookings?' A MűszakPro-adatok nem érhetők el.':!booking?' A futárhoz nem található azonosított foglalás.':''}</p></section><section class="cp-profile-card"><h3>Futár teljesítménye</h3><div class="cp-metrics cp-performance-metrics">${build(performance)}</div></section>`;
+  }
   function renderDetail(){
     tabButton();const target=$('#cp-detail-content'),part=state.details[state.tab];
+    if(state.tab==='overview'){const data=state.details.routes;target.innerHTML='<div class="cp-tools"><strong>Útvonalak áttekintése</strong></div>'+(data?.routes?table(['Dátum','Rendszám','Megállók','Kézbesítve','Késett címek'],data.routes.slice(0,8).map(row=>`<tr>${cell(row.date)}${cell(row.vehiclePlate||'—')}${cell(fmt(row.stopsTotal))}${cell(fmt(row.deliveredCount))}${cell(fmt(row.delayedCount))}</tr>`)):`<p class="cp-empty">${esc(data?.error||'Útvonalak betöltése…')}</p>`);return;}
     if(!part){target.innerHTML='<p class="cp-empty">Adatok betöltése…</p>';return;}
     if(part.error){target.innerHTML=`<p class="cp-empty cp-error">${esc(part.error)}</p>`;return;}
     if(state.tab==='routes'){
@@ -68,11 +76,16 @@
   }
   async function loadDetail(tab,{background=false}={}){
     state.tab=tab;const selected=state.selected;if(!selected)return;const seq=++state.detailRequest;renderDetail();
+    if(tab==='overview'){
+      if(!background&&state.details.routes&&!state.details.routes.error)return;
+      try{const payload=await api('/api/courier-performance?'+params('routes',selected.courierId));if(seq!==state.detailRequest||state.selected!==selected)return;state.details.routes=payload;renderDetail();}
+      catch(error){if(seq!==state.detailRequest||state.selected!==selected)return;if(!background||!state.details.routes)state.details.routes={error:error.message};renderDetail();}return;
+    }
     if(!background&&state.details[tab]&&!state.details[tab].error)return;
     try{const payload=await api('/api/courier-performance?'+params(tab==='compliance'?'detail':tab,selected.courierId));if(seq!==state.detailRequest||state.selected!==selected)return;state.details[tab]=payload;$('#cp-detail-status').textContent='Frissítve: '+new Date(payload.fetchedAt).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'});renderDetail();}
     catch(error){if(seq!==state.detailRequest||state.selected!==selected)return;if(background&&state.details[tab]&&!state.details[tab].error){$('#cp-detail-status').textContent='A frissítés nem sikerült; a korábbi adatok láthatók.';return;}state.details[tab]={error:error.message};renderDetail();}
   }
-  function openDetail(id){const row=state.rows.find(item=>String(item.courierId)===id);if(!row)return;state.selected=row;state.details={};$('#cp-detail-status').textContent='';$('#cp-overview').hidden=true;$('#cp-detail').hidden=false;$('#cp-detail-name').textContent=row.courierName||'Futár';$('#cp-detail-id').textContent='#'+row.courierId+' · '+(query().warehouse==='1'?'BUD1':'BUD2');loadDetail('routes');}
+  function openDetail(id){const row=state.rows.find(item=>String(item.courierId)===id);if(!row)return;state.selected=row;state.details={};$('#cp-detail-status').textContent='';$('#cp-overview').hidden=true;$('#cp-detail').hidden=false;$('#cp-detail-name').textContent=row.courierName||'Futár';$('#cp-detail-id').textContent='#'+row.courierId;renderProfile();loadDetail('overview');}
   function csv(rows,headers){const safe=value=>{let s=String(value??'');if(/^[\s\u0000-\u001f]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const text='\ufeff'+[headers.map(([label])=>safe(label)).join(';'),...rows.map(row=>headers.map(([,field])=>safe(row[field])).join(';'))].join('\r\n');const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));link.download='futar360-statisztika.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);}
   root.clearCourierPerformance=()=>{state.request++;state.detailRequest++;state.rows=[];state.bookings=null;state.details={};state.selected=null;state.loadedQuery='';metrics(null);renderRows();renderBookings();};
   root.openCourierPerformance=()=>{if(!$('#cp-form').elements.to.value){const today=c360Today();$('#cp-form').elements.to.value=today;$('#cp-form').elements.from.value=shiftDate(today,-29);}load();};
@@ -82,7 +95,8 @@
     f.elements.warehouse.onchange=()=>load();
     document.querySelectorAll('[data-cp-days]').forEach(button=>button.onclick=()=>{const end=c360Today();f.elements.to.value=end;f.elements.from.value=shiftDate(end,1-Number(button.dataset.cpDays));load();});
     $('#cp-search').oninput=()=>{renderRows();renderBookings();};
-    $('#cp-rows').onclick=event=>{const button=event.target.closest('[data-cp-open]');if(button)openDetail(button.dataset.cpOpen);};
+    $('#cp-rows').onclick=event=>{const button=event.target.closest('[data-cp-open]'),row=event.target.closest('[data-cp-row]');if(button||row)openDetail(button?.dataset.cpOpen||row.dataset.cpRow);};
+    $('#cp-rows').onkeydown=event=>{const row=event.target.closest('[data-cp-row]');if(row&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openDetail(row.dataset.cpRow);}};
     $('#cp-back').onclick=()=>{state.detailRequest++;state.selected=null;$('#cp-detail').hidden=true;$('#cp-overview').hidden=false;};
     document.querySelectorAll('[data-cp-tab]').forEach(button=>button.onclick=()=>loadDetail(button.dataset.cpTab));
     document.querySelectorAll('[data-cp-sort]').forEach(button=>button.onclick=()=>{const key=button.dataset.cpSort;state.ascending=state.sort===key?!state.ascending:true;state.sort=key;renderRows();});
