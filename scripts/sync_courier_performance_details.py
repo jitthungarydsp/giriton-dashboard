@@ -55,7 +55,7 @@ def fetch_detail(courier_id: int, warehouse_id: int, target: date) -> dict[str, 
 
 
 def sync_summary(end: date, warehouse: int, days: int, apply: bool) -> list[dict[str, Any]]:
-    start = end - timedelta(days=days-1)
+    start = end.replace(day=1) if days == 0 else end - timedelta(days=days-1)
     url = f'{COURIER_HUB_BASE_URL}/external/performance/dsp/JIT/couriers'
     params = {'dateFrom':start.isoformat(), 'dateTo':end.isoformat(), 'dspId':COURIER_HUB_DSP_ID, 'warehouseId':warehouse}
     response = requests.get(url, params=params, headers=courier_hub_headers(), timeout=60)
@@ -96,7 +96,7 @@ def main() -> int:
     failed = written = skipped = 0
     summary_refs = []
     for warehouse in ([args.warehouse_id] if args.warehouse_id else [1, 2]):
-        for days in (7, 30):
+        for days in (7, 30, 0):
             try:
                 summary_refs.extend(sync_summary(end, warehouse, days, args.apply))
             except Exception as exc:

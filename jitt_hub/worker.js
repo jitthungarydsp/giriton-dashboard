@@ -5155,7 +5155,24 @@ async function hubFetch(request, env, executionContext) {
           const snapshot=snapshots[0];if(snapshot&&Array.isArray(snapshot.response_json?.couriers)&&snapshot.response_json.couriers.length){
             const {projectPerformance}=await import('./courier-performance.mjs');return jsonResponse({...projectPerformance('summary',snapshot.response_json),fetchedAt:new Date().toISOString(),sourceUpdatedAt:snapshot.fetched_at,warehouse:query.warehouse,source:'courier_hub_snapshot'});
           }
-        }catch(error){ /* Fall back to the stored route and shift data. */ }
+        }catch(error){ /* Try an exact upstream snapshot below. */ }
+        try{
+          const candidates=await courier360SharedHeaders(env),cookie=key(env.COURIER_HUB_COOKIE),authorization=key(env.COURIER_HUB_AUTHORIZATION);
+          if(cookie||authorization)candidates.push({...(cookie?{cookie}:{}),...(authorization?{authorization}:{})});
+          for(const headers of candidates){
+            let response;try{response=await fetch(query.url,{headers:{accept:'application/json',...headers},redirect:'error',signal:AbortSignal.timeout(15000)});}catch{continue;}
+            if(!response.ok)continue;
+            const payload=await response.json();if(!Array.isArray(payload?.couriers)||!payload.couriers.length||payload.dateFrom!==query.from||payload.dateTo!==query.to)continue;
+            const {projectPerformance}=await import('./courier-performance.mjs');const projected=projectPerformance('summary',payload),now=new Date().toISOString();
+            const service=cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY),base=cleanEnv(env.SUPABASE_URL);if(!service||!base)throw Error('Missing storage credentials');
+            const destination=new URL(base+'/rest/v1/raw_jitt_invoice_perf_bud'+query.warehouse);destination.searchParams.set('on_conflict','source_name,dsp_code,dsp_id,warehouse_id,date_from,date_to');
+            const record={source_name:'courier_hub_performance_couriers',dsp_code:'JIT',dsp_id:8,warehouse_id:Number(query.warehouse),warehouse_code:'BUD'+query.warehouse,date_from:query.from,date_to:query.to,request_url:query.url,status_code:200,response_json:payload,fetched_at:now,updated_at:now,fetch_batch_id:crypto.randomUUID()};
+            const saved=await fetch(destination,{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json',prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(record)});
+            if(!saved.ok)throw Error('Snapshot storage failed');
+            return jsonResponse({...projected,fetchedAt:now,sourceUpdatedAt:now,warehouse:query.warehouse,source:'courier_hub_snapshot'});
+          }
+        }catch(error){ /* Preserve existing data; do not claim approximate counts are exact. */ }
+        return jsonResponse({error:'Ehhez az időszakhoz nincs pontosan egyező Hub-összesítő az adatbázisban, és most nem sikerült frissíteni.'},503);
       }
       try{
         const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
