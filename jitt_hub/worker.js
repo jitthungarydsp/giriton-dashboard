@@ -5106,13 +5106,23 @@ async function hubFetch(request, env, executionContext) {
     if(url.pathname==='/api/courier-performance'){
       if(request.method!=='GET')return jsonResponse({error:'Csak olvasási kérés támogatott.'},405);
       const access=await requireDashboardUser(request,env);if(access.error)return access.error;
-      const {performanceQuery,fetchPerformance}=await import('./courier-performance.mjs');
+      const {performanceQuery}=await import('./courier-performance.mjs');
       let query;try{query=performanceQuery(url.searchParams);}catch(error){return jsonResponse({error:error.message},400);}
       if(query.type==='bookings'){
         try{
           const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
           const rows=await readScheduleMuszakpro(sources,{work_date:'gte.'+query.from,and:'(work_date.lte.'+query.to+')',warehouse:'ilike.BUD'+query.warehouse+'*',select:'id,work_date,courier_id,courier_name,email,warehouse,shift_text,booking_code,serial,status,cancelled_at',order:'id.asc',limit:50001});
           if(rows.length>50000)throw Error('Túl sok foglalás: válassz rövidebb időszakot.');
+          const saved=await supabaseFetch(sources,PUBLIC_SCHEMA,'muszakpro_booking_identity_matches',{work_date:'gte.'+query.from,and:'(work_date.lte.'+query.to+')',select:'work_date,hub_warehouse,hub_courier_id,hub_courier_name,robot_courier_id,robot_courier_name,muszakpro_booking_rows,updated_at',order:'work_date.asc,id.asc',limit:50001});
+          if(saved.length>50000)throw Error('Túl sok mentett foglalás.');
+          const activeDates=new Set(rows.map(row=>key(row.work_date)));
+          for(const day of saved){
+            if(activeDates.has(key(day.work_date))||!Array.isArray(day.muszakpro_booking_rows))continue;
+            for(const booking of day.muszakpro_booking_rows){
+              if(!booking||!key(booking.warehouse||day.hub_warehouse).toUpperCase().startsWith('BUD'+query.warehouse))continue;
+              rows.push({...booking,work_date:day.work_date,warehouse:booking.warehouse||day.hub_warehouse,courier_id:booking.courier_id||day.hub_courier_id||day.robot_courier_id,courier_name:booking.courier_name||day.hub_courier_name||day.robot_courier_name});
+            }
+          }
           const directory=await loadScheduleDirectory(sources,rows);
           const result=new Map(),seen=new Set();let unmatched=0;
           for(const row of rows){
@@ -5129,10 +5139,17 @@ async function hubFetch(request, env, executionContext) {
           return jsonResponse({couriers:[...result.values()],unmatched,fetchedAt:new Date().toISOString(),warehouse:query.warehouse});
         }catch(error){return jsonResponse({error:'A MűszakPro-foglalások nem tölthetők be.'},503);}
       }
-      const candidates=await courier360SharedHeaders(env),cookie=key(env.COURIER_HUB_COOKIE),authorization=key(env.COURIER_HUB_AUTHORIZATION);
-      if(cookie||authorization)candidates.push({...(cookie?{cookie}:{}),...(authorization?{authorization}:{})});
-      try{return jsonResponse(await fetchPerformance(query,candidates));}
-      catch(error){return jsonResponse({error:error.name==='TimeoutError'?'A Courier Hub nem válaszolt időben.':error.message||'A Courier Hub nem érhető el.'},503);}
+      if(query.type==='detail')return jsonResponse({error:'A részletes kategorizálás nincs eltárolva az adatbázisban.'},404);
+      try{
+        const sources={...env,SUPABASE_READ_KEY:env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_READ_KEY};
+        const range={work_date:'gte.'+query.from,and:'(work_date.lte.'+query.to+')',warehouse_id:'eq.'+query.warehouse,dsp_id:'eq.8',limit:50001};
+        if(query.courier)range.courier_id='eq.'+query.courier;
+        const tasks=[];
+        if(query.type!=='shifts')tasks.push(supabaseFetch(sources,PUBLIC_SCHEMA,'courier_hub_route_statistics',{...range,order:'work_date.asc,route_id.asc',select:'courier_id,courier_name,route_id,work_date,orders,stops,late_stop_count,vehicle_plate,departed_at,returned_at,updated_at'}));else tasks.push(Promise.resolve([]));
+        if(query.type!=='routes')tasks.push(supabaseFetch(sources,PUBLIC_SCHEMA,'courier_shift_overview',{...range,order:'work_date.asc,shift_key.asc',select:'courier_id,courier_name,work_date,shift_start,shift_end,actual_start_at,evaluation,raw_shift,updated_at'}));else tasks.push(Promise.resolve([]));
+        const [routes,shifts]=await Promise.all(tasks);if(routes.length>50000||shifts.length>50000)throw Error('Túl sok adat: válassz rövidebb időszakot.');
+        const {databasePerformance}=await import('./courier-performance-db.mjs');return jsonResponse(databasePerformance(query,routes,shifts));
+      }catch(error){return jsonResponse({error:'Az adatbázisból nem sikerült betölteni a statisztikát.'},503);}
     }
 
     if (url.pathname === '/api/jobs') {
