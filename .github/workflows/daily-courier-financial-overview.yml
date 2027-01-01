@@ -30,7 +30,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
 
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -118,6 +118,28 @@ jobs:
       - name: Refresh route statistics for financial forecast
         if: github.event_name == 'schedule'
         run: python scripts/build_courier_hub_statistics.py --year "${{ steps.period.outputs.year }}" --month "${{ steps.period.outputs.month }}" --skip-google-routes --apply
+
+      - name: Save courier performance and compliance snapshots
+        env:
+          SYNC_YEAR: ${{ steps.period.outputs.year }}
+          SYNC_MONTH: ${{ steps.period.outputs.month }}
+          SYNC_WAREHOUSE: ${{ steps.period.outputs.warehouse_id }}
+          SYNC_DRY_RUN: ${{ steps.period.outputs.dry_run }}
+        run: |
+          SNAPSHOT_DATE="$(python -c 'import calendar,datetime,os; from zoneinfo import ZoneInfo; y=int(os.environ["SYNC_YEAR"]); m=int(os.environ["SYNC_MONTH"]); end=datetime.date(y,m,calendar.monthrange(y,m)[1]); print(min(end,datetime.datetime.now(ZoneInfo("Europe/Budapest")).date()).isoformat())')"
+          START_DATE="$(date -u -d "$SNAPSHOT_DATE -29 days" +%F)"
+          DETAIL=(python scripts/sync_courier_performance_details.py --date "$SNAPSHOT_DATE" --weeks 4)
+          RANGE=(python scripts/sync_courier_hub_performance_ranges.py --date-from "$START_DATE" --date-to "$SNAPSHOT_DATE" --chunk-days 31 --max-age-hours 12)
+          if [ -n "$SYNC_WAREHOUSE" ]; then
+            DETAIL+=(--warehouse-id "$SYNC_WAREHOUSE")
+            RANGE+=(--warehouse-id "$SYNC_WAREHOUSE")
+          fi
+          if [ "$SYNC_DRY_RUN" != "true" ]; then
+            DETAIL+=(--apply)
+            RANGE+=(--apply)
+          fi
+          "${DETAIL[@]}"
+          "${RANGE[@]}"
 
       - name: Upload Courier Hub auth debug artifacts
         if: always()

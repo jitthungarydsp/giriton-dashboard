@@ -494,6 +494,10 @@ def main() -> int:
                         skipped += 1
                         continue
                     request_url, status_code, payload = fetch_endpoint(endpoint_type, courier_id, warehouse_id, range_from, range_to)
+                    if status_code != 200 or not isinstance(payload, dict) or not isinstance(payload.get(endpoint_type), list):
+                        failed += 1
+                        print(f"Invalid or unsuccessful {endpoint_type} response: courier={courier_id} WH={warehouse_id} HTTP={status_code}; existing snapshot preserved", flush=True)
+                        continue
                     raw_row = make_endpoint_raw_row(
                         endpoint_type=endpoint_type,
                         ref=ref,
